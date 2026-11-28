@@ -1,0 +1,637 @@
+// The custom dashboards' widgets, as data: the eight widget types (their sizes, the sources they
+// take, and their own "Show" options), the presets (today's Overview cards, and a few new ones,
+// each a type with its source filled in from your settings), and the default layouts. No UI.
+//
+// A stored widget is `{ id, type, preset?, name?, source?, show?, x, y, w, h }` (see
+// `validateWidget`). The default layouts draw today's Overview, card for card, from the settings
+// keys the cards read now (`account.queries`, a workspace's `queries`, `bugs`, `customer`,
+// `nightly` and `inFlight`), so nothing looks different until a layout is edited.
+
+import { DEFAULT_QUERIES, normalizeWorkspace, workspaceFilter } from "./config.js";
+
+/** The Overview's view id: its layouts are under `dashboards.dashboard`. */
+export const OVERVIEW = "dashboard";
+
+/** The scope key of All repos. A workspace's layout is under its name. */
+export const ALL_REPOS = "*";
+
+/** How many columns the grid has when the tab is wide. */
+const COLUMNS = 4;
+
+/**
+ * A size as `{ w, h }` in grid cells.
+ * @param {number} w Columns.
+ * @param {number} h Rows.
+ * @returns {{ w: number, h: number }} The size.
+ */
+const size = (w, h) => ({ w, h });
+
+/**
+ * A type's size limits.
+ * @param {[number, number]} min The smallest `[w, h]`.
+ * @param {[number, number]} max The largest `[w, h]`.
+ * @param {[number, number]} fallback The size a Blank widget of the type starts at.
+ * @returns {{ min: object, max: object, default: object }} The limits, each a `{ w, h }`.
+ */
+const sizes = (min, max, fallback) => ({ min: size(...min), max: size(...max), default: size(...fallback) });
+
+/**
+ * The eight widget types (config.js's WIDGET_TYPES, in that order), by type: the label Add widget shows (and a widget with no name of its
+ * own and no preset is called), its size limits, the source kinds it takes, and its own "Show"
+ * options with their defaults (DashTypes, "Each type's own settings"):
+ *
+ * - prList: `columns` (review, checks, author, repo, age), `sort` (updated, oldest, created),
+ *   `rowAction` ("review" or null), `oldAfterDays` (the age turns orange after it).
+ * - issueList: `groupBy` (status, milestone, assignee, label, or null), `hideGroups` (null: each
+ *   workspace's own `mineHidden`), `rows` (faces, pr, type, priority), `rowAction` ("start" or null).
+ * - count: `line` (the words under the number; null for the widget's own), `wide` (what 2×1
+ *   adds: "oldest", "newest" or "none"), `redAbove` (a number, or null for never red).
+ * - statistics: `by` (`{ kind: "field", field }`, `{ kind: "labelPrefix", prefix }`,
+ *   `{ kind: "status" }`, `{ kind: "reviewDecision" }`, `{ kind: "assignee" }`, or null for no
+ *   breakdown), `values` (the order to show them in; null for the field's own), `order`
+ *   ("field" or "count"), `redWhen` (values that turn it red above 0).
+ * - action: `runs` (how many past runs 2×2 draws as a strip).
+ * - milestone: `groupBy` ("status" or null), `closed` ("hidden" or "bottom").
+ * - today: `sections` (todos, prs, issues), `done` ("untilTomorrow" or "hide").
+ * - repoList: `columns` (issues, prs, checks, pushed, local), `activeOnly`.
+ */
+export const TYPES = {
+  prList: {
+    label: "PR list",
+    sizes: sizes([2, 2], [4, 6], [2, 3]),
+    sources: ["search"],
+    showDefaults: {
+      columns: ["review", "checks", "author", "repo", "age"],
+      sort: "updated",
+      rowAction: "review",
+      oldAfterDays: 7,
+    },
+  },
+  issueList: {
+    label: "Issue list",
+    sizes: sizes([2, 2], [4, 6], [2, 3]),
+    sources: ["search", "board"],
+    showDefaults: {
+      groupBy: "status",
+      hideGroups: null,
+      rows: ["faces", "pr", "type", "priority"],
+      rowAction: "start",
+    },
+  },
+  count: {
+    label: "Count card",
+    sizes: sizes([1, 1], [2, 1], [1, 1]),
+    sources: ["search"],
+    showDefaults: { line: null, wide: "oldest", redAbove: null },
+  },
+  statistics: {
+    label: "Statistics card",
+    sizes: sizes([1, 1], [2, 1], [1, 1]),
+    sources: ["search", "board"],
+    showDefaults: { by: null, values: null, order: "field", redWhen: [] },
+  },
+  action: {
+    label: "Action process",
+    sizes: sizes([1, 1], [2, 2], [1, 1]),
+    sources: ["workflow", "branches"],
+    showDefaults: { runs: 10 },
+  },
+  milestone: {
+    label: "Milestone",
+    sizes: sizes([2, 2], [4, 6], [2, 3]),
+    sources: ["milestone"],
+    showDefaults: { groupBy: "status", closed: "hidden" },
+  },
+  today: {
+    label: "Today",
+    sizes: sizes([2, 2], [4, 4], [4, 2]),
+    sources: ["focus"],
+    showDefaults: { sections: ["todos", "prs", "issues"], done: "untilTomorrow" },
+  },
+  repoList: {
+    label: "Repository list",
+    sizes: sizes([2, 2], [4, 6], [4, 3]),
+    sources: ["repos"],
+    showDefaults: { columns: ["issues", "prs", "checks", "pushed", "local"], activeOnly: false },
+  },
+};
+
+/**
+ * A workspace to read a preset's settings from: the one given, or a workspace with every
+ * default (All repos, where a workspace preset has none until one is picked).
+ * @param {object | null | undefined} ws A normalized workspace, or none.
+ * @returns {object} A normalized workspace.
+ */
+const settingsOf = (ws) => ws ?? normalizeWorkspace({});
+
+/**
+ * One of the account's @me searches, as `account.queries` holds it, or its default.
+ * @param {object} config The settings.
+ * @param {"review" | "myPrs" | "mine"} key The search's key.
+ * @returns {string} The search.
+ */
+const accountQuery = (config, key) => config?.account?.queries?.[key] ?? DEFAULT_QUERIES[key];
+
+/**
+ * Where an account search looks: every repo in scope on All repos, the shown workspace on a
+ * workspace's Overview (as your lists are narrowed to it today).
+ * @param {object | null} ws The shown workspace, or null on All repos.
+ * @returns {"workspace" | "all"} The Where.
+ */
+const accountWhere = (ws) => (ws ? "workspace" : "all");
+
+/**
+ * A search source.
+ * @param {string} query The search.
+ * @param {"workspace" | "all"} where Where it looks.
+ * @param {object} [extra] More of the source, such as `labelMatch`.
+ * @returns {{ kind: "search", query: string, where: string }} The source.
+ */
+const search = (query, where, extra = {}) => ({ kind: "search", query, where, ...extra });
+
+/**
+ * A workflow source from a workspace's `nightly` settings, or a workflow file of its own.
+ * @param {{ workflow: string, branch?: string, events?: string[], checks?: Array }} run The workflow.
+ * @returns {object} The source.
+ */
+const workflow = ({ workflow, branch = "main", events = ["schedule"], checks = [] }) => ({
+  kind: "workflow",
+  workflow,
+  branch,
+  events: [...events],
+  checks: JSON.parse(JSON.stringify(checks)),
+});
+
+/**
+ * A preset: a type with its source and Show options filled in, and the size it is added at.
+ * `source(config, ws)` and `show(config, ws)` read the settings (`ws` is the workspace the widget
+ * reads, or null on All repos); `show` answers the type's defaults with the preset's own on top.
+ * @param {object} preset `{ id, type, name, size: [w, h], needs?, source(config, ws),
+ *   show?(config, ws) }`; `needs` is "repo" or "board" when a workspace must have one.
+ * @returns {object} The preset, as PRESETS lists it.
+ */
+function preset({ id, type, name, size: [w, h], needs = null, source, show = () => ({}) }) {
+  return {
+    id,
+    type,
+    name,
+    needs,
+    size: size(w, h),
+    source,
+    show: (config, ws) => ({ ...JSON.parse(JSON.stringify(TYPES[type].showDefaults)), ...show(config, ws) }),
+  };
+}
+
+/**
+ * Every preset, by type in Add widget's order: today's Overview cards (their sources from the
+ * settings keys those cards read, so a tuned search carries over), the two halves Red checks
+ * splits into, and the new ones the design adds.
+ */
+export const PRESETS = [
+  // PR list
+  preset({
+    id: "reviews",
+    type: "prList",
+    name: "Waiting for your review",
+    size: [2, 3],
+    source: (config, ws) => search(accountQuery(config, "review"), accountWhere(ws)),
+  }),
+  preset({
+    id: "myPrs",
+    type: "prList",
+    name: "Your open PRs",
+    size: [2, 3],
+    source: (config, ws) => search(accountQuery(config, "myPrs"), accountWhere(ws)),
+  }),
+  preset({
+    id: "openPrs",
+    type: "prList",
+    name: "Open PRs",
+    size: [2, 4],
+    needs: "repo",
+    // An older file's `queries.prs` (the Open PRs card's search before it went) carries over.
+    source: (config, ws) => search(settingsOf(ws).queries.prs ?? "is:pr is:open", "workspace"),
+  }),
+  preset({
+    id: "waitingOnCi",
+    type: "prList",
+    name: "Waiting on CI",
+    size: [2, 3],
+    source: (config, ws) => search("is:pr is:open author:@me status:pending sort:updated-desc", accountWhere(ws)),
+  }),
+  // Issue list
+  preset({
+    id: "mine",
+    type: "issueList",
+    name: "Your issues",
+    size: [2, 5],
+    source: (config, ws) => search(accountQuery(config, "mine"), accountWhere(ws)),
+  }),
+  preset({
+    id: "inFlight",
+    type: "issueList",
+    name: "Team in flight",
+    size: [2, 4],
+    needs: "board",
+    source: (config, ws) => ({ kind: "board", filter: workspaceFilter(settingsOf(ws), "inFlight") }),
+    show: () => ({ rows: ["faces", "pr"] }),
+  }),
+  preset({
+    id: "unassigned",
+    type: "issueList",
+    name: "Unassigned in the milestone",
+    size: [2, 3],
+    needs: "repo",
+    source: () => search("is:issue is:open no:assignee milestone:{milestone}", "workspace"),
+    show: () => ({ groupBy: null }),
+  }),
+  // Count card
+  preset({
+    id: "triage",
+    type: "count",
+    name: "To triage",
+    size: [1, 1],
+    needs: "repo",
+    source: (config, ws) => search(workspaceFilter(settingsOf(ws), "triage"), "workspace"),
+    show: () => ({ line: "waiting for triage" }),
+  }),
+  preset({
+    id: "customer",
+    type: "count",
+    name: "Customer issues",
+    size: [1, 1],
+    needs: "repo",
+    // Counts open issues with any label whose name contains `labelMatch`, ignoring case, as the
+    // Customer issues tile does: the labels are looked up first, then searched.
+    source: (config, ws) =>
+      search("is:issue is:open", "workspace", { labelMatch: workspaceFilter(settingsOf(ws), "customer") }),
+  }),
+  preset({
+    id: "yourFailingPrs",
+    type: "count",
+    name: "Your failing PRs",
+    size: [1, 1],
+    // Red checks counted your PRs (the Your open PRs search) whose checks fail.
+    source: (config, ws) => search(`${accountQuery(config, "myPrs")} status:failure`, accountWhere(ws)),
+    show: () => ({ line: "with failing checks", redAbove: 0 }),
+  }),
+  preset({
+    id: "reviewCount",
+    type: "count",
+    name: "Review requests",
+    size: [1, 1],
+    source: (config, ws) => search(accountQuery(config, "review"), accountWhere(ws)),
+    show: () => ({ line: "waiting on you" }),
+  }),
+  preset({
+    id: "myPrsCount",
+    type: "count",
+    name: "Your open PRs",
+    size: [1, 1],
+    source: (config, ws) => search(accountQuery(config, "myPrs"), accountWhere(ws)),
+  }),
+  preset({
+    id: "mineCount",
+    type: "count",
+    name: "Assigned issues",
+    size: [1, 1],
+    source: (config, ws) => search(accountQuery(config, "mine"), accountWhere(ws)),
+    show: () => ({ line: "open, assigned to you" }),
+  }),
+  // Statistics card
+  preset({
+    id: "openBugs",
+    type: "statistics",
+    name: "Open bugs",
+    size: [1, 1],
+    needs: "repo",
+    source: (config, ws) => search(workspaceFilter(settingsOf(ws), "bugs"), "workspace"),
+    show: (config, ws) => {
+      const { priorityField, priorities } = settingsOf(ws).bugs;
+      return { by: { kind: "field", field: priorityField }, values: [...priorities] };
+    },
+  }),
+  preset({
+    id: "myPrsByDecision",
+    type: "statistics",
+    name: "Your PRs by review decision",
+    size: [1, 1],
+    source: (config, ws) => search(accountQuery(config, "myPrs"), accountWhere(ws)),
+    show: () => ({ by: { kind: "reviewDecision" } }),
+  }),
+  preset({
+    id: "mineByStatus",
+    type: "statistics",
+    name: "Assigned issues by board status",
+    size: [1, 1],
+    source: (config, ws) => search(accountQuery(config, "mine"), accountWhere(ws)),
+    show: () => ({ by: { kind: "status" } }),
+  }),
+  // Action process
+  preset({
+    id: "nightly",
+    type: "action",
+    name: "Last night's run",
+    size: [1, 1],
+    needs: "repo",
+    source: (config, ws) => workflow(settingsOf(ws).nightly ?? { workflow: "nightly.yml" }),
+  }),
+  preset({
+    id: "redBranches",
+    type: "action",
+    name: "Red default branches",
+    size: [1, 1],
+    source: () => ({ kind: "branches" }),
+  }),
+  preset({
+    id: "deploy",
+    type: "action",
+    name: "Deploy to prod",
+    size: [1, 1],
+    needs: "repo",
+    source: () => workflow({ workflow: "deploy.yml", events: ["push"] }),
+  }),
+  preset({
+    id: "release",
+    type: "action",
+    name: "Release",
+    size: [1, 1],
+    needs: "repo",
+    source: () => workflow({ workflow: "release.yml", events: ["workflow_dispatch"] }),
+  }),
+  // Milestone: no `pick` is Next, which moves on by itself.
+  preset({
+    id: "milestone",
+    type: "milestone",
+    name: "Milestone",
+    size: [2, 3],
+    needs: "repo",
+    source: () => ({ kind: "milestone" }),
+  }),
+  preset({
+    id: "noMilestone",
+    type: "milestone",
+    name: "No milestone",
+    size: [2, 3],
+    needs: "repo",
+    source: () => ({ kind: "milestone", pick: "" }),
+  }),
+  // Today: once per layout, on no default layout.
+  preset({ id: "today", type: "today", name: "Today", size: [4, 2], source: () => ({ kind: "focus" }) }),
+  // Repository list
+  preset({ id: "repos", type: "repoList", name: "Repos", size: [4, 3], source: () => ({ kind: "repos" }) }),
+];
+
+/**
+ * Whether a value names one of the eight types.
+ * @param {unknown} type A stored widget's type.
+ * @returns {boolean} True for a type in TYPES.
+ */
+const isType = (type) => typeof type === "string" && Object.prototype.hasOwnProperty.call(TYPES, type);
+
+/** The presets by id. */
+const PRESET_BY_ID = new Map(PRESETS.map((each) => [each.id, each]));
+
+/**
+ * A preset by its id.
+ * @param {string | undefined} id The preset's id.
+ * @returns {object | null} The preset, or null when there is none by that id.
+ */
+export const presetById = (id) => PRESET_BY_ID.get(id) ?? null;
+
+/**
+ * What a widget is called: the name you gave it, else its preset's name, else its type's label.
+ * @param {{ type: string, preset?: string, name?: string }} widget The widget.
+ * @returns {string} The name.
+ */
+export function widgetName(widget) {
+  const own = typeof widget?.name === "string" ? widget.name.trim() : "";
+  return (
+    own || presetById(widget?.preset)?.name || (isType(widget?.type) ? TYPES[widget.type].label : null) || "Widget"
+  );
+}
+
+/**
+ * A widget's Show options: its type's defaults with the widget's own on top.
+ * @param {{ type: string, show?: object }} widget The widget.
+ * @returns {object} The options.
+ */
+export function showOf(widget) {
+  return { ...(isType(widget?.type) ? TYPES[widget.type].showDefaults : null), ...widget?.show };
+}
+
+/**
+ * A widget made from a preset, at its default size and not placed yet (`x`, `y` 0, no `id`):
+ * its source and Show options read from the settings.
+ * @param {string} id The preset's id.
+ * @param {object} config The settings.
+ * @param {object | null} ws The workspace it reads, or null on All repos.
+ * @returns {{ type: string, preset: string, source: object, show: object, x: number, y: number,
+ *   w: number, h: number }} The widget.
+ * @throws {Error} When there is no preset by that id.
+ */
+export function presetWidget(id, config, ws) {
+  const found = presetById(id);
+  if (!found) throw new Error(`There is no widget preset "${id}".`);
+  return {
+    type: found.type,
+    preset: found.id,
+    source: found.source(config, ws),
+    show: found.show(config, ws),
+    x: 0,
+    y: 0,
+    ...found.size,
+  };
+}
+
+/**
+ * The key a scope's layout is stored under: "*" for All repos, else the workspace's name.
+ * @param {"*" | string | { name: string }} scope All repos, a workspace's name, or the workspace.
+ * @returns {string} The key.
+ */
+export const scopeKey = (scope) => (typeof scope === "string" ? scope : (scope?.name ?? ALL_REPOS));
+
+/**
+ * Presets laid out the way the Overview's `cardRows` lays out its cards: each row under the
+ * tallest widget of the one above, its widgets sharing the width equally (a widget alone takes
+ * the whole row; a number widget is never wider than its type allows), each as tall as its
+ * preset. A preset left out (null) leaves its row's others the room, and an empty row goes.
+ * Each widget's id is its preset's id.
+ * @param {Array<Array<string | null>>} rows The rows, left first: preset ids, or null for none.
+ * @param {object} config The settings.
+ * @param {object | null} ws The workspace the widgets read, or null on All repos.
+ * @returns {object[]} The widgets.
+ */
+function rowsOf(rows, config, ws) {
+  const widgets = [];
+  let y = 0;
+  for (const row of rows.map((ids) => ids.filter(Boolean)).filter((ids) => ids.length)) {
+    const span = Math.floor(COLUMNS / row.length);
+    let x = 0;
+    let bottom = y;
+    for (const id of row) {
+      const widget = presetWidget(id, config, ws);
+      const w = Math.min(span, TYPES[widget.type].sizes.max.w);
+      widgets.push({ id, ...widget, x, y, w });
+      x += w;
+      bottom = Math.max(bottom, y + widget.h);
+    }
+    y = bottom;
+  }
+  return widgets;
+}
+
+/**
+ * The Overview's default layout for a scope, what Reset to default puts back. It is the Overview
+ * as it was before layouts could be edited, card for card and in the same order, with the
+ * sources read from the old settings keys:
+ *
+ * - All repos: Red default branches | Your failing PRs (the Red checks tile, split), Waiting for
+ *   your review, Your open PRs | Your issues, Repos.
+ * - A workspace: with a repository, its tiles (Open bugs, To triage, Customer issues, and Last
+ *   night's run when a nightly is set), then Milestone | Waiting for your review; with a board,
+ *   Team in flight; then Your open PRs | Your issues. Your lists read the workspace.
+ * @param {"*" | string | object} scope "*" for All repos, a workspace, or a workspace's name.
+ * @param {object} config The settings.
+ * @returns {object[]} The widgets, placed on the 4-column grid; [] for a workspace name the
+ *   settings don't have.
+ */
+export function defaultLayout(scope, config) {
+  if (scope === ALL_REPOS || scope == null) {
+    return rowsOf([["redBranches", "yourFailingPrs"], ["reviews"], ["myPrs", "mine"], ["repos"]], config, null);
+  }
+  const ws = typeof scope === "string" ? config?.workspaces?.find((each) => each.name === scope) : scope;
+  if (!ws) return [];
+  const tiles = ws.repo ? ["openBugs", "triage", "customer", ws.nightly?.workflow ? "nightly" : null] : [];
+  return rowsOf(
+    [tiles, [ws.repo ? "milestone" : null, "reviews"], [ws.board ? "inFlight" : null], ["myPrs", "mine"]],
+    config,
+    ws,
+  );
+}
+
+/**
+ * The layout to show for a view and scope: the stored one when it was edited (its widgets of a
+ * type this version doesn't know left out, and a second Today too), else the default layout.
+ * Only the Overview has a default; another view without a stored layout is empty.
+ * @param {object} config The settings, with `dashboards` (normalizeConfig).
+ * @param {string} viewId The view, OVERVIEW for the Overview.
+ * @param {"*" | string | object} scope "*" for All repos, a workspace, or a workspace's name.
+ * @returns {object[]} The widgets.
+ */
+export function layoutFor(config, viewId, scope) {
+  const stored = config?.dashboards?.[viewId]?.[scopeKey(scope)];
+  if (!Array.isArray(stored)) return viewId === OVERVIEW ? defaultLayout(scope, config) : [];
+  const widgets = [];
+  for (const entry of stored) {
+    const widget = validateWidget(entry);
+    if (widget && canAdd(widgets, widget.type) && !widgets.some((each) => each.id === widget.id)) widgets.push(widget);
+  }
+  return widgets;
+}
+
+/** The characters a new widget id is made of. */
+const ID_CHARS = "abcdefghijklmnopqrstuvwxyz0123456789";
+
+/**
+ * A new widget id, short and random ("w7k2"), that no widget in the layout has.
+ * @param {Array<{ id: string } | string>} existing The layout's widgets, or their ids.
+ * @param {() => number} [random] A source of numbers in [0, 1), Math.random by default.
+ * @returns {string} The id.
+ */
+export function newWidgetId(existing, random = Math.random) {
+  const taken = new Set((existing ?? []).map((each) => (typeof each === "string" ? each : each?.id)));
+  for (let length = 3; ; length += 1) {
+    for (let attempt = 0; attempt < 20; attempt += 1) {
+      let id = "w";
+      for (let i = 0; i < length; i += 1) id += ID_CHARS[Math.floor(random() * ID_CHARS.length)];
+      if (!taken.has(id)) return id;
+    }
+  }
+}
+
+/**
+ * Whether a value is a plain object, not an array or null.
+ * @param {unknown} value Any value.
+ * @returns {boolean} True for `{ ... }`.
+ */
+const plain = (value) => value !== null && typeof value === "object" && !Array.isArray(value);
+
+/**
+ * Whether a source's Where is one Alp knows: "workspace", "all", or `{ workspace: name }`.
+ * @param {unknown} where The Where, or undefined for none.
+ * @returns {boolean} True when it can be kept.
+ */
+const validWhere = (where) =>
+  where === undefined ||
+  where === "workspace" ||
+  where === "all" ||
+  (plain(where) && typeof where.workspace === "string" && where.workspace.length > 0);
+
+/** Whether a source of each kind has the fields that kind needs. */
+const SOURCE_CHECKS = {
+  search: (source) => typeof source.query === "string" && validWhere(source.where),
+  board: (source) => typeof source.filter === "string",
+  workflow: (source) => typeof source.workflow === "string" && source.workflow.length > 0,
+  branches: () => true,
+  milestone: (source) => source.pick === undefined || typeof source.pick === "string",
+  focus: () => true,
+  repos: () => true,
+};
+
+/**
+ * A widget's source, when its type takes that kind and it has what the kind needs.
+ * @param {string} type The widget's type.
+ * @param {unknown} source The stored source.
+ * @returns {object | null} A copy of the source, or null for none (a Blank widget).
+ */
+function validSource(type, source) {
+  if (!plain(source) || !TYPES[type].sources.includes(source.kind)) return null;
+  if (source.workspace !== undefined && typeof source.workspace !== "string") return null;
+  return SOURCE_CHECKS[source.kind](source) ? JSON.parse(JSON.stringify(source)) : null;
+}
+
+/**
+ * A stored widget as Alp draws it, or null when it can't be drawn: not an object, a type this
+ * version doesn't know (normalizeDashboards keeps those in the file), or no id. Its cell and size
+ * are whole numbers kept within its type's limits and the 4 columns; a name that is empty, a
+ * source its type doesn't take (or that lacks what its kind needs) and a Show that isn't an
+ * object are left out, so a widget with a bad source is a Blank one.
+ * @param {unknown} raw One entry of a stored layout.
+ * @returns {object | null} `{ id, type, preset?, name?, source?, show?, x, y, w, h }`, or null.
+ */
+export function validateWidget(raw) {
+  if (!plain(raw) || !isType(raw.type)) return null;
+  if (typeof raw.id !== "string" || !raw.id) return null;
+  const { min, max } = TYPES[raw.type].sizes;
+  const whole = (value, fallback) => (Number.isFinite(value) ? Math.round(value) : fallback);
+  const clamp = (value, low, high) => Math.min(high, Math.max(low, value));
+  const w = clamp(whole(raw.w, min.w), min.w, Math.min(max.w, COLUMNS));
+  const h = clamp(whole(raw.h, min.h), min.h, max.h);
+  const widget = {
+    id: raw.id,
+    type: raw.type,
+    x: clamp(whole(raw.x, 0), 0, COLUMNS - w),
+    y: Math.max(0, whole(raw.y, 0)),
+    w,
+    h,
+  };
+  if (typeof raw.preset === "string" && raw.preset) widget.preset = raw.preset;
+  if (typeof raw.name === "string" && raw.name.trim()) widget.name = raw.name.trim();
+  const source = validSource(raw.type, raw.source);
+  if (source) widget.source = source;
+  if (plain(raw.show)) widget.show = JSON.parse(JSON.stringify(raw.show));
+  return widget;
+}
+
+/**
+ * Whether a widget of a type can be added to a layout (D5): any type can be added more than
+ * once, except Today, once per layout. A type this version doesn't know can't be added.
+ * @param {Array<{ type: string }>} layout The layout's widgets.
+ * @param {string} type The type to add.
+ * @returns {boolean} True when it can be added.
+ */
+export function canAdd(layout, type) {
+  if (!isType(type)) return false;
+  return type !== "today" || !(layout ?? []).some((widget) => widget?.type === "today");
+}
