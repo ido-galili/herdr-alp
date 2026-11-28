@@ -1,0 +1,298 @@
+// The custom dashboards' layout model: where each widget sits on the grid, with no UI. A layout
+// is an array of widgets, each with `x, y` (0-based cells) and `w, h` (in cells), on a grid 4
+// columns wide, or 2 when the tab is narrow. Nothing overlaps, and every widget sits as high as
+// it can (no gaps above it). Every function returns new arrays and new widget objects and leaves
+// its inputs alone. A layout keeps its widgets in the order it was given, so a saved layout
+// doesn't churn: reading order (top to bottom, then left to right) is `readingOrder`'s job.
+
+/** How many columns the grid has: wide (tab ≥ 1000 px) and narrow. */
+export const COLUMNS = { wide: 4, narrow: 2 };
+
+/** The tallest a double-click on the resize handle makes a list. */
+const FIT_MAX = 6;
+
+/**
+ * A whole number from a stored value, or a fallback when it isn't a finite number.
+ * @param {unknown} value
+ * @param {number} fallback
+ * @returns {number}
+ */
+const whole = (value, fallback) => (Number.isFinite(value) ? Math.round(value) : fallback);
+
+/**
+ * A number held between two bounds.
+ * @param {number} value
+ * @param {number} low
+ * @param {number} high
+ * @returns {number}
+ */
+const clamp = (value, low, high) => Math.min(Math.max(value, low), high);
+
+/**
+ * A copy of a widget with whole-cell coordinates that fit the grid: at least 1×1, no wider than
+ * the columns, and inside them.
+ * @param {object} widget
+ * @param {number} columns
+ * @returns {object} A new widget; `widget` is not changed.
+ */
+function fitted(widget, columns) {
+  const w = clamp(whole(widget.w, 1), 1, columns);
+  const h = Math.max(1, whole(widget.h, 1));
+  const x = clamp(whole(widget.x, 0), 0, columns - w);
+  const y = Math.max(0, whole(widget.y, 0));
+  return { ...widget, x, y, w, h };
+}
+
+/**
+ * Whether a widget overlaps any of the others.
+ * @param {{ x: number, y: number, w: number, h: number }} widget
+ * @param {Array<{ x: number, y: number, w: number, h: number }>} others
+ * @returns {boolean}
+ */
+const hitsAny = (widget, others) => others.some((other) => overlaps(widget, other));
+
+/**
+ * The row under the lowest widget: the first row nothing reaches.
+ * @param {Array<{ y: number, h: number }>} widgets
+ * @returns {number}
+ */
+const bottomOf = (widgets) => widgets.reduce((bottom, widget) => Math.max(bottom, widget.y + widget.h), 0);
+
+/**
+ * The same widgets in reading order: top to bottom, then left to right, ties in the order given.
+ * @param {object[]} widgets
+ * @returns {object[]} A new array of the same objects.
+ */
+const sorted = (widgets) =>
+  widgets
+    .map((widget, index) => ({ widget, index }))
+    .sort((a, b) => a.widget.y - b.widget.y || a.widget.x - b.widget.x || a.index - b.index)
+    .map(({ widget }) => widget);
+
+/**
+ * Whether two widgets share at least one cell. Touching edges don't count.
+ * @param {{ x: number, y: number, w: number, h: number }} a
+ * @param {{ x: number, y: number, w: number, h: number }} b
+ * @returns {boolean}
+ */
+export function overlaps(a, b) {
+  return a.x < b.x + b.w && b.x < a.x + a.w && a.y < b.y + b.h && b.y < a.y + a.h;
+}
+
+/**
+ * The widgets in reading order: top to bottom, then left to right. Widgets on the same cell keep
+ * the order they were given in.
+ * @param {object[]} widgets
+ * @returns {object[]} A new array of copies; `widgets` is not changed.
+ */
+export function readingOrder(widgets) {
+  return sorted(widgets).map((widget) => ({ ...widget }));
+}
+
+/**
+ * A size held inside a widget type's limits and the grid's columns. A minimum wider than the
+ * columns gives way to the columns; a maximum below the minimum gives way to the minimum.
+ * @param {{ w: number, h: number }} size The size asked for, in cells.
+ * @param {{ min?: { w?: number, h?: number }, max?: { w?: number, h?: number } }} [limits] The
+ *   type's sizes (widget-schema's `sizes` fits, its `default` is ignored). Missing: 1×1 and up.
+ * @param {number} [columns] The grid's columns.
+ * @returns {{ w: number, h: number }} A new size, in whole cells.
+ */
+export function clampToLimits(size, limits = {}, columns = COLUMNS.wide) {
+  const minW = clamp(whole(limits.min?.w, 1), 1, columns);
+  const maxW = clamp(whole(limits.max?.w, columns), minW, columns);
+  const minH = Math.max(1, whole(limits.min?.h, 1));
+  const maxH = Math.max(minH, whole(limits.max?.h, Infinity));
+  return { w: clamp(whole(size.w, minW), minW, maxW), h: clamp(whole(size.h, minH), minH, maxH) };
+}
+
+/**
+ * Every widget moved up as far as it can go, in reading order, so no widget has a gap above it.
+ * A widget wider than the columns is narrowed to them, and one past the right edge comes back
+ * inside. Widgets that overlap (a hand-edited file) are pushed down until they don't.
+ * @param {object[]} widgets
+ * @param {number} [columns] The grid's columns.
+ * @returns {object[]} New widgets, in the order given; `widgets` is not changed.
+ */
+export function pack(widgets, columns = COLUMNS.wide) {
+  const items = widgets.map((widget) => fitted(widget, columns));
+  const placed = [];
+  for (const item of sorted(items)) {
+    while (hitsAny(item, placed)) item.y += 1;
+    while (item.y > 0 && !hitsAny({ ...item, y: item.y - 1 }, placed)) item.y -= 1;
+    placed.push(item);
+  }
+  return items;
+}
+
+/**
+ * A layout with one widget added at the first free spot where its size fits, looking top to
+ * bottom, then left to right; under everything when no spot fits. Its own `x, y` are ignored.
+ * @param {object[]} widgets The layout.
+ * @param {object} widget The widget to add, with its `w, h`.
+ * @param {number} [columns] The grid's columns.
+ * @returns {object[]} The packed layout with the widget last; neither input is changed.
+ */
+export function place(widgets, widget, columns = COLUMNS.wide) {
+  const layout = pack(widgets, columns);
+  const item = fitted({ ...widget, x: 0, y: 0 }, columns);
+  for (let y = 0; y <= bottomOf(layout); y += 1) {
+    for (let x = 0; x + item.w <= columns; x += 1) {
+      if (!hitsAny({ ...item, x, y }, layout)) return pack([...layout, { ...item, x, y }], columns);
+    }
+  }
+  // Not reached: the row under everything is always free.
+  return pack([...layout, { ...item, y: bottomOf(layout) }], columns);
+}
+
+/**
+ * The others settled around one widget that holds its place: each, in reading order, that
+ * overlaps a widget already settled moves down until it doesn't. With `shiftRight`, one in the
+ * held widget's way first tries the cells just right of it, if they are free and inside the grid.
+ * @param {object[]} others Copies to move; changed in place.
+ * @param {object} held The widget that stays put.
+ * @param {number} columns The grid's columns.
+ * @param {boolean} shiftRight Whether a widget in the way may move right instead of down.
+ * @returns {void}
+ */
+function settleAround(others, held, columns, shiftRight) {
+  const settled = [held];
+  for (const item of sorted(others)) {
+    if (shiftRight && overlaps(item, held)) {
+      const right = { ...item, x: held.x + held.w };
+      const rest = others.filter((other) => other !== item);
+      if (right.x + right.w <= columns && !hitsAny(right, settled) && !hitsAny(right, rest)) item.x = right.x;
+    }
+    while (hitsAny(item, settled)) item.y += 1;
+    settled.push(item);
+  }
+}
+
+/**
+ * A layout with one widget dropped at a cell, as a drag or an arrow key ends. The others close
+ * the gap it leaves, then the widget goes to the cell (kept inside the columns). Widgets in its
+ * way move just right of it if there's room, otherwise down, and everything packs upward.
+ * Moving down, the widget doesn't stop inside one that starts above the cell: it goes under it,
+ * so one cell down always passes the widget below, however tall (a keyboard ↓ would otherwise
+ * never get past it). Call it with the layout from before the drag each time the target cell
+ * changes, so Esc can put that layout back.
+ * @param {object[]} widgets The layout.
+ * @param {string} id The widget to move.
+ * @param {number} x The target column, where the widget's top-left corner goes.
+ * @param {number} y The target row.
+ * @param {number} [columns] The grid's columns.
+ * @returns {object[]} The packed layout, in the order given; `widgets` is not changed. An
+ *   unknown `id` gives the layout packed.
+ */
+export function move(widgets, id, x, y, columns = COLUMNS.wide) {
+  const index = widgets.findIndex((widget) => widget.id === id);
+  if (index < 0) return pack(widgets, columns);
+  const from = fitted(widgets[index], columns);
+  const others = pack(
+    widgets.filter((_, at) => at !== index),
+    columns,
+  );
+  const item = fitted({ ...from, x, y }, columns);
+  if (item.y > from.y) {
+    let above = others.filter((other) => overlaps(item, other) && other.y < item.y);
+    while (above.length > 0) {
+      item.y = bottomOf(above);
+      above = others.filter((other) => overlaps(item, other) && other.y < item.y);
+    }
+  }
+  settleAround(others, item, columns, true);
+  others.splice(index, 0, item);
+  return pack(others, columns);
+}
+
+/**
+ * A layout with one widget resized from its bottom-right corner. The size is held inside the
+ * type's limits and the columns; a widget that would pass the right edge stops at it (or, when
+ * its minimum width doesn't fit there, moves left). Growing pushes the neighbours down; shrinking
+ * lets them pack up.
+ * @param {object[]} widgets The layout.
+ * @param {string} id The widget to resize.
+ * @param {number} w The width asked for, in cells.
+ * @param {number} h The height asked for, in cells.
+ * @param {number} [columns] The grid's columns.
+ * @param {{ min?: { w?: number, h?: number }, max?: { w?: number, h?: number } }} [limits] The
+ *   widget type's sizes.
+ * @returns {object[]} The packed layout, in the order given; `widgets` is not changed. An
+ *   unknown `id` gives the layout packed.
+ */
+export function resize(widgets, id, w, h, columns = COLUMNS.wide, limits = {}) {
+  const index = widgets.findIndex((widget) => widget.id === id);
+  if (index < 0) return pack(widgets, columns);
+  const layout = pack(widgets, columns);
+  const item = layout[index];
+  const size = clampToLimits({ w, h }, limits, columns);
+  const minW = clampToLimits({ w: 1, h: 1 }, limits, columns).w;
+  item.w = size.w > columns - item.x ? Math.max(columns - item.x, minW) : size.w;
+  item.h = size.h;
+  item.x = Math.min(item.x, columns - item.w);
+  settleAround(
+    layout.filter((_, at) => at !== index),
+    item,
+    columns,
+    false,
+  );
+  return pack(layout, columns);
+}
+
+/**
+ * A layout with one widget taken out, and the rest packed up into its room.
+ * @param {object[]} widgets The layout.
+ * @param {string} id The widget to remove.
+ * @param {number} [columns] The grid's columns.
+ * @returns {object[]} The packed layout, in the order given; `widgets` is not changed.
+ */
+export function remove(widgets, id, columns = COLUMNS.wide) {
+  return pack(
+    widgets.filter((widget) => widget.id !== id),
+    columns,
+  );
+}
+
+/**
+ * The narrow layout, worked out from the wide one and never stored: the widgets in reading
+ * order, each at most 2 wide, flowed into 2 columns left to right and top to bottom (never
+ * before the widget ahead of it), then packed. The order set wide is the order shown narrow, as
+ * a row of four tiles becomes two rows of two.
+ * @param {object[]} widgets The wide layout.
+ * @returns {object[]} New widgets, in the order given; `widgets` is not changed.
+ */
+export function narrow(widgets) {
+  const columns = COLUMNS.narrow;
+  const items = widgets.map((widget) => fitted(widget, COLUMNS.wide));
+  const placed = [];
+  let cursor = { x: 0, y: 0 };
+  for (const item of sorted(items)) {
+    item.w = Math.min(item.w, columns);
+    for (let y = cursor.y; ; y += 1) {
+      const x = [...Array(columns - item.w + 1).keys()].find(
+        (at) => (y > cursor.y || at >= cursor.x) && !hitsAny({ ...item, x: at, y }, placed),
+      );
+      if (x !== undefined) {
+        Object.assign(item, { x, y });
+        break;
+      }
+    }
+    placed.push(item);
+    cursor = { x: item.x + item.w, y: item.y };
+  }
+  return pack(items, columns);
+}
+
+/**
+ * The height a double-click on the resize handle gives a list: the grid rows its rows need,
+ * held inside the type's limits and never over 6.
+ * @param {number} rowsNeeded How many grid rows (66 px cells, not list rows) the content needs;
+ *   a fraction rounds up.
+ * @param {{ min?: { h?: number }, max?: { h?: number } }} [limits] The widget type's sizes.
+ * @returns {number} The height, in cells.
+ */
+export function fitHeight(rowsNeeded, limits = {}) {
+  const minH = Math.max(1, whole(limits.min?.h, 1));
+  const maxH = Math.max(minH, Math.min(whole(limits.max?.h, FIT_MAX), FIT_MAX));
+  return clamp(Number.isFinite(rowsNeeded) ? Math.ceil(rowsNeeded) : minH, minH, maxH);
+}
