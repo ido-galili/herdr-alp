@@ -1,0 +1,771 @@
+// The custom dashboards' data, loaded by source (package 16, task 16.8). No UI.
+//
+// A widget names a source (a search, a board filter, a workflow, ...). `resolveSource` turns it
+// into a concrete fetch spec for the scope on show: `{workspace}` and `{milestone}` filled, Where
+// applied, the account's picked repositories kept. Equal specs share one key (`sourceKey`), so a
+// search two widgets use is fetched once. `fetchOrder` puts the shown layout's specs first and
+// every other layout's after (D6), and `loadSpecs` fetches them a few at a time, reporting each as
+// it lands.
+//
+// The fetching reuses data.js. data.js, focus.js and demo-data.js import Herdr's globals, so they
+// are imported when a fetch runs, not when this file loads: the pure part runs under `node --test`.
+//
+// What each kind's spec fetches, and the `data` it lands with:
+//   search · count      `{ count, query, url }`: `search(first: 0) { issueCount }`, or with picked
+//                       repositories the rows kept, as the Daypack counts them (`loadCardSearch`)
+//   search · prs        `{ rows, count, query, url }`: PR rows as `cardRows` shapes them (`prRow`)
+//   search · issues     `{ rows, count, query, url }`: issue rows as `cardRows` shapes them (`mine`)
+//   search · breakdown  `{ by, total, read, counts, order, query, url }`: `counts` by value, `order`
+//                       the values to draw in, "Unset" for none; paged like `bugsByPriority()`
+//   board               `loadBoardView()`'s `{ filter, total, items, meta }` with `byStatus`
+//   workflow            `nightly()`'s `{ overall, checks, url, at }`, or null with no qualifying run
+//   milestone           `{ list, next, noMilestone: { count } }` as the Milestone card reads them
+//                       (pick one with `pick`: "next" is `next`, a title is that milestone), or
+//                       with `none` `loadNoMilestone()`'s parts
+//   repos               `{ viewer, reposTotal, repos, red }`: the account's repositories with each
+//                       default branch's checks; the Repository list and "Red default branches"
+//   focus               `{ items }`: today's focus.json, no GitHub
+
+import { boardTerm } from "./board-terms.js";
+import { CUSTOMER_LABELS, ISSUE_COUNT, NO_MILESTONE_ISSUES, WORKSPACE_REPO } from "./queries.js";
+import { matchesSearch, tokenize } from "./search-terms.js";
+
+/** The value a breakdown counts an item under when it has none. */
+const UNSET = "Unset";
+
+/** The rows a list or breakdown reads, by the Daypack search it borrows (queries.js `ACCOUNT_SEARCHES`). */
+const ROW_SEARCHES = { prs: "review", issues: "mine" };
+
+/** Where `loadCardSearch` puts each of those searches' rows and count. */
+const ROW_LISTS = { review: "reviews", mine: "mine" };
+
+/** The search kind each widget type reads a search as. */
+const SEARCH_AS = { count: "count", prList: "prs", issueList: "issues", statistics: "breakdown" };
+
+/**
+ * A spec that can't be fetched yet, and why, for the widget to say in place of data.
+ * @param {"workspace" | "source" | "repo" | "board"} what What is missing: a workspace picked (or
+ *   the named one is gone), a source set, a repository or a board on the workspace.
+ * @param {string} message What the widget says.
+ * @returns {{ missing: string, message: string }}
+ */
+const missing = (what, message) => ({ missing: what, message });
+
+/**
+ * A value as a search or board filter writes it: quoted when it has a space or a comma.
+ * @param {string} value Such as "v2 beta".
+ * @returns {string} Such as `"v2 beta"`.
+ */
+const quoted = (value) => (/[\s,]/.test(value) ? `"${value}"` : value);
+
+/**
+ * The workspace a layout shows.
+ * @param {"*" | string | object | null | undefined} scope "*" for All repos, a workspace or its name.
+ * @param {object} config The settings.
+ * @returns {object | null} The workspace, or null on All repos (or for a name no longer in the settings).
+ */
+function shownWorkspace(scope, config) {
+  if (!scope || scope === "*") return null;
+  if (typeof scope === "object") return scope;
+  return config.workspaces.find((ws) => ws.name === scope) ?? null;
+}
+
+/**
+ * The workspace a source is about: the one it names, else the shown one.
+ * @param {string | undefined} name The workspace the source names, if any.
+ * @param {object | null} shown The shown workspace.
+ * @param {object} config The settings.
+ * @returns {object | { missing: string, message: string }} The workspace, or why there is none.
+ */
+function sourceWorkspace(name, shown, config) {
+  if (name) {
+    const ws = config.workspaces.find((each) => each.name === name);
+    return ws ?? missing("workspace", `No workspace named "${name}" in Settings: pick another in its settings.`);
+  }
+  return shown ?? missing("workspace", "Pick a workspace in its settings.");
+}
+
+/**
+ * The `repo:` terms that narrow a search to a workspace: its repository, or for a board-only
+ * workspace the repositories its board's items are in, when they are known.
+ * @param {object} ws The workspace.
+ * @param {{ repos?: Record<string, string[]> }} known What the loaded data says.
+ * @returns {string[] | null} The terms, or null when none are known.
+ */
+function repoTerms(ws, known) {
+  if (ws.repo) return [`repo:${ws.repo}`];
+  const repos = known.repos?.[ws.name];
+  return repos?.length ? repos.map((repo) => `repo:${repo}`) : null;
+}
+
+/**
+ * A search or board filter with its tokens filled, in one normal spacing. `{workspace}` becomes
+ * the repository terms (or is dropped for null), `{milestone}` and a `milestone:@next` value
+ * become the next milestone's title (or are dropped when there is none, as Team in flight's
+ * `@next` holds for every issue then). A token whose value is left undefined stays as written.
+ * @param {string} text The search or filter.
+ * @param {{ repos?: string[] | null, next?: string | null }} fill What to fill: `repos` the
+ *   `{workspace}` terms, `next` the next milestone's title.
+ * @returns {{ text: string, needsNext: boolean, needsRepos: boolean }} The filled text, and
+ *   whether a milestone or workspace token was left in it.
+ */
+export function fillTokens(text, fill) {
+  const out = [];
+  let needsNext = false;
+  let needsRepos = false;
+  for (const token of tokenize(text)) {
+    let each = token;
+    if (each.includes("{workspace}")) {
+      if (fill.repos === undefined) needsRepos = true;
+      else if (fill.repos === null) continue;
+      else each = each.replace(/\{workspace\}/g, fill.repos.join(" "));
+    }
+    const term = boardTerm(each);
+    const nextValue = term.field === "milestone" && term.values.includes("@next");
+    if (each.includes("{milestone}") || nextValue) {
+      if (fill.next === undefined) {
+        needsNext = true;
+      } else if (fill.next === null) {
+        // No next milestone: a `{milestone}` term goes, and so does `@next` among other values.
+        const others = nextValue ? term.values.filter((value) => value !== "@next") : [];
+        if (!others.length || each.includes("{milestone}")) continue;
+        each = `${term.negated ? "-" : ""}milestone:${others.map(quoted).join(",")}`;
+      } else {
+        each = each.replace(/"?\{milestone\}"?/g, quoted(fill.next));
+        if (nextValue) {
+          const values = term.values.map((value) => (value === "@next" ? fill.next : value));
+          each = `${term.negated ? "-" : ""}milestone:${values.map(quoted).join(",")}`;
+        }
+      }
+    }
+    out.push(each);
+  }
+  return { text: out.join(" "), needsNext, needsRepos };
+}
+
+/**
+ * What a statistics widget breaks its search down by, from its Show options (widget-schema.js):
+ * `show.by` is `{ kind: "field", field }`, `{ kind: "labelPrefix", prefix }`, `{ kind: "status" }`,
+ * `{ kind: "reviewDecision" }`, `{ kind: "assignee" }`, or null for no breakdown (the total only).
+ * `show.values` orders a field's values; left out, the workspace's priorities when the field is its
+ * priority field, else the values the first 100 issues hold.
+ * @param {object | undefined} show The widget's Show options.
+ * @param {object | null} ws The workspace the search is about, for its priority field.
+ * @returns {object} `{ by: "field", field, values }` (`values` null for the issues' own),
+ *   `{ by: "label", prefix }`, or `{ by: "status" | "review" | "assignee" | "none" }`.
+ */
+function breakdownOf(show, ws) {
+  const by = show?.by;
+  if (by?.kind === "field" && by.field) {
+    const own = by.field === ws?.bugs?.priorityField ? ws.bugs.priorities : null;
+    return { by: "field", field: by.field, values: Array.isArray(show.values) ? show.values : own };
+  }
+  if (by?.kind === "labelPrefix" && typeof by.prefix === "string") return { by: "label", prefix: by.prefix };
+  if (by?.kind === "status") return { by: "status" };
+  if (by?.kind === "reviewDecision") return { by: "review" };
+  if (by?.kind === "assignee") return { by: "assignee" };
+  return { by: "none" };
+}
+
+/**
+ * A search source's spec. Where "workspace" (the default on a workspace's layout) narrows the
+ * search to the shown workspace, a named workspace narrows it to that one, and "all" (the default
+ * on All repos) keeps every repository in scope, as the Daypack's searches do.
+ * @param {object} widget The widget.
+ * @param {{ query: string, where?: "workspace" | "all" | { workspace: string }, labelMatch?: string }} source
+ *   Its source; `labelMatch` (Customer issues) keeps the issues with a label whose name contains it.
+ * @param {object | null} shown The shown workspace.
+ * @param {object} config The settings.
+ * @param {object} known What the loaded data says (`knownFromModel`).
+ * @returns {object} The spec, or why it can't be fetched.
+ */
+function resolveSearch(widget, source, shown, config, known) {
+  const as = SEARCH_AS[widget.type];
+  const query = String(source.query ?? "").trim();
+  if (!as || !query) return missing("source", "Set a search in its settings.");
+  const where = source.where ?? (shown ? "workspace" : "all");
+  let ws = null;
+  if (where === "workspace") {
+    if (!shown) return missing("workspace", "Pick a workspace in its settings.");
+    ws = shown;
+  } else if (where && typeof where === "object") {
+    ws = sourceWorkspace(where.workspace, null, config);
+    if (ws.missing) return ws;
+  }
+  // `{milestone}` and `labelMatch` read the workspace's repository; on "all" the shown one's.
+  const about = ws ?? shown;
+  let repos = null;
+  if (ws) {
+    repos = repoTerms(ws, known);
+    if (!repos) return missing("repo", `${ws.name} has no repository, and its board's are not loaded yet.`);
+  }
+  const next = about ? (about.repo ? known.next?.[about.name] : null) : undefined;
+  const filled = fillTokens(query, { repos, next });
+  if (filled.needsNext && !about)
+    return missing("workspace", "Pick a workspace in its settings: {milestone} needs one.");
+  let text = filled.text;
+  if (ws && !query.includes("{workspace}") && !tokenize(text).some((token) => /^repo:/i.test(token))) {
+    text = `${repos.join(" ")} ${text}`;
+  }
+  // Customer issues: the repository's labels whose names contain `labelMatch`, looked up at fetch.
+  const labels = typeof source.labelMatch === "string";
+  if (labels && !about?.repo) return missing("repo", "Counting labels by name needs a workspace with a repository.");
+  const picked = Array.isArray(config.account.repos) && !ws;
+  const spec = {
+    kind: "search",
+    as,
+    query: text,
+    scope: picked ? config.account.repos.filter((repo) => !config.account.exclude.includes(repo)).sort() : null,
+  };
+  if (labels) spec.labelMatch = source.labelMatch.trim().toLowerCase();
+  if (filled.needsNext || labels) spec.repo = about.repo;
+  if (as === "breakdown") spec.by = breakdownOf(widget.show, about);
+  return spec;
+}
+
+/**
+ * A board source's spec: the workspace's board items matching the filter, in the board's syntax.
+ * @param {{ workspace?: string, filter?: string }} source The source.
+ * @param {object | null} shown The shown workspace.
+ * @param {object} config The settings.
+ * @param {object} known What the loaded data says.
+ * @returns {object} The spec, or why it can't be fetched.
+ */
+function resolveBoard(source, shown, config, known) {
+  const ws = sourceWorkspace(source.workspace, shown, config);
+  if (ws.missing) return ws;
+  if (!ws.board) return missing("board", `${ws.name} has no board.`);
+  const filter = String(source.filter ?? "");
+  const repos = filter.includes("{workspace}") ? repoTerms(ws, known) : [];
+  if (!repos) return missing("repo", `${ws.name} has no repository, and its board's are not loaded yet.`);
+  const filled = fillTokens(filter, { repos, next: ws.repo ? known.next?.[ws.name] : null });
+  const spec = { kind: "board", workspace: ws.name, filter: filled.text };
+  if (filled.needsNext) spec.repo = ws.repo;
+  return spec;
+}
+
+/**
+ * A workflow source's spec: the latest qualifying run of a workflow file, as the nightly tile reads
+ * it. A check named by a string counts the jobs whose names contain it.
+ * @param {object} source The source: `workflow`, and optionally `workspace`, `branch`, `events`, `checks`.
+ * @param {object | null} shown The shown workspace.
+ * @param {object} config The settings.
+ * @returns {object} The spec, or why it can't be fetched.
+ */
+function resolveWorkflow(source, shown, config) {
+  if (!source.workflow) return missing("source", "Pick a workflow in its settings.");
+  const ws = sourceWorkspace(source.workspace, shown, config);
+  if (ws.missing) return ws;
+  if (!ws.repo) return missing("repo", `${ws.name} has no repository.`);
+  const checks = (source.checks ?? []).map((check) =>
+    typeof check === "string" ? { name: check, job: check } : check,
+  );
+  return {
+    kind: "workflow",
+    repo: ws.repo,
+    workflow: source.workflow,
+    branch: source.branch || "main",
+    events: source.events?.length ? source.events : ["schedule"],
+    checks,
+  };
+}
+
+/**
+ * The concrete fetch spec for a widget's source on a layout: `{workspace}` and `{milestone}` filled,
+ * Where applied. `@me` is left as written: GitHub reads it in searches and board filters alike, so
+ * the key stays the same before and after the login is known. A `{milestone}` whose workspace's
+ * next milestone isn't known yet stays in the spec with the repository to look it up in (`repo`),
+ * and `loadOne` fills it.
+ * @param {object} widget The widget: `type`, `source`, `show`.
+ * @param {"*" | string | object} scope The layout: "*" for All repos, a workspace or its name.
+ * @param {object} config The settings.
+ * @param {{ next?: Record<string, string | null>, repos?: Record<string, string[]> }} [known] What the
+ *   loaded data says (`knownFromModel`): each workspace's next milestone, and a board-only
+ *   workspace's repositories.
+ * @returns {object} The spec (`{ kind, ... }`), or `{ missing, message }`: "workspace" (pick one,
+ *   or the named one is gone), "source" (none set, or it can't feed this type), "repo" or "board"
+ *   (the workspace has none).
+ */
+export function resolveSource(widget, scope, config, known = {}) {
+  const source = widget?.source;
+  if (!source || typeof source !== "object") return missing("source", "Set a search in its settings.");
+  const shown = shownWorkspace(scope, config);
+  switch (source.kind) {
+    case "search":
+      return resolveSearch(widget, source, shown, config, known);
+    case "board":
+      return resolveBoard(source, shown, config, known);
+    case "workflow":
+      return resolveWorkflow(source, shown, config);
+    case "branches":
+    case "repos":
+      // One fetch for both: the account's repositories carry each default branch's checks.
+      return { kind: "repos" };
+    case "milestone": {
+      const ws = sourceWorkspace(source.workspace, shown, config);
+      if (ws.missing) return ws;
+      if (!ws.repo) return missing("repo", `${ws.name} has no repository, so no milestones.`);
+      return { kind: "milestone", workspace: ws.name, none: source.pick === "" };
+    }
+    case "focus":
+      return { kind: "focus" };
+    default:
+      return missing("source", "Set a source in its settings.");
+  }
+}
+
+/**
+ * JSON with every object's keys sorted, so equal specs read the same.
+ * @param {any} value Plain data.
+ * @returns {string}
+ */
+function stable(value) {
+  if (Array.isArray(value)) return `[${value.map(stable).join(",")}]`;
+  if (value && typeof value === "object") {
+    const keys = Object.keys(value)
+      .filter((key) => value[key] !== undefined)
+      .sort();
+    return `{${keys.map((key) => `${JSON.stringify(key)}:${stable(value[key])}`).join(",")}}`;
+  }
+  return JSON.stringify(value ?? null);
+}
+
+/**
+ * A spec's key: equal specs share it, and so one fetch and one result.
+ * @param {object} spec A spec from `resolveSource`.
+ * @returns {string | null} The key, or null for a spec that can't be fetched (`missing`).
+ */
+export function sourceKey(spec) {
+  if (!spec || spec.missing) return null;
+  return `${spec.kind}:${stable(spec)}`;
+}
+
+/**
+ * Every source a layout's widgets need, each once.
+ * @param {object[]} widgets The layout's widgets.
+ * @param {"*" | string | object} scope The layout's scope.
+ * @param {object} config The settings.
+ * @param {object} [known] What the loaded data says (`knownFromModel`).
+ * @returns {Map<string, object>} The specs by key, in the widgets' order; widgets that can't be
+ *   fetched are left out (their `resolveSource` says why).
+ */
+export function collectSpecs(widgets, scope, config, known = {}) {
+  const specs = new Map();
+  for (const widget of widgets ?? []) {
+    const spec = resolveSource(widget, scope, config, known);
+    const key = sourceKey(spec);
+    if (key && !specs.has(key)) specs.set(key, spec);
+  }
+  return specs;
+}
+
+/**
+ * The order Refresh fetches in (D6): the shown layout's sources, then every other layout's, each once.
+ * @param {Map<string, object> | Iterable<[string, object]>} shown The shown layout's specs, from `collectSpecs`.
+ * @param {Iterable<Map<string, object> | Iterable<[string, object]>>} [others] Every other layout's.
+ * @returns {Map<string, object>} The specs by key, in fetch order (`[...order.keys()]` is the key list).
+ */
+export function fetchOrder(shown, others = []) {
+  const order = new Map();
+  for (const layout of [shown, ...others]) {
+    for (const [key, spec] of layout ?? []) if (!order.has(key)) order.set(key, spec);
+  }
+  return order;
+}
+
+/**
+ * Fetches each spec once, a few at a time, in the order given. Each one's result is reported as it
+ * lands; a failed one reports its error and the others carry on.
+ * @param {Map<string, object> | Iterable<[string, object]>} specs The specs by key (`fetchOrder`).
+ * @param {object} config The settings.
+ * @param {{ concurrency?: number, onResult?: (key: string, result: { data?: any, error?: string }) => void,
+ *   fetcher?: (spec: object, config: object, options: { memo: Map<string, Promise<any>> }) => Promise<any> }} [options]
+ *   `concurrency`: fetches at once (3); `onResult`: called as each lands; `fetcher`: fetches one
+ *   spec (`loadOne`; `demoFetcher` in the demo, a fake in tests).
+ * @returns {Promise<Map<string, { data?: any, error?: string }>>} Every result by key, in the order given.
+ */
+export async function loadSpecs(specs, config, { concurrency = 3, onResult, fetcher = loadOne } = {}) {
+  const entries = [...fetchOrder(specs)];
+  const results = new Map(entries.map(([key]) => [key, null]));
+  const memo = new Map();
+  let at = 0;
+  /** Takes the next spec until none is left. */
+  const worker = async () => {
+    while (at < entries.length) {
+      const [key, spec] = entries[at];
+      at += 1;
+      let result;
+      try {
+        result = { data: await fetcher(spec, config, { memo }) };
+      } catch (error) {
+        result = { error: String(error?.message ?? error) };
+      }
+      results.set(key, result);
+      try {
+        onResult?.(key, result);
+      } catch (error) {
+        console.log(`alp: a dashboard result failed to land: ${error?.message ?? error}`);
+      }
+    }
+  };
+  const workers = Math.max(1, Math.min(Math.floor(concurrency) || 1, entries.length));
+  await Promise.all(Array.from({ length: workers }, worker));
+  return results;
+}
+
+/**
+ * What the loaded data tells `resolveSource`: each workspace's next milestone (where its milestones
+ * are loaded) and each board-only workspace's repositories (its board's items'), as my-day.js's
+ * `workspaceRepos` reads them.
+ * @param {object | null} model The loaded model, in `loadAll()`'s shape.
+ * @returns {{ next: Record<string, string | null>, repos: Record<string, string[]> }}
+ */
+export function knownFromModel(model) {
+  const next = {};
+  const repos = {};
+  for (const [name, wsModel] of Object.entries(model?.workspaces ?? {})) {
+    if (wsModel?.milestones) next[name] = wsModel.milestones.next ?? null;
+    const items = [...(wsModel?.boardView?.items ?? []), ...(wsModel?.inFlight ?? [])];
+    const found = [...new Set(items.map((item) => item.repo).filter(Boolean))].sort();
+    if (found.length) repos[name] = found;
+  }
+  return { next, repos };
+}
+
+/**
+ * The next milestone among a repository's open ones: the first due today or later, as the
+ * Milestone card picks it (an overdue milestone is never the next one).
+ * @param {{ title: string, dueOn: string | null }[]} milestones The open milestones.
+ * @param {number} now Milliseconds since the epoch.
+ * @returns {string | null} Its title, or null when none is due.
+ */
+export function nextDue(milestones, now) {
+  const today = new Date(now).toISOString().slice(0, 10);
+  return (
+    milestones
+      .filter((milestone) => milestone.dueOn)
+      .sort((a, b) => a.dueOn.localeCompare(b.dueOn))
+      .find((milestone) => milestone.dueOn.slice(0, 10) >= today)?.title ?? null
+  );
+}
+
+/**
+ * Looks something up once per fetch run: the promise is kept, so specs that land together share it.
+ * @param {Map<string, Promise<any>>} memo The run's lookups.
+ * @param {string} key What is looked up.
+ * @param {() => Promise<any>} load The lookup.
+ * @returns {Promise<any>}
+ */
+function once(memo, key, load) {
+  if (!memo.has(key)) memo.set(key, load());
+  return memo.get(key);
+}
+
+/**
+ * The `repo:` terms the account's picked repositories add to a search that can't keep rows itself.
+ * @param {string} query The search.
+ * @param {string[] | null} scope The picked repositories, or null.
+ * @returns {string}
+ */
+const withScope = (query, scope) => (scope ? [query, ...scope.map((repo) => `repo:${repo}`)].join(" ") : query);
+
+/**
+ * The search with what only a fetch can fill: the next milestone, and for `labelMatch` the
+ * spec's repository's labels whose names contain it, ignoring case, as `customerIssues()` finds
+ * them (`label:"customer: acme","customer-reported"`, added at the end).
+ * @param {object} spec The search or board spec.
+ * @param {string} text Its search or filter.
+ * @param {{ next(repo: string): Promise<string | null>, labels(repo: string, match: string): Promise<string[]> }} lookups
+ * @returns {Promise<{ text: string, empty: boolean }>} `empty`: no label matches, so nothing can
+ *   (Customer issues counts 0 then).
+ */
+async function fillAtFetch(spec, text, lookups) {
+  let filled = text;
+  if (spec.repo && fillTokens(filled, {}).needsNext) {
+    filled = fillTokens(filled, { next: await lookups.next(spec.repo) }).text;
+  }
+  if (typeof spec.labelMatch !== "string") return { text: filled, empty: false };
+  const labels = await lookups.labels(spec.repo, spec.labelMatch);
+  if (!labels.length) return { text: filled, empty: true };
+  return { text: `${filled} label:${labels.map((label) => `"${label}"`).join(",")}`, empty: false };
+}
+
+/**
+ * A breakdown's counts from rows: each row counted under its values, "Unset" when it has none.
+ * @param {object[]} rows The rows.
+ * @param {(row: object) => string[]} valuesOf A row's values.
+ * @returns {{ counts: Record<string, number>, order: string[] }} The counts; `order` most first,
+ *   "Unset" last.
+ */
+function countRows(rows, valuesOf) {
+  const counts = {};
+  for (const row of rows) {
+    const values = valuesOf(row).filter(Boolean);
+    for (const value of values.length ? values : [UNSET]) counts[value] = (counts[value] ?? 0) + 1;
+  }
+  const order = Object.keys(counts)
+    .filter((value) => value !== UNSET)
+    .sort((a, b) => counts[b] - counts[a] || a.localeCompare(b));
+  if (UNSET in counts) order.push(UNSET);
+  return { counts, order };
+}
+
+/**
+ * What a row-based breakdown reads of each row.
+ * @param {object} by The breakdown (`breakdownOf`).
+ * @returns {(row: object) => string[]}
+ */
+function rowValues(by) {
+  if (by.by === "status") return (row) => [row.status ?? "No status"];
+  if (by.by === "review") return (row) => [row.reviewDecision];
+  if (by.by === "assignee") return (row) => (row.assignees ?? []).map((who) => who.login ?? who);
+  if (by.by === "label") {
+    const prefix = by.prefix.toLowerCase();
+    return (row) =>
+      (row.labels ?? [])
+        .filter((label) => label.toLowerCase().startsWith(prefix))
+        .map((label) => label.slice(prefix.length).trim() || label);
+  }
+  // An issue field: milestoneIssue() reads it as `priority`.
+  return (row) => [row.priority];
+}
+
+/**
+ * A board result with its items counted by status, in the workspace's status order.
+ * @param {object} board `loadBoardView()`'s result.
+ * @param {object} ws The workspace.
+ * @returns {object} The result with `byStatus`.
+ */
+function withByStatus(board, ws) {
+  const byStatus = Object.fromEntries((ws.statuses ?? []).map((status) => [status, 0]));
+  for (const item of board.items)
+    byStatus[item.status ?? "No status"] = (byStatus[item.status ?? "No status"] ?? 0) + 1;
+  return { ...board, byStatus };
+}
+
+/**
+ * The workspace a spec names.
+ * @param {object} config The settings.
+ * @param {string} name The workspace's name.
+ * @returns {object} The workspace.
+ * @throws {Error} When it is no longer in the settings.
+ */
+function workspaceNamed(config, name) {
+  const ws = config.workspaces.find((each) => each.name === name);
+  if (!ws) throw new Error(`No workspace named "${name}" in Settings.`);
+  return ws;
+}
+
+/**
+ * Fetches one spec from GitHub (or focus.json), by kind, through data.js.
+ * @param {object} spec A spec from `resolveSource`.
+ * @param {object} config The settings.
+ * @param {{ memo?: Map<string, Promise<any>> }} [options] `memo`: lookups shared by one run's specs
+ *   (`loadSpecs` passes one).
+ * @returns {Promise<any>} The spec's data; the file's header lists each kind's shape.
+ * @throws {Error} With GitHub's message when it refuses, or for a spec that can't be fetched.
+ */
+export async function loadOne(spec, config, { memo = new Map() } = {}) {
+  if (!spec || spec.missing) throw new Error(spec?.message ?? "This widget has no source to fetch.");
+  const data = await import("./data.js");
+  const lookups = {
+    next: (repo) =>
+      once(memo, `next:${repo}`, async () => {
+        const { openMilestones } = await import("./board-actions.js");
+        return nextDue(await openMilestones(repo), Date.now());
+      }),
+    labels: (repo, match) =>
+      once(memo, `labels:${repo}:${match}`, async () => {
+        const [owner, name] = repo.split("/");
+        const result = await data.graphql(CUSTOMER_LABELS, { owner, name, labelQuery: match });
+        return result.repository.labels.nodes
+          .map((label) => label.name)
+          .filter((label) => label.toLowerCase().includes(match));
+      }),
+  };
+  /** One Daypack search's rows and count, kept to the picked repositories as the Daypack keeps them. */
+  const rowsOf = async (key, query) => {
+    const rowsConfig = spec.scope ? config : { ...config, account: { ...config.account, repos: "all" } };
+    const account = { repos: (spec.scope ?? []).map((repo) => ({ repo })), counts: {}, queries: {} };
+    const next = await data.loadCardSearch(rowsConfig, account, key, query);
+    return { rows: next[ROW_LISTS[key]], count: next.counts[ROW_LISTS[key]] };
+  };
+  switch (spec.kind) {
+    case "search": {
+      const { text: query, empty } = await fillAtFetch(spec, spec.query, lookups);
+      const url = data.searchUrl(null, withScope(query, spec.scope));
+      if (spec.as === "prs" || spec.as === "issues") {
+        if (empty) return { rows: [], count: 0, query, url };
+        return { ...(await rowsOf(ROW_SEARCHES[spec.as], query)), query, url };
+      }
+      /** The search's count: GitHub's, or the rows kept with picked repositories, as the Daypack counts. */
+      const countOf = async () => {
+        if (empty) return 0;
+        if (spec.scope) return (await rowsOf(/(^|\s)(is|type):pr(\s|$)/i.test(query) ? "review" : "mine", query)).count;
+        return (await data.graphql(ISSUE_COUNT, { searchQuery: query })).search.issueCount;
+      };
+      if (spec.as === "count") return { count: await countOf(), query, url };
+      if (spec.by.by === "none")
+        return { total: await countOf(), read: 0, counts: {}, order: [], by: spec.by, query, url };
+      return { ...(await breakdown(data, spec, query, empty, rowsOf)), by: spec.by, query, url };
+    }
+    case "board": {
+      const ws = workspaceNamed(config, spec.workspace);
+      const { text: filter } = await fillAtFetch(spec, spec.filter, lookups);
+      const board = await data.loadBoardView({ ...ws, boardView: { query: filter, statuses: [] } });
+      return withByStatus(board, ws);
+    }
+    case "workflow":
+      return data.nightly({
+        repo: spec.repo,
+        nightly: { workflow: spec.workflow, branch: spec.branch, events: spec.events, checks: spec.checks },
+      });
+    case "milestone": {
+      const ws = workspaceNamed(config, spec.workspace);
+      if (spec.none) return data.loadNoMilestone(ws);
+      const [owner, name] = ws.repo.split("/");
+      const result = await data.graphql(WORKSPACE_REPO, {
+        owner,
+        name,
+        statusField: ws.board?.statusField ?? "Status",
+        iterationField: ws.board?.iterationField ?? "Iteration",
+        triageQuery: data.workspaceQueries(ws).triageQuery,
+        noMilestoneQuery: data.noMilestoneQuery(ws),
+      });
+      if (!result.repository) throw new Error(`Repository ${ws.repo} not found.`);
+      return data.workspaceMilestones(ws, result.repository, result.noMilestone, Date.now());
+    }
+    case "repos": {
+      const account = await data.loadAccount(config);
+      return { viewer: account.viewer, reposTotal: account.reposTotal, repos: account.repos, red: account.redRepos };
+    }
+    case "focus": {
+      const { FocusStore } = await import("./focus.js");
+      const store = new FocusStore();
+      await store.load();
+      return { items: store.items() };
+    }
+    default:
+      throw new Error(`Unknown source kind "${spec.kind}".`);
+  }
+}
+
+/**
+ * A search's breakdown from GitHub: by an issue field with its values given, paged like Open bugs
+ * (`bugsByPriority`); by board status or review decision from the Daypack's rows; else (assignee,
+ * label prefix, a field's own values) from the first 100 issues with their fields.
+ * @param {object} data data.js.
+ * @param {object} spec The search spec, `as: "breakdown"`.
+ * @param {string} query The search, tokens filled.
+ * @param {boolean} empty Whether nothing can match.
+ * @param {(key: string, query: string) => Promise<{ rows: object[], count: number }>} rowsOf The Daypack rows.
+ * @returns {Promise<{ total: number, read: number, counts: Record<string, number>, order: string[] }>}
+ */
+async function breakdown(data, spec, query, empty, rowsOf) {
+  const { by } = spec;
+  if (empty) return { total: 0, read: 0, counts: {}, order: [] };
+  if (by.by === "field" && by.values) {
+    const ws = { bugs: { priorityField: by.field, priorities: by.values } };
+    const result = await data.bugsByPriority(ws, withScope(query, spec.scope));
+    return { ...result, order: [...by.values, UNSET] };
+  }
+  if (by.by === "status" || by.by === "review") {
+    const { rows, count } = await rowsOf(by.by === "status" ? "mine" : "review", query);
+    return { total: count, read: rows.length, ...countRows(rows, rowValues(by)) };
+  }
+  const result = await data.graphql(NO_MILESTONE_ISSUES, {
+    searchQuery: withScope(query, spec.scope),
+    statusField: "Status",
+    iterationField: "Iteration",
+  });
+  const plain = { repo: null, board: null, bugs: { priorityField: by.field ?? "Priority" } };
+  const rows = result.search.nodes.filter((node) => node.number).map((issue) => data.milestoneIssue(plain, issue));
+  return { total: result.search.issueCount, read: rows.length, ...countRows(rows, rowValues(by)) };
+}
+
+/**
+ * Fetches one spec from demo-data.js's made-up data, for `props.demo`: the same shapes as
+ * `loadOne`, and nothing is fetched or read. Searches match the made-up PRs and issues
+ * (`matchesSearch`, plus their `repo:` terms); the rest come from the demo's workspace models.
+ * @param {object} spec A spec from `resolveSource`.
+ * @param {object} config The demo settings (`demoConfig()`).
+ * @returns {Promise<any>} The spec's data.
+ * @throws {Error} For a spec that can't be fetched, or a workspace the demo has no data for.
+ */
+export async function demoFetcher(spec, config) {
+  if (!spec || spec.missing) throw new Error(spec?.message ?? "This widget has no source to fetch.");
+  const demo = await import("./demo-data.js");
+  const model = demo.demoModel(config);
+  const account = model.account;
+  const wsModel = (name) => {
+    const found = model.workspaces[name];
+    if (!found) throw new Error(`The demo has no workspace named "${name}".`);
+    return found;
+  };
+  const wsOfRepo = (repo) => config.workspaces.find((ws) => ws.repo === repo);
+  const lookups = {
+    next: async (repo) => model.workspaces[wsOfRepo(repo)?.name]?.milestones?.next ?? null,
+    labels: async (repo) => model.workspaces[wsOfRepo(repo)?.name]?.customer?.labels ?? [],
+  };
+  switch (spec.kind) {
+    case "search": {
+      const { text: query, empty } = await fillAtFetch(spec, spec.query, lookups);
+      const url = `https://github.com/search?type=issues&q=${encodeURIComponent(query)}`;
+      // The demo workspaces' own tiles count made-up issues the account's pool doesn't hold.
+      const tiles = Object.values(model.workspaces).find(
+        (each) => each.queries?.triageQuery === query || each.queries?.bugsQuery === query,
+      );
+      if (spec.as === "count" && typeof spec.labelMatch === "string") {
+        return { count: empty ? 0 : (model.workspaces[wsOfRepo(spec.repo)?.name]?.customer?.count ?? 0), query, url };
+      }
+      if (tiles?.queries.triageQuery === query && spec.as === "count")
+        return { count: tiles.counts.triage, query, url };
+      if (tiles?.queries.bugsQuery === query && spec.as === "count") return { count: tiles.bugs.total, query, url };
+      if (tiles?.queries.bugsQuery === query && spec.by?.by === "field") {
+        const order = [...(spec.by.values ?? Object.keys(tiles.bugs.counts).filter((value) => value !== UNSET)), UNSET];
+        return { ...tiles.bugs, order, by: spec.by, query, url };
+      }
+      const repos = tokenize(query)
+        .filter((token) => /^repo:/i.test(token))
+        .map((token) => token.slice("repo:".length));
+      const keep = (row) =>
+        (!repos.length || repos.includes(row.repo)) &&
+        (!spec.scope || spec.scope.includes(row.repo)) &&
+        matchesSearch(row, query, account.viewer);
+      const matched = empty ? [] : (account.pool ?? []).filter(keep);
+      const rows =
+        spec.as === "prs"
+          ? matched.filter((row) => row.kind === "pr")
+          : spec.as === "issues"
+            ? matched.filter((row) => row.kind === "issue")
+            : matched;
+      if (spec.as === "prs" || spec.as === "issues") return { rows, count: rows.length, query, url };
+      if (spec.as === "count") return { count: rows.length, query, url };
+      if (spec.by.by === "none") return { total: rows.length, read: 0, counts: {}, order: [], by: spec.by, query, url };
+      const counted = countRows(rows, rowValues(spec.by));
+      return { total: rows.length, read: rows.length, ...counted, by: spec.by, query, url };
+    }
+    case "board": {
+      const ws = workspaceNamed(config, spec.workspace);
+      const { text: filter } = await fillAtFetch(spec, spec.filter, lookups);
+      const board = demo.demoBoardView({ ...ws, boardView: { query: filter, statuses: [] } });
+      if (!board) throw new Error(`The demo has no board for ${ws.name}.`);
+      return withByStatus(board, ws);
+    }
+    case "workflow":
+      return model.workspaces[wsOfRepo(spec.repo)?.name]?.nightly ?? null;
+    case "milestone": {
+      const ws = workspaceNamed(config, spec.workspace);
+      if (spec.none) return demo.demoNoMilestone(ws);
+      const milestones = wsModel(ws.name).milestones;
+      if (!milestones) throw new Error(`The demo has no milestones for ${ws.name}.`);
+      return milestones;
+    }
+    case "repos":
+      return { viewer: account.viewer, reposTotal: account.reposTotal, repos: account.repos, red: account.redRepos };
+    case "focus":
+      return { items: demo.demoFocus() };
+    default:
+      throw new Error(`Unknown source kind "${spec.kind}".`);
+  }
+}
