@@ -843,7 +843,8 @@ function TileFrame(
               .flex_1()
               .min_w(0)
               .gap(2)
-              .pr(24 * corner.length)
+              // A little room on the right even without corner icons: a glyph past the edge is cut.
+              .pr(Math.max(4, 24 * corner.length))
               .child(more),
           ),
         )
@@ -894,6 +895,7 @@ function tileState(widget, opts) {
  */
 function TileLine(t, text, right, color) {
   return h_flex()
+    .w_full()
     .h(16)
     .min_w(0)
     .gap(6)
