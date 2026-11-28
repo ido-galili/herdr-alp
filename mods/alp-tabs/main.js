@@ -36,7 +36,8 @@ import {
 // shows how many files changed. The menus are this mod again, opened as a popup with props.menu.
 
 const ALP_MOD = "alp";
-const ALP_ICON = "mods/alp-tabs/dashboard.svg";
+// Alp's llama, from the Alp mod: a colour picture, so it's drawn with image() and never tinted.
+const ALP_ICON = "mods/alp/alp.png";
 const WORK_STACK = "work-stack";
 const WORK_BODY = "work-body";
 const ALP_VIEW = "alp-view";
@@ -619,14 +620,7 @@ export default class Tabs extends View {
           ),
         )
         // Alp: an Alp tab carries the same icon as its button.
-        .when(!program?.icon && lead?.mod === ALP_MOD, (el) =>
-          el.child(
-            svg(ALP_ICON)
-              .size(14)
-              .flex_none()
-              .text_color(on ? t.foreground : ink),
-          ),
-        )
+        .when(!program?.icon && lead?.mod === ALP_MOD, (el) => el.child(image(ALP_ICON).size(14).flex_none()))
         .child(
           div()
             .id(id("label"))
@@ -960,12 +954,14 @@ export default class Tabs extends View {
    * off, white on hover.
    * @param {object} t The theme.
    * @param {string} id Element id.
-   * @param {string} icon The icon's path.
+   * @param {string} icon The icon's path: an SVG, tinted with the button, or a picture drawn as is.
    * @param {boolean} on Whether what it opens is showing.
    * @param {Function} stop Keeps the press from dragging the window.
    * @returns {object}
    */
   iconButton(t, id, icon, on, stop) {
+    // An SVG takes the button's colour; a picture (Alp's llama) keeps its own.
+    const glyph = icon.endsWith(".svg") ? svg(icon) : image(icon);
     return h_flex()
       .id(id)
       .size(26)
@@ -977,7 +973,7 @@ export default class Tabs extends View {
       .text_color(on ? t.foreground : t.muted)
       .hover((s) => s.bg(t.hover).text_color(t.foreground))
       .on_mouse_down("left", stop)
-      .child(svg(icon).size(15).flex_none());
+      .child(glyph.size(15).flex_none());
   }
 
   /**
@@ -1021,12 +1017,7 @@ export default class Tabs extends View {
       .on_mouse_down("left", stop)
       .on_click(() => run("layout.select", { stack: WORK_STACK, child: on ? WORK_BODY : ALP_VIEW }))
       .tooltip(on ? "Back to the terminals" : "Show Alp")
-      .child(
-        svg(ALP_ICON)
-          .size(14)
-          .flex_none()
-          .text_color(on ? t.foreground : t.muted),
-      )
+      .child(image(ALP_ICON).size(14).flex_none())
       .child("Alp");
   }
 

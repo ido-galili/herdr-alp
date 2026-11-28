@@ -301,6 +301,8 @@ export function LinkLabel(icon, text, size = 12) {
 
 /** Icons this mod draws: its own, Herdr's shipped pin and close, and the Claude program icon. */
 export const ICONS = {
+  // Alp's llama: a colour picture, drawn with image(), never tinted.
+  llama: "mods/alp/alp.png",
   github: "mods/alp/github.svg",
   zoomIn: "mods/alp/zoom-in.svg",
   zoomOut: "mods/alp/zoom-out.svg",

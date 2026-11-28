@@ -12,7 +12,7 @@
 //              props.tab "settings" shows only this.
 // It fetches when it opens, when it is shown with data over 2 hours old, and from Refresh.
 
-import { View, div, svg } from "gpui-kit";
+import { View, div, image, svg } from "gpui-kit";
 import { h_flex, v_flex, Popup, ScrollHandle } from "gpui-base";
 import {
   checking,
@@ -1456,7 +1456,7 @@ export default class AlpView extends View {
   }
 
   /**
-   * The header. In a view: "Alp", the views as underlined tabs, "Updated · Refresh" and
+   * The header. In a view: the llama and "Alp", the views as underlined tabs, "Updated · Refresh" and
    * Settings. On Herds, Refresh reads the
    * sessions again; elsewhere it fetches from GitHub. With Settings in place: "Back to <view>"
    * and "Alp settings". The settings copy shows its title alone.
@@ -1508,7 +1508,9 @@ export default class AlpView extends View {
       .gap(18)
       .border_b_1()
       .border_color(t.border)
-      .child(title("Alp"))
+      .child(
+        h_flex().flex_none().items_center().gap(9).child(image(ICONS.llama).size(30).flex_none()).child(title("Alp")),
+      )
       .child(this.tabs(t))
       .child(div().flex_1())
       .child(
