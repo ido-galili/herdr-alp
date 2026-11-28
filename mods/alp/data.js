@@ -375,6 +375,11 @@ async function customerIssues(ws) {
 /**
  * One board item for the Board tab: an issue, a PR or a draft, with its status, iteration and
  * assignees with their avatar URLs. A PR keeps its own review decision; an issue keeps the PRs that would close it.
+ * `since` is when its status was last set (the status value's `updatedAt`, already in the page),
+ * in milliseconds since the epoch, or null without a status.
+ * @param {object} ws The workspace, for the repository of an item without one.
+ * @param {object} node A `BOARD_VIEW_PAGE` item.
+ * @returns {object} The item.
  */
 function boardViewItem(ws, node) {
   const content = node.content ?? {};
@@ -390,6 +395,7 @@ function boardViewItem(ws, node) {
     state: content.state ?? null,
     type: content.issueType?.name ?? null,
     status: node.status?.name ?? null,
+    since: node.status?.updatedAt ? Date.parse(node.status.updatedAt) : null,
     iteration: node.iteration?.title ?? null,
     iterationId: node.iteration?.iterationId ?? null,
     milestone: content.milestone ? { id: content.milestone.id, title: content.milestone.title } : null,

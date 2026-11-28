@@ -28,6 +28,7 @@ const {
   issueKeeps,
   linesHeight,
   listLayout,
+  longestInStatus,
   milestoneColumns,
   milestonePick,
   milestoneView,
@@ -261,7 +262,38 @@ describe("issue lists", () => {
       ["Todo", [1]],
     ]);
     assert.deepEqual(titles({ statuses: null, excludeTypes: ["Bug"], groupBy: null }), [[null, [1, 2, 4]]]);
-    assert.deepEqual(issueKeeps({ type: "issueList", show: {} }, WEB), { statuses: null, excludeTypes: [] });
+    assert.deepEqual(issueKeeps({ type: "issueList", show: {} }, WEB), {
+      statuses: null,
+      excludeTypes: [],
+      sort: null,
+    });
+  });
+
+  it("Team in flight puts the longest in their status first", () => {
+    const item = (number, status, since) => ({ kind: "issue", number, status, state: "OPEN", since, assignees: [] });
+    const board = {
+      items: [
+        item(1, "In Progress", 3000),
+        item(2, "In Progress", null),
+        item(3, "In Progress", 1000),
+        item(4, "In Review", 2000),
+        item(5, "In Progress", 2000),
+      ],
+    };
+    const numbers = (widget) =>
+      issueGroups(widget, board, { config: CONFIG, workspace: WEB }).groups.map((group) =>
+        group.items.map((each) => each.number),
+      );
+    const source = { kind: "board", filter: "" };
+    // Its preset's Show, and a Team in flight saved before Show carried the sort.
+    const preset = { statuses: WEB.inFlight.statuses, excludeTypes: [], sort: "inStatus" };
+    assert.deepEqual(numbers({ type: "issueList", preset: "inFlight", source, show: preset }), [[3, 5, 1, 2], [4]]);
+    assert.deepEqual(numbers({ type: "issueList", preset: "inFlight", source, show: {} }), [[3, 5, 1, 2], [4]]);
+    assert.deepEqual(numbers({ type: "issueList", preset: "inFlight", source, show: { ...preset, sort: null } }), [
+      [1, 2, 3, 5],
+      [4],
+    ]);
+    assert.deepEqual(longestInStatus([{ since: null }, { since: 5 }, {}]), [{ since: 5 }, { since: null }, {}]);
   });
 
   it("group a board's items by assignee, each under everyone on it", () => {

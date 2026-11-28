@@ -248,6 +248,8 @@ test("untuned settings give the cards' default searches", () => {
   assert.equal(ws.inFlight.source.filter, "milestone:@next");
   assert.deepEqual(ws.inFlight.show.statuses, ["In Progress", "In Review"]);
   assert.deepEqual(ws.inFlight.show.excludeTypes, []);
+  assert.equal(ws.inFlight.show.sort, "inStatus");
+  assert.ok(ws.inFlight.show.rows.includes("since"));
   assert.deepEqual(ws.nightly.source, {
     kind: "workflow",
     workflow: "nightly.yml",

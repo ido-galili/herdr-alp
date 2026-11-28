@@ -383,7 +383,8 @@ function Face(opts, login, id) {
  * `fields` names its chips: under 3 columns the `compact` ones, from 3 the `spread` ones:
  * "faces" (before the title), "type" (before the title), "pr" (linked PRs; the first one only
  * when compact), "repo" (left out for `homeRepo`), "milestone", "status", "priority", "epic" (an
- * epic's sub-issues done). Then Pin and, with `claude`, the Claude button. `stacked` (a narrow
+ * epic's sub-issues done), "since" (a board item's time in its status, "3d in status"). Then Pin
+ * and, with `claude`, the Claude button. `stacked` (a narrow
  * column) puts every chip but the faces on a second line under the title (`rowChips`).
  * @param {object} opts The widget's filled options.
  * @param {object} issue The issue: a search row, a board item or a milestone's issue.
@@ -413,6 +414,7 @@ export function IssueRow(opts, issue, fields) {
     repo: () => [Chip(shortRepo(issue.repo), { color: t.dim, id: `${id}-repo`, tooltip: issue.repo })],
     milestone: () => [Chip(milestoneOf(issue), { color: t.dim })],
     status: () => [Chip(issue.status, { color: statusColor(t, issue.status) })],
+    since: () => [Chip(`${ago(opts.now - issue.since)} in status`, { color: t.dim })],
     pr: () => (wide || stacked ? issue.prs : issue.prs.slice(0, 1)).map((pr) => prChip(t, issue, pr, prefix)),
   };
   const draw = (names) => names.flatMap((name) => chip[name]?.() ?? []);

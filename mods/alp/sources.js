@@ -785,6 +785,22 @@ async function breakdown(data, spec, query, empty, rowsOf) {
 }
 
 /**
+ * A demo board's items with when each entered its status, as a real board's carry it: the demo's
+ * board items have none, so each takes its Team in flight item's (`since`), else null.
+ * @param {{ items: object[] }} board The demo board (`demoBoardView`).
+ * @param {{ inFlight?: object[] } | undefined} wsModel The demo workspace's model.
+ * @returns {object} The board, its items with `since`.
+ */
+function withDemoSince(board, wsModel) {
+  const key = (item) => `${item.repo}#${item.number}`;
+  const since = new Map((wsModel?.inFlight ?? []).map((item) => [key(item), item.since]));
+  return {
+    ...board,
+    items: board.items.map((item) => ({ ...item, since: item.since ?? since.get(key(item)) ?? null })),
+  };
+}
+
+/**
  * Fetches one spec from demo-data.js's made-up data, for `props.demo`: the same shapes as
  * `loadOne`, and nothing is fetched or read. Searches match the made-up PRs and issues
  * (`matchesSearch`, plus their `repo:` terms); the rest come from the demo's workspace models.
@@ -857,7 +873,7 @@ export async function demoFetcher(spec, config) {
       const { text: filter } = await fillAtFetch(spec, spec.filter, lookups);
       const board = demo.demoBoardView({ ...ws, boardView: { query: filter, statuses: [] } });
       if (!board) throw new Error(`The demo has no board for ${ws.name}.`);
-      return withByStatus(board, ws);
+      return withByStatus(withDemoSince(board, model.workspaces[ws.name]), ws);
     }
     case "workflow":
       return model.workspaces[wsOfRepo(spec.repo)?.name]?.nightly ?? null;

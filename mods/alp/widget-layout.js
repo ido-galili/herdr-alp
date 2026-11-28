@@ -354,13 +354,15 @@ function ordered(known, present, none) {
 }
 
 /**
- * What an Issue list keeps by status and type, from its Show options: `statuses` (a list keeps
- * only the open issues in those statuses, in that order) and `excludeTypes`. A Team in flight
- * widget whose Show leaves them out (saved before the preset carried them) keeps the workspace's
- * in-flight statuses and excluded types, as its card did.
+ * What an Issue list keeps by status and type, and its order, from its Show options: `statuses`
+ * (a list keeps only the open issues in those statuses, in that order), `excludeTypes` and
+ * `sort`. A Team in flight widget whose Show leaves them out (saved before the preset carried
+ * them) keeps the workspace's in-flight statuses and excluded types, the longest in their status
+ * first, as its card did.
  * @param {object} widget The widget.
  * @param {object | null} ws The workspace its board is, for a Team in flight without its own.
- * @returns {{ statuses: string[] | null, excludeTypes: string[] }} `statuses` null for every one.
+ * @returns {{ statuses: string[] | null, excludeTypes: string[], sort: string | null }}
+ *   `statuses` null for every one; `sort` "inStatus" or null for the source's order.
  */
 export function issueKeeps(widget, ws) {
   const own = widget.show ?? {};
@@ -368,10 +370,23 @@ export function issueKeeps(widget, ws) {
   const inFlight = widget.preset === "inFlight" ? (ws?.inFlight ?? null) : null;
   const statuses = own.statuses === undefined && inFlight ? inFlight.statuses : show.statuses;
   const excludeTypes = own.excludeTypes === undefined && inFlight ? inFlight.excludeTypes : show.excludeTypes;
+  const sort = own.sort === undefined && inFlight ? "inStatus" : show.sort;
   return {
     statuses: Array.isArray(statuses) ? statuses : null,
     excludeTypes: Array.isArray(excludeTypes) ? excludeTypes : [],
+    sort: sort === "inStatus" ? sort : null,
   };
+}
+
+/**
+ * Items the longest in their status first: the earliest `since` first, those without one after,
+ * each keeping its place among equals.
+ * @param {Array<{ since?: number | null }>} items The items.
+ * @returns {object[]} A sorted copy.
+ */
+export function longestInStatus(items) {
+  const at = (item) => (Number.isFinite(item.since) ? item.since : Infinity);
+  return [...items].sort((a, b) => (at(a) === at(b) ? 0 : at(a) < at(b) ? -1 : 1));
 }
 
 /**
@@ -386,7 +401,8 @@ export function issueKeeps(widget, ws) {
  * - "milestone", "assignee", "label": one group per value, the items without one last.
  * - null: one group with no heading.
  *
- * Show `excludeTypes` leaves those issue types out, whatever the grouping.
+ * Show `excludeTypes` leaves those issue types out, whatever the grouping, and `sort: "inStatus"`
+ * puts each group's longest in their status first.
  * @param {object} widget The widget.
  * @param {object | undefined} data The source's data: `{ rows }` or `{ items }`.
  * @param {{ config?: object, workspace?: object | null }} context The settings and the shown workspace.
@@ -418,7 +434,7 @@ export function issueGroups(widget, data, context = {}) {
   };
   const kept = items.filter((item) => !hides(item));
   const hidden = items.length - kept.length;
-  items = kept;
+  items = keeps.sort === "inStatus" ? longestInStatus(kept) : kept;
   if (keeps.statuses) order = keeps.statuses;
   const keysOf = {
     status: (item) => [item.status ?? NO_STATUS],

@@ -551,6 +551,51 @@ describe("loadOne, through data.js with gh stubbed", () => {
     assert.deepEqual(sent("first"), ["2"]);
   });
 
+  it("gives each board item the time it entered its status, from the page it already reads", async () => {
+    const issue = (number) => ({
+      __typename: "Issue",
+      id: `I${number}`,
+      number,
+      title: `Issue ${number}`,
+      url: `https://github.com/acme/web/issues/${number}`,
+      state: "OPEN",
+      issueType: null,
+      milestone: null,
+      repository: { nameWithOwner: "acme/web" },
+      assignees: { nodes: [] },
+      closedByPullRequestsReferences: { nodes: [] },
+    });
+    answerGraphql({
+      "items(first: 100": {
+        owner: {
+          projectV2: {
+            id: "P",
+            statusMeta: null,
+            iterationMeta: null,
+            items: {
+              totalCount: 2,
+              pageInfo: { hasNextPage: false, endCursor: null },
+              nodes: [
+                { id: "a", status: { name: "In Progress", updatedAt: "2026-11-20T08:00:00Z" }, content: issue(1) },
+                { id: "b", status: null, content: issue(2) },
+              ],
+            },
+          },
+        },
+      },
+    });
+    const widget = { type: "issueList", source: { kind: "board", filter: "is:open" } };
+    const data = await loadOne(resolveSource(widget, WEB, settings()), settings());
+    assert.deepEqual(
+      data.items.map((item) => [item.number, item.status, item.since]),
+      [
+        [1, "In Progress", Date.parse("2026-11-20T08:00:00Z")],
+        [2, null, null],
+      ],
+    );
+    assert.equal(globalThis.herdrStub.calls.length, 1, "one page, no query per item");
+  });
+
   it("looks up the next milestone it doesn't know, once per run", async () => {
     answerGraphql({
       "milestones(states: OPEN": {
@@ -699,6 +744,10 @@ describe("demoFetcher", () => {
     assert.equal(typeof data[1].count, "number");
     assert.ok(data[2].total > 0);
     assert.ok(data[3].items.length > 0 && data[3].byStatus);
+    assert.ok(
+      data[3].items.some((item) => Number.isFinite(item.since)),
+      "in-flight items know their time in status",
+    );
     assert.equal(data[4].overall, "failure");
     assert.ok(data[5].list.length > 0);
     assert.ok(data[6].repos.length > 0);
