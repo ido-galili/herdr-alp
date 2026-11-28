@@ -296,6 +296,21 @@ describe("sourceKey and collectSpecs", () => {
     assert.equal(new Set([count, list, narrowed]).size, 3);
   });
 
+  it("asks a 2×1 Count card's first two rows, in its Show's order, in its spec and key", () => {
+    const config = settings();
+    const card = (w, show) => ({ ...searchWidget("count", "is:issue label:triage"), w, h: 1, show });
+    const small = resolveSource(card(1), CORE, config);
+    assert.equal(small.rows, undefined);
+    assert.deepEqual(resolveSource(card(2), CORE, config).rows, { first: 2, order: "oldest" });
+    assert.deepEqual(resolveSource(card(2, { wide: "newest" }), CORE, config).rows, { first: 2, order: "newest" });
+    assert.equal(resolveSource(card(2, { wide: "none" }), CORE, config).rows, undefined);
+    const keys = [card(1), card(2), card(2, { wide: "newest" }), card(2, { wide: "none" })].map((widget) =>
+      sourceKey(resolveSource(widget, CORE, config)),
+    );
+    assert.equal(new Set(keys).size, 3);
+    assert.equal(keys[0], keys[3]);
+  });
+
   it("collects each distinct source once, leaving out what can't be fetched", () => {
     const config = settings();
     const widgets = [
@@ -508,6 +523,34 @@ describe("loadOne, through data.js with gh stubbed", () => {
     assert.match(data.url, /github\.com\/search/);
   });
 
+  it("counts a 2×1 card's search and fetches its first two rows in one search, sorted its way", async () => {
+    const node = (number, updatedAt) => ({
+      __typename: "Issue",
+      number,
+      title: `Issue ${number}`,
+      url: `https://github.com/acme/core/issues/${number}`,
+      updatedAt,
+      repository: { nameWithOwner: "acme/core" },
+    });
+    answerGraphql({
+      "first: $first": {
+        search: { issueCount: 9, nodes: [node(3, "2026-01-01T00:00:00Z"), node(5, "2026-02-01T00:00:00Z")] },
+      },
+    });
+    const widget = { ...searchWidget("count", "is:issue label:triage sort:created-desc"), w: 2, h: 1 };
+    const data = await loadOne(resolveSource(widget, CORE, settings()), settings());
+    assert.equal(data.count, 9);
+    assert.deepEqual(
+      data.rows.map((row) => [row.kind, row.repo, row.number, row.updatedAt]),
+      [
+        ["issue", "acme/core", 3, Date.parse("2026-01-01T00:00:00Z")],
+        ["issue", "acme/core", 5, Date.parse("2026-02-01T00:00:00Z")],
+      ],
+    );
+    assert.deepEqual(sent("searchQuery"), ["repo:acme/core is:issue label:triage sort:updated-asc"]);
+    assert.deepEqual(sent("first"), ["2"]);
+  });
+
   it("looks up the next milestone it doesn't know, once per run", async () => {
     answerGraphql({
       "milestones(states: OPEN": {
@@ -661,5 +704,17 @@ describe("demoFetcher", () => {
     assert.ok(data[6].repos.length > 0);
     assert.ok(data[7].items.length > 0);
     assert.equal(globalThis.herdrStub.calls.length, 0);
+  });
+
+  it("gives a 2×1 Count card its first rows", async () => {
+    const { demoFetcher } = await import("../mods/alp/sources.js");
+    const { demoConfig } = await import("../mods/alp/demo-data.js");
+    const { config } = demoConfig();
+    const widget = { ...searchWidget("count", "is:pr is:open author:@me"), w: 2, h: 1, show: { wide: "newest" } };
+    const data = await demoFetcher(resolveSource(widget, "*", config), config);
+    assert.ok(data.rows.length > 0 && data.rows.length <= 2);
+    assert.ok(data.rows.length < 2 || data.rows[0].updatedAt >= data.rows[1].updatedAt);
+    const small = await demoFetcher(resolveSource({ ...widget, w: 1 }, "*", config), config);
+    assert.equal(small.rows, undefined);
   });
 });

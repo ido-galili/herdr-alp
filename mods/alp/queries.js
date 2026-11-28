@@ -359,6 +359,22 @@ query($searchQuery: String!) {
 }`;
 
 /**
+ * The number of issues and PRs a search finds, and its first few, for a 2×1 Count card's lines.
+ * Variables: searchQuery (its `sort:` sets which come first), first.
+ */
+export const ISSUE_COUNT_FIRST = `
+query($searchQuery: String!, $first: Int!) {
+  search(type: ISSUE, query: $searchQuery, first: $first) {
+    issueCount
+    nodes {
+      __typename
+      ... on Issue { number title url updatedAt repository { nameWithOwner } }
+      ... on PullRequest { number title url updatedAt repository { nameWithOwner } }
+    }
+  }
+}`;
+
+/**
  * The state of each pinned GitHub item, so a pick checks itself once it closes or merges, with
  * an issue's board status and a PR's review decision for the focus card. Built per call: one
  * aliased repository per `owner/name`, one aliased lookup per number in it. No variables.
