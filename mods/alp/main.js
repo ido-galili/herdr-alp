@@ -69,10 +69,14 @@ import { SettingsForm } from "./settings-view.js";
 import {
   collectSpecs,
   demoFetcher,
+  demoLookupNext,
+  fetchNextFirst,
   fetchOrder,
   knownFromModel,
   loadOne,
   loadSpecs,
+  lookupNext,
+  nextFromResults,
   resolveSource,
   sourceKey,
 } from "./sources.js";
@@ -406,8 +410,11 @@ export default class AlpView extends View {
     this.results = new Map();
     this.specs = new Map();
     this.pending = new Set();
-    // What the loaded data tells sources.js (`known`), worked out again when it changes.
+    // What the loaded data tells sources.js (`known`), worked out again when it changes; and the
+    // next milestones looked up for workspaces no Milestone widget reads (`fetchResolved`), by
+    // workspace name, kept in the cache with the results.
     this.knownMemo = null;
+    this.nextLooked = {};
     // When the last Refresh fetched the shown layout.
     this.fetchedAt = null;
     // The Overview's grid, and its edit mode: `{ key, scope, draft, start, prev, newId, undo,
@@ -765,6 +772,8 @@ export default class AlpView extends View {
         this.results = new Map(Object.entries(cached.results));
       }
       this.fetchedAt ??= Number.isFinite(cached.fetchedAt) ? cached.fetchedAt : null;
+      if (cached.looked && typeof cached.looked === "object")
+        this.nextLooked = { ...cached.looked, ...this.nextLooked };
       this.knownMemo = null;
     } catch (error) {
       console.log(`alp: cache unreadable, ignoring it: ${error}`);
@@ -783,7 +792,13 @@ export default class AlpView extends View {
     const results = Object.fromEntries(
       [...this.results].filter(([key, result]) => (!used || used.has(key)) && result && "data" in result),
     );
-    const text = JSON.stringify({ version: CACHE_VERSION, fetchedAt: this.fetchedAt, model, results });
+    const text = JSON.stringify({
+      version: CACHE_VERSION,
+      fetchedAt: this.fetchedAt,
+      model,
+      results,
+      looked: this.nextLooked,
+    });
     await exec("mkdir", ["-p", stateDir()]);
     try {
       await writeTextFile(cachePath(), text, this.cacheSnapshot);
@@ -854,7 +869,7 @@ export default class AlpView extends View {
           config = await this.loadSettings();
           if (config) {
             if (this.tab === TABS.board) await this.loadBoards(config);
-            await this.fetchSpecs(this.shownSpecs(config), redraw);
+            await this.fetchResolved(() => this.shownSpecs(config), redraw, { again: true });
             this.fetchedAt = Date.now();
             this.failure = null;
           }
@@ -869,10 +884,9 @@ export default class AlpView extends View {
       try {
         if (this.tab !== TABS.board) await this.loadBoards(config);
         cx.notify();
-        const shown = this.shownSpecs(config);
-        const others = new Map([...this.allSpecs(config)].filter(([key]) => !shown.has(key)));
-        await this.fetchSpecs(others, redraw);
-        await this.fetchSpecs(this.unfetched(this.allSpecs(config)), redraw);
+        const shown = new Set(this.shownSpecs(config).keys());
+        await this.fetchResolved(() => new Map([...this.allSpecs(config)].filter(([key]) => !shown.has(key))), redraw);
+        await this.fetchResolved(() => this.unfetched(this.allSpecs(config)), redraw);
         if (!this.demo) {
           await this.saveCache();
           await this.checkPicks(config);
@@ -886,18 +900,14 @@ export default class AlpView extends View {
 
   /**
    * What the loaded data tells sources.js `resolveSource`: each workspace's next milestone (from
-   * its Milestone widgets' results) and a board-only workspace's repositories (from its board).
-   * Worked out again after anything lands.
+   * its Milestone widgets' results, else as looked up) and a board-only workspace's repositories
+   * (from its board). Worked out again after anything lands.
    * @returns {{ next: Record<string, string | null>, repos: Record<string, string[]> }}
    */
   known() {
     if (this.knownMemo) return this.knownMemo;
     const known = knownFromModel(this.model);
-    for (const [key, spec] of this.specs) {
-      if (spec.kind !== "milestone" || spec.none) continue;
-      const data = this.results.get(key)?.data;
-      if (data && Array.isArray(data.list)) known.next[spec.workspace] = data.next ?? null;
-    }
+    Object.assign(known.next, this.nextLooked, nextFromResults(this.results));
     this.knownMemo = known;
     return known;
   }
@@ -985,14 +995,14 @@ export default class AlpView extends View {
    * keeps its last data beside the error, so the widget shows both.
    * @param {Map<string, object>} specs The specs by key, in the order to fetch them.
    * @param {() => void} redraw Called as each lands.
-   * @returns {Promise<void>}
+   * @returns {Promise<Map<string, { data?: any, error?: string }>>} What this call fetched, by key.
    */
   async fetchSpecs(specs, redraw) {
     const todo = new Map([...specs].filter(([key]) => !this.pending.has(key)));
-    if (!todo.size || !this.config) return;
+    if (!todo.size || !this.config) return new Map();
     for (const key of todo.keys()) this.pending.add(key);
     try {
-      await loadSpecs(todo, this.config, {
+      return await loadSpecs(todo, this.config, {
         concurrency: 3,
         fetcher: this.demo ? demoFetcher : loadOne,
         onResult: (key, result) => {
@@ -1010,6 +1020,29 @@ export default class AlpView extends View {
   }
 
   /**
+   * Fetches specs with the next milestones they wait for known first (sources.js
+   * `fetchNextFirst`), so a widget reading `{milestone}` is fetched once, under the key it keeps:
+   * the Milestone widgets' specs of those workspaces first, a lookup for a workspace no Milestone
+   * widget reads, then the rest, resolved again.
+   * @param {() => Map<string, object>} specsOf The specs by key, resolved with what is known now.
+   * @param {() => void} redraw Called as each lands.
+   * @param {{ again?: boolean }} [options] `again`: look up again the next milestones found by a
+   *   lookup before (Refresh), in case they changed.
+   * @returns {Promise<void>}
+   */
+  async fetchResolved(specsOf, redraw, { again = false } = {}) {
+    await fetchNextFirst(specsOf, this.config, {
+      fetch: (specs) => this.fetchSpecs(specs, redraw),
+      lookupNext: (repo) => (this.demo ? demoLookupNext(repo, this.config) : lookupNext(repo)),
+      learn: (name, next) => {
+        this.nextLooked[name] = next;
+        this.knownMemo = null;
+      },
+      again: again ? Object.keys(this.nextLooked) : [],
+    });
+  }
+
+  /**
    * Fetches the shown layout's sources that have no result yet: a widget just added, one whose
    * search or settings changed, a layout shown for the first time, or a source that what landed
    * changed. Called from `render`; the fetch starts after it.
@@ -1024,7 +1057,12 @@ export default class AlpView extends View {
     // Kept on the view: a dropped task would not fire.
     this.ensureTask = cx.timer.after(0, (cx) => {
       cx.spawn(async (cx) => {
-        await this.fetchSpecs(todo, () => cx.notify());
+        if (!this.config) return;
+        const config = this.config;
+        await this.fetchResolved(
+          () => this.unfetched(this.shownSpecs(config)),
+          () => cx.notify(),
+        );
         cx.notify();
         if (!this.demo) await this.saveCache();
       });

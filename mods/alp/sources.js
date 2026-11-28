@@ -486,6 +486,118 @@ export function knownFromModel(model) {
 }
 
 /**
+ * Each workspace's next milestone, from the Milestone results kept by key: a result is
+ * known by its key alone (`sourceKey` is the kind and the spec), so this works on results read
+ * from the cache before any layout has been resolved.
+ * @param {Map<string, { data?: any }> | Iterable<[string, { data?: any }]>} results Results by key.
+ * @returns {Record<string, string | null>} The next milestone's title by workspace name, null for none.
+ */
+export function nextFromResults(results) {
+  const next = {};
+  for (const [key, result] of results ?? []) {
+    if (!key.startsWith("milestone:")) continue;
+    const data = result?.data;
+    if (!data || !Array.isArray(data.list)) continue;
+    let spec;
+    try {
+      spec = JSON.parse(key.slice("milestone:".length));
+    } catch {
+      continue;
+    }
+    if (spec?.workspace && !spec.none) next[spec.workspace] = data.next ?? null;
+  }
+  return next;
+}
+
+/**
+ * Whether a spec waits for its workspace's next milestone: it has a `{milestone}` or a
+ * `milestone:@next` its layout couldn't fill yet, which `loadOne` would look up in `spec.repo`.
+ * @param {object} spec A spec from `resolveSource`.
+ * @returns {boolean}
+ */
+export function waitsForNext(spec) {
+  if (!spec?.repo) return false;
+  const text = spec.kind === "search" ? spec.query : spec.kind === "board" ? spec.filter : null;
+  return typeof text === "string" && fillTokens(text, {}).needsNext;
+}
+
+/**
+ * Fetches specs so that none is fetched before the next milestone it waits for is known. A
+ * widget reading `{milestone}` or `milestone:@next` (Team in flight, Unassigned in the milestone)
+ * would otherwise be fetched twice on a first run: once with the milestone looked up at fetch,
+ * and again under its filled key once a Milestone result names the milestone. So the Milestone
+ * specs of those workspaces are fetched first (their result names it), then each repository still
+ * unknown is looked up once (`lookupNext`, one small request), and only then is every other spec
+ * fetched, resolved again with what was learned.
+ * @param {() => Map<string, object>} specsOf The specs by key, resolved with what is known now;
+ *   called again once the next milestones are known.
+ * @param {object} config The settings, for which workspaces each repository is.
+ * @param {{ fetch: (specs: Map<string, object>) => Promise<Map<string, { data?: any, error?: string }> | void>,
+ *   lookupNext: (repo: string) => Promise<string | null>,
+ *   learn: (workspace: string, next: string | null) => void, again?: Iterable<string> }} io
+ *   `fetch` fetches and keeps specs (the Milestone results it keeps are what `specsOf` reads
+ *   next); `lookupNext` finds a repository's next milestone; `learn` keeps what a lookup found,
+ *   for `specsOf`; `again` names workspaces whose next milestone a lookup found before, to look up
+ *   again first (as Refresh does, in case it changed).
+ * @returns {Promise<void>}
+ */
+export async function fetchNextFirst(specsOf, config, { fetch, lookupNext, learn, again = [] }) {
+  const first = specsOf();
+  const repoOf = (name) => config.workspaces.find((ws) => ws.name === name)?.repo ?? null;
+  const repos = new Set([...first.values()].filter(waitsForNext).map((spec) => spec.repo));
+  for (const name of again) if (repoOf(name)) repos.add(repoOf(name));
+  if (!repos.size) {
+    await fetch(first);
+    return;
+  }
+  const milestones = new Map(
+    [...first].filter(([, spec]) => spec.kind === "milestone" && !spec.none && repos.has(repoOf(spec.workspace))),
+  );
+  if (milestones.size) {
+    const results = await fetch(milestones);
+    for (const [key, spec] of milestones) {
+      if (Array.isArray(results?.get(key)?.data?.list)) repos.delete(repoOf(spec.workspace));
+    }
+  }
+  await Promise.all(
+    [...repos].map(async (repo) => {
+      let next;
+      try {
+        next = await lookupNext(repo);
+      } catch {
+        // Left unknown: the specs that wait for it look it up as they fetch, as before.
+        return;
+      }
+      for (const ws of config.workspaces) if (ws.repo === repo) learn(ws.name, next);
+    }),
+  );
+  await fetch(new Map([...specsOf()].filter(([key]) => !milestones.has(key))));
+}
+
+/**
+ * A repository's next milestone from GitHub: its open milestones, the first due today or later.
+ * @param {string} repo `owner/name`.
+ * @returns {Promise<string | null>} Its title, or null when none is due.
+ * @throws {Error} With GitHub's message when it refuses.
+ */
+export async function lookupNext(repo) {
+  const { openMilestones } = await import("./board-actions.js");
+  return nextDue(await openMilestones(repo), Date.now());
+}
+
+/**
+ * A repository's next milestone in the demo's made-up data, for `props.demo`.
+ * @param {string} repo `owner/name`.
+ * @param {object} config The demo settings (`demoConfig()`).
+ * @returns {Promise<string | null>} Its title, or null when the demo has none.
+ */
+export async function demoLookupNext(repo, config) {
+  const demo = await import("./demo-data.js");
+  const ws = config.workspaces.find((each) => each.repo === repo);
+  return (ws && demo.demoModel(config).workspaces[ws.name]?.milestones?.next) ?? null;
+}
+
+/**
  * The next milestone among a repository's open ones: the first due today or later, as the
  * Milestone card picks it (an overdue milestone is never the next one).
  * @param {{ title: string, dueOn: string | null }[]} milestones The open milestones.
@@ -622,11 +734,7 @@ export async function loadOne(spec, config, { memo = new Map() } = {}) {
   if (!spec || spec.missing) throw new Error(spec?.message ?? "This widget has no source to fetch.");
   const data = await import("./data.js");
   const lookups = {
-    next: (repo) =>
-      once(memo, `next:${repo}`, async () => {
-        const { openMilestones } = await import("./board-actions.js");
-        return nextDue(await openMilestones(repo), Date.now());
-      }),
+    next: (repo) => once(memo, `next:${repo}`, () => lookupNext(repo)),
     labels: (repo, match) =>
       once(memo, `labels:${repo}:${match}`, async () => {
         const [owner, name] = repo.split("/");
@@ -867,7 +975,7 @@ export async function demoFetcher(spec, config) {
   };
   const wsOfRepo = (repo) => config.workspaces.find((ws) => ws.repo === repo);
   const lookups = {
-    next: async (repo) => model.workspaces[wsOfRepo(repo)?.name]?.milestones?.next ?? null,
+    next: (repo) => demoLookupNext(repo, config),
     labels: async (repo) => model.workspaces[wsOfRepo(repo)?.name]?.customer?.labels ?? [],
   };
   switch (spec.kind) {

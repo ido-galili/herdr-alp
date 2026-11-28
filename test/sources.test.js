@@ -9,14 +9,17 @@ import { registerHooks } from "node:module";
 import { describe, it } from "node:test";
 import {
   collectSpecs,
+  fetchNextFirst,
   fetchOrder,
   fillTokens,
   knownFromModel,
   loadOne,
   loadSpecs,
   nextDue,
+  nextFromResults,
   resolveSource,
   sourceKey,
+  waitsForNext,
 } from "../mods/alp/sources.js";
 
 /**
@@ -484,6 +487,127 @@ describe("knownFromModel and nextDue", () => {
     ];
     assert.equal(nextDue(milestones, now), "today");
     assert.equal(nextDue([{ title: "old", dueOn: "2026-01-01T00:00:00Z" }], now), null);
+  });
+});
+
+describe("fetchNextFirst: a widget reading the next milestone is fetched once on a first run", () => {
+  const config = settings();
+  const milestoneWidget = { id: "m", type: "milestone", source: { kind: "milestone" } };
+  const teamInFlight = { id: "t", type: "issueList", source: { kind: "board", filter: "milestone:@next" } };
+  const unassigned = searchWidget("issueList", "is:open no:assignee milestone:{milestone}");
+
+  /**
+   * A first run with nothing cached: a fake fetch that counts each key it is asked for and lands
+   * Milestone results naming "v2.4", and the specs resolved with what has landed and been learned,
+   * as main.js `known()` reads them.
+   * @param {object[]} widgets Website's layout.
+   * @returns {{ fetched: string[], results: Map<string, object>, looked: object, specsOf: () => Map<string, object>,
+   *   fetch: (specs: Map<string, object>) => Promise<Map<string, object>> }}
+   */
+  function firstRun(widgets) {
+    const fetched = [];
+    const results = new Map();
+    const looked = {};
+    const specsOf = () => collectSpecs(widgets, WEB, config, { next: { ...looked, ...nextFromResults(results) } });
+    const fetch = async (specs) => {
+      const landed = new Map();
+      for (const [key, spec] of specs) {
+        fetched.push(key);
+        const data = spec.kind === "milestone" ? { list: [{ title: "v2.4" }], next: "v2.4" } : { rows: [] };
+        results.set(key, { data });
+        landed.set(key, { data });
+      }
+      return landed;
+    };
+    return { fetched, results, looked, specsOf, fetch };
+  }
+
+  it("says which specs wait for a next milestone, and reads it from Milestone results by key", () => {
+    const [team, milestone] = collectSpecs([teamInFlight, milestoneWidget], WEB, config).values();
+    assert.equal(waitsForNext(team), true);
+    assert.equal(waitsForNext(milestone), false);
+    assert.equal(waitsForNext(resolveSource(teamInFlight, WEB, config, { next: { Website: "v2.4" } })), false);
+    const key = sourceKey(milestone);
+    assert.deepEqual(nextFromResults(new Map([[key, { data: { list: [], next: "v2.4" } }]])), { Website: "v2.4" });
+    assert.deepEqual(nextFromResults(new Map([[key, { error: "boom" }]])), {});
+  });
+
+  it("fetches the Milestone first, then the widgets that read it under their filled keys, each once", async () => {
+    const run = firstRun([teamInFlight, unassigned, milestoneWidget]);
+    const lookups = [];
+    await fetchNextFirst(run.specsOf, config, {
+      fetch: run.fetch,
+      lookupNext: async (repo) => lookups.push(repo),
+      learn: () => assert.fail("a Milestone result names it: nothing to learn"),
+    });
+    assert.deepEqual(lookups, []);
+    assert.equal(run.fetched.length, 3);
+    assert.equal(new Set(run.fetched).size, 3);
+    assert.match(run.fetched[0], /^milestone:/);
+    assert.ok(run.fetched.slice(1).every((key) => key.includes("v2.4") && !key.includes("@next")));
+    // What the layout resolves to now is what was fetched: nothing is fetched again.
+    assert.deepEqual([...run.specsOf().keys()].sort(), [...run.fetched].sort());
+  });
+
+  it("looks the next milestone up once when no Milestone widget reads it", async () => {
+    const run = firstRun([teamInFlight, unassigned]);
+    const lookups = [];
+    await fetchNextFirst(run.specsOf, config, {
+      fetch: run.fetch,
+      lookupNext: async (repo) => {
+        lookups.push(repo);
+        return "v2.4";
+      },
+      learn: (name, next) => {
+        run.looked[name] = next;
+      },
+    });
+    assert.deepEqual(lookups, ["acme/web"]);
+    assert.deepEqual(run.looked, { Website: "v2.4" });
+    assert.equal(run.fetched.length, 2);
+    assert.ok(run.fetched.every((key) => key.includes("v2.4")));
+    assert.deepEqual([...run.specsOf().keys()].sort(), [...run.fetched].sort());
+  });
+
+  it("looks up again what a lookup found before, when asked (Refresh)", async () => {
+    const run = firstRun([teamInFlight]);
+    run.looked.Website = "v2.3";
+    const lookups = [];
+    await fetchNextFirst(run.specsOf, config, {
+      fetch: run.fetch,
+      lookupNext: async (repo) => {
+        lookups.push(repo);
+        return "v2.4";
+      },
+      learn: (name, next) => {
+        run.looked[name] = next;
+      },
+      again: ["Website"],
+    });
+    assert.deepEqual(lookups, ["acme/web"]);
+    assert.equal(run.fetched.length, 1);
+    assert.match(run.fetched[0], /v2\.4/);
+  });
+
+  it("fetches as before when the lookup fails, and fetches at once when nothing waits", async () => {
+    const failing = firstRun([teamInFlight]);
+    await fetchNextFirst(failing.specsOf, config, {
+      fetch: failing.fetch,
+      lookupNext: async () => {
+        throw new Error("offline");
+      },
+      learn: () => assert.fail("nothing was found"),
+    });
+    assert.equal(failing.fetched.length, 1);
+    assert.match(failing.fetched[0], /@next/);
+
+    const plain = firstRun([searchWidget("count", "is:open")]);
+    await fetchNextFirst(plain.specsOf, config, {
+      fetch: plain.fetch,
+      lookupNext: async () => assert.fail("nothing waits for a milestone"),
+      learn: () => {},
+    });
+    assert.equal(plain.fetched.length, 1);
   });
 });
 
