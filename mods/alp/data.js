@@ -105,7 +105,7 @@ export function workspaceQueries(ws) {
  * @param {string} bugsQuery The bugs search.
  * @returns {Promise<{ total: number, read: number, counts: Record<string, number> }>}
  */
-async function bugsByPriority(ws, bugsQuery) {
+export async function bugsByPriority(ws, bugsQuery) {
   const counts = Object.fromEntries([...ws.bugs.priorities, "Unset"].map((priority) => [priority, 0]));
   let after = null;
   let total = 0;
@@ -169,7 +169,7 @@ function priorityOf(ws, issue) {
 }
 
 /** A milestone's issue, shaped for the Milestone card. */
-function milestoneIssue(ws, issue) {
+export function milestoneIssue(ws, issue) {
   return {
     repo: ws.repo,
     number: issue.number,
@@ -245,7 +245,7 @@ export function milestoneParts(ws, issues) {
  * @param {number} now Milliseconds since the epoch.
  * @returns {{ list: object[], next: string | null, noMilestone: { count: number } }}
  */
-function workspaceMilestones(ws, repository, noMilestone, now) {
+export function workspaceMilestones(ws, repository, noMilestone, now) {
   const today = new Date(now).toISOString().slice(0, 10);
   const dues = [...repository.open.nodes, ...repository.closed.nodes]
     .filter((milestone) => milestone.dueOn)
@@ -304,7 +304,7 @@ export async function loadNoMilestone(ws) {
  * @param {object} ws The workspace, with a repository.
  * @returns {string}
  */
-const noMilestoneQuery = (ws) => `repo:${ws.repo} is:issue is:open no:milestone`;
+export const noMilestoneQuery = (ws) => `repo:${ws.repo} is:issue is:open no:milestone`;
 
 /**
  * One outcome for a check's jobs or steps: failed, running, cancelled, skipped or success.
@@ -333,7 +333,7 @@ function checkOutcome(check, jobs) {
 }
 
 /** The last qualifying nightly run: one outcome per configured check, and one for the run. */
-async function nightly(ws) {
+export async function nightly(ws) {
   const settings = ws.nightly;
   if (!settings?.workflow || !ws.repo) return null;
   const base = `repos/${ws.repo}/actions`;
