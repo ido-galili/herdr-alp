@@ -2,7 +2,8 @@
 // `props.demo` on any Alp tab:
 //   herdr-app do tab.new '{"mod":"alp","props":{"tab":"dashboard","demo":true}}'
 // Three workspaces show every Dashboard layout: one with a repository and a board, one with a
-// repository only, one with a board only. Between them they hold bugs at every priority, a
+// repository only, one with a board only. Beside the three starting views it has one view of
+// each other kind: "Release week", "Bugs board" and "Bugs table". Between them they hold bugs at every priority, a
 // failing nightly, milestones in every state (overdue, next and behind schedule, later, without a
 // due date), issues on hold, cards in every status and iteration, and PRs in every review state. Nothing here calls GitHub or reads your files, and
 // the demo writes nothing back: not the settings, not the cache, not today's focus.
@@ -12,6 +13,7 @@ import { MODEL_VERSION, boardFilter, workspaceQueries } from "./data.js";
 import { today } from "./focus.js";
 import { matchesSearch } from "./search-terms.js";
 import { matchesBoard } from "./board-terms.js";
+import { STARTING_VIEWS } from "./views.js";
 import { OVERVIEW, presetWidget } from "./widget-schema.js";
 
 const MIN = 60000;
@@ -118,13 +120,76 @@ function demoDashboards(config) {
   };
 }
 
+/** The demo's views: the three starting ones, then three added, one of each other kind. */
+const DEMO_VIEWS = [
+  ...STARTING_VIEWS,
+  { id: "vrel", name: "Release week", layout: "dashboard", switch: true },
+  { id: "vbug", name: "Bugs board", layout: "board", workspace: "Website", boardView: { query: "type:Bug" } },
+  {
+    id: "vtab",
+    name: "Bugs table",
+    layout: "table",
+    source: { kind: "search", query: "is:issue is:open type:Bug" },
+    columns: ["title", "repo", "priority", "assignees", "labels", "updated"],
+    sort: { by: "priority", dir: "asc" },
+  },
+];
+
+/**
+ * The layouts of the demo's "Release week" view, a Dashboard view with the workspace switch:
+ * Website's milestone, its nightly run and triage count, what is unassigned in the milestone and the
+ * open PRs; on All repos, your reviews, your failing PRs, red default branches and your PRs.
+ * @param {object} config The demo settings, normalized, without dashboards.
+ * @returns {object} The view's layouts, by scope.
+ */
+function releaseWeek(config) {
+  const web = config.workspaces.find((each) => each.name === "Website");
+  /**
+   * A preset placed on the grid.
+   * @param {object | null} ws The workspace the preset is for, or null for All repos.
+   * @param {string} id The widget's id.
+   * @param {string} preset The preset.
+   * @param {[number, number, number, number]} cell `[x, y, w, h]`.
+   * @param {object} [more] Fields over the preset's, such as a name.
+   * @returns {object} The widget.
+   */
+  const at = (ws, id, preset, [x, y, w, h], more = {}) => ({
+    ...presetWidget(preset, config, ws),
+    id,
+    x,
+    y,
+    w,
+    h,
+    ...more,
+  });
+  return {
+    "*": [
+      at(null, "reviews", "reviews", [0, 0, 2, 3]),
+      at(null, "failing", "yourFailingPrs", [2, 0, 1, 1]),
+      at(null, "red", "redBranches", [3, 0, 1, 1]),
+      at(null, "prs", "myPrs", [2, 1, 2, 2]),
+    ],
+    Website: [
+      at(web, "milestone", "milestone", [0, 0, 2, 3]),
+      at(web, "nightly", "nightly", [2, 0, 1, 1]),
+      at(web, "triage", "triage", [3, 0, 1, 1]),
+      at(web, "unassigned", "unassigned", [2, 1, 2, 2]),
+      at(web, "prs", "openPrs", [0, 3, 4, 2]),
+    ],
+  };
+}
+
 /**
  * The demo settings, normalized as `loadConfig()` returns them, with one edited Overview layout
- * (`demoDashboards`).
+ * (`demoDashboards`) and the demo's views: Overview, Board and Herds, then "Release week" (a
+ * Dashboard view with its own layouts), "Bugs board" (Website's board filtered to bugs) and
+ * "Bugs table" (the open bugs, by priority).
  * @returns {{ config: object, text: string }} The settings and the file text they stand for.
  */
 export function demoConfig() {
-  const raw = { ...RAW_CONFIG, dashboards: demoDashboards(normalizeConfig(RAW_CONFIG)) };
+  const config = normalizeConfig(RAW_CONFIG);
+  const dashboards = { ...demoDashboards(config), vrel: releaseWeek(config) };
+  const raw = { ...RAW_CONFIG, dashboards, views: DEMO_VIEWS };
   return { config: normalizeConfig(raw), text: `${JSON.stringify(raw, null, 2)}\n` };
 }
 
