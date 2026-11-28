@@ -30,6 +30,13 @@
 //   repos               `{ viewer, reposTotal, repos, red }`: the account's repositories with each
 //                       default branch's checks; the Repository list and "Red default branches"
 //   focus               `{ items }`: today's focus.json, no GitHub
+//
+// A Table view's source (table-model.js) resolves with `type: "table"` to a `table: true` flavour
+// of the search and board specs, its own keys, so no widget's spec or result changes:
+//   search · table      `{ rows, count, query, url }`: the first 100 issues and PRs with every
+//                       field a table shows (`tableItem`), `priorityField` read as the priority
+//   board · table       the board's result as above, its first 100 items with those fields too,
+//                       and `url`, the board's page with the filter
 
 import { boardTerm } from "./board-terms.js";
 import { CUSTOMER_LABELS, ISSUE_COUNT, ISSUE_COUNT_FIRST, NO_MILESTONE_ISSUES, WORKSPACE_REPO } from "./queries.js";
@@ -45,7 +52,20 @@ const ROW_SEARCHES = { prs: "review", issues: "mine" };
 const ROW_LISTS = { review: "reviews", mine: "mine" };
 
 /** The search kind each widget type reads a search as. */
-const SEARCH_AS = { count: "count", prList: "prs", issueList: "issues", statistics: "breakdown" };
+const SEARCH_AS = { count: "count", prList: "prs", issueList: "issues", statistics: "breakdown", table: "table" };
+
+/** How many rows a Table view loads. */
+export const TABLE_ROWS = 100;
+
+/**
+ * The issue field a table reads as the priority: the workspace's Bugs `priorityField`, else the
+ * first workspace's, else "Priority".
+ * @param {object | null} ws The workspace the source is about, if any.
+ * @param {object} config The settings.
+ * @returns {string}
+ */
+const priorityFieldOf = (ws, config) =>
+  ws?.bugs?.priorityField ?? config.workspaces?.[0]?.bugs?.priorityField ?? "Priority";
 
 /**
  * What a Count card adds at 2×1 when its Show leaves `wide` out, as widget-schema.js's
@@ -246,6 +266,10 @@ function resolveSearch(widget, source, shown, config, known) {
   if (labels) spec.labelMatch = source.labelMatch.trim().toLowerCase();
   if (filled.needsNext || labels) spec.repo = about.repo;
   if (as === "breakdown") spec.by = breakdownOf(widget.show, about);
+  if (as === "table") {
+    spec.table = true;
+    spec.priorityField = priorityFieldOf(about, config);
+  }
   if (as === "count") {
     const rows = countCardRows(widget);
     if (rows) spec.rows = rows;
@@ -259,9 +283,10 @@ function resolveSearch(widget, source, shown, config, known) {
  * @param {object | null} shown The shown workspace.
  * @param {object} config The settings.
  * @param {object} known What the loaded data says.
+ * @param {boolean} [table] For a Table view: the `table: true` flavour, with every field it shows.
  * @returns {object} The spec, or why it can't be fetched.
  */
-function resolveBoard(source, shown, config, known) {
+function resolveBoard(source, shown, config, known, table = false) {
   const ws = sourceWorkspace(source.workspace, shown, config);
   if (ws.missing) return ws;
   if (!ws.board) return missing("board", `${ws.name} has no board.`);
@@ -271,6 +296,10 @@ function resolveBoard(source, shown, config, known) {
   const filled = fillTokens(filter, { repos, next: ws.repo ? known.next?.[ws.name] : null });
   const spec = { kind: "board", workspace: ws.name, filter: filled.text };
   if (filled.needsNext) spec.repo = ws.repo;
+  if (table) {
+    spec.table = true;
+    spec.priorityField = priorityFieldOf(ws, config);
+  }
   return spec;
 }
 
@@ -329,7 +358,8 @@ function resolveWorkflow(widget, source, shown, config) {
  * the key stays the same before and after the login is known. A `{milestone}` whose workspace's
  * next milestone isn't known yet stays in the spec with the repository to look it up in (`repo`),
  * and `loadOne` fills it.
- * @param {object} widget The widget: `type`, `source`, `show`.
+ * @param {object} widget The widget: `type`, `source`, `show`. A Table view passes
+ *   `{ type: "table", source }` (table-model.js `tableWidget`).
  * @param {"*" | string | object} scope The layout: "*" for All repos, a workspace or its name.
  * @param {object} config The settings.
  * @param {{ next?: Record<string, string | null>, repos?: Record<string, string[]> }} [known] What the
@@ -347,7 +377,7 @@ export function resolveSource(widget, scope, config, known = {}) {
     case "search":
       return resolveSearch(widget, source, shown, config, known);
     case "board":
-      return resolveBoard(source, shown, config, known);
+      return resolveBoard(source, shown, config, known, widget.type === "table");
     case "workflow":
       return resolveWorkflow(widget, source, shown, config);
     case "branches":
@@ -755,6 +785,7 @@ export async function loadOne(spec, config, { memo = new Map() } = {}) {
     case "search": {
       const { text: query, empty } = await fillAtFetch(spec, spec.query, lookups);
       const url = data.searchUrl(null, withScope(query, spec.scope));
+      if (spec.as === "table") return { ...(await tableSearch(data, spec, query, empty)), query, url };
       if (spec.as === "prs" || spec.as === "issues") {
         if (empty) return { rows: [], count: 0, query, url };
         return { ...(await rowsOf(ROW_SEARCHES[spec.as], query)), query, url };
@@ -776,6 +807,7 @@ export async function loadOne(spec, config, { memo = new Map() } = {}) {
       const ws = workspaceNamed(config, spec.workspace);
       const { text: filter } = await fillAtFetch(spec, spec.filter, lookups);
       const board = await data.loadBoardView({ ...ws, boardView: { query: filter, statuses: [] } });
+      if (spec.table) return withByStatus(await withTableFields(data, ws, board, spec.priorityField), ws);
       return withByStatus(board, ws);
     }
     case "workflow":
@@ -920,6 +952,235 @@ async function breakdown(data, spec, query, empty, rowsOf) {
   return { total: result.search.issueCount, read: rows.length, ...countRows(rows, rowValues(by)) };
 }
 
+/** A user's or an organization's login, on a board's owner. */
+const OWNER_LOGIN = `owner { ... on Organization { login } ... on User { login } }`;
+
+/** The fields a table shows of an issue and of a PR, as their GraphQL selection. */
+const TABLE_SHARED = `
+    number title url state createdAt updatedAt
+    repository { nameWithOwner }
+    author { login }
+    milestone { title }
+    labels(first: 10) { nodes { name } }
+    assignees(first: 5) { nodes { login } }
+    comments { totalCount }`;
+
+/** One issue or PR of a table, with its issue fields (Priority) and a PR's draft, review and checks. */
+const TABLE_ITEM = `
+  __typename
+  ... on Issue {${TABLE_SHARED}
+    issueType { name }
+    issueFieldValues(first: 20) {
+      nodes { ... on IssueFieldSingleSelectValue { name field { ... on IssueFieldCommon { name } } } }
+    }
+  }
+  ... on PullRequest {${TABLE_SHARED}
+    isDraft reviewDecision
+    commits(last: 1) { nodes { commit { statusCheckRollup { state } } } }
+  }`;
+
+/**
+ * A search's first 100 issues and PRs with every field a table shows. Variables: searchQuery.
+ * (Its own document, beside queries.js's, so a Table view's fetch leaves the widgets' alone.)
+ */
+const TABLE_SEARCH = `
+query($searchQuery: String!) {
+  search(type: ISSUE, query: $searchQuery, first: ${TABLE_ROWS}) {
+    issueCount
+    nodes { ${TABLE_ITEM} }
+  }
+}`;
+
+/**
+ * The fields a table shows of a board's items, by their content's ids, with each one's value of
+ * the board's priority field, and the board's page. Built per call: the ids are written into the
+ * document, as `gh api graphql -f` takes no lists. Variables: projectOwner, projectNumber, priorityField.
+ * @param {string[]} ids The items' content ids (issues and PRs), at most 100.
+ * @returns {string} The document.
+ */
+function tableNodes(ids) {
+  const boardPriority = `
+    projectItems(first: 10) {
+      nodes {
+        project { number ${OWNER_LOGIN} }
+        priority: fieldValueByName(name: $priorityField) { ... on ProjectV2ItemFieldSingleSelectValue { name } }
+      }
+    }`;
+  return `
+query($projectOwner: String!, $projectNumber: Int!, $priorityField: String!) {
+  owner: repositoryOwner(login: $projectOwner) { ... on ProjectV2Owner { projectV2(number: $projectNumber) { url } } }
+  nodes(ids: ${JSON.stringify(ids)}) {
+    ${TABLE_ITEM}
+    ... on Issue { ${boardPriority} }
+    ... on PullRequest { ${boardPriority} }
+  }
+}`;
+}
+
+/**
+ * One issue or PR as a table reads it (table-model.js `tableRows` finishes it).
+ * @param {object} node A `TABLE_ITEM` node.
+ * @param {string} priorityField The issue field read as the priority.
+ * @param {{ owner: string, number: number } | null} [board] The board whose own field of that
+ *   name is read when the issue field has no value.
+ * @returns {object} `{ kind, repo, number, title, url, state, isDraft, reviewDecision, checks, type,
+ *   priority, assignees, labels, milestone, author, createdAt, updatedAt, comments }`.
+ */
+export function tableItem(node, priorityField, board = null) {
+  const field = node.issueFieldValues?.nodes?.find((value) => value?.field?.name === priorityField)?.name;
+  const onBoard = board
+    ? node.projectItems?.nodes?.find(
+        (item) => item?.project?.number === board.number && item.project.owner?.login === board.owner,
+      )?.priority?.name
+    : null;
+  return {
+    kind: node.__typename === "PullRequest" ? "pr" : "issue",
+    repo: node.repository?.nameWithOwner ?? null,
+    number: node.number,
+    title: node.title ?? "",
+    url: node.url ?? null,
+    state: node.state ?? null,
+    isDraft: Boolean(node.isDraft),
+    reviewDecision: node.reviewDecision ?? null,
+    checks: node.commits?.nodes?.[0]?.commit?.statusCheckRollup?.state ?? null,
+    type: node.issueType?.name ?? null,
+    priority: field ?? onBoard ?? null,
+    assignees: (node.assignees?.nodes ?? []).map((who) => who.login),
+    labels: (node.labels?.nodes ?? []).map((label) => label.name),
+    milestone: node.milestone?.title ?? null,
+    author: node.author?.login ?? null,
+    createdAt: node.createdAt ? Date.parse(node.createdAt) : null,
+    updatedAt: node.updatedAt ? Date.parse(node.updatedAt) : null,
+    comments: node.comments?.totalCount ?? null,
+  };
+}
+
+/**
+ * A table search's rows and count, from GitHub.
+ * @param {object} data data.js.
+ * @param {object} spec The search spec, `as: "table"`.
+ * @param {string} query The search, tokens filled.
+ * @param {boolean} empty Whether nothing can match.
+ * @returns {Promise<{ rows: object[], count: number }>}
+ * @throws {Error} With GitHub's message when it refuses the search.
+ */
+async function tableSearch(data, spec, query, empty) {
+  if (empty) return { rows: [], count: 0 };
+  const result = await data.graphql(TABLE_SEARCH, { searchQuery: withScope(query, spec.scope) });
+  const rows = result.search.nodes.filter((node) => node?.number).map((node) => tableItem(node, spec.priorityField));
+  return { rows, count: result.search.issueCount };
+}
+
+/**
+ * A board's page on GitHub with a filter typed in.
+ * @param {string | null} url The board's page.
+ * @param {string} filter The board filter.
+ * @returns {string | null}
+ */
+const boardPage = (url, filter) => (url && filter ? `${url}?filterQuery=${encodeURIComponent(filter)}` : url);
+
+/**
+ * A board's result with the fields a table shows: its first 100 items' issues and PRs fetched
+ * again by id (one request), laid over the board's own fields, and the board's page.
+ * @param {object} data data.js.
+ * @param {object} ws The workspace, with a board.
+ * @param {object} board `loadBoardView()`'s result.
+ * @param {string} priorityField The field read as the priority (an issue field, else the board's).
+ * @returns {Promise<object>} The result, with `url`.
+ * @throws {Error} With GitHub's message when it refuses.
+ */
+async function withTableFields(data, ws, board, priorityField) {
+  const ids = board.items
+    .slice(0, TABLE_ROWS)
+    .map((item) => item.contentId)
+    .filter(Boolean);
+  const result = await data.graphql(tableNodes(ids), {
+    projectOwner: ws.board.owner,
+    projectNumber: ws.board.number,
+    priorityField,
+  });
+  const byId = new Map(ids.map((id, index) => [id, result.nodes?.[index]]));
+  const items = board.items.map((item) => {
+    const node = byId.get(item.contentId);
+    return node?.number ? { ...item, ...tableItem(node, priorityField, ws.board), status: item.status } : item;
+  });
+  return { ...board, items, url: boardPage(result.owner?.projectV2?.url ?? null, board.filter) };
+}
+
+/** Made-up people for the demo's table fields that its data leaves out. */
+const DEMO_PEOPLE = ["mara-v", "lena-k", "tobi-s", "demo-lead"];
+
+/**
+ * A demo row with the fields a table shows that the made-up data leaves out, made up from its
+ * number so they stay the same from one draw to the next.
+ * @param {object} row A made-up issue, PR or board item.
+ * @param {object} config The demo settings.
+ * @param {number} now Milliseconds since the epoch.
+ * @returns {object} The row, every table field filled.
+ */
+function demoTableRow(row, config, now) {
+  const n = Number(row.number) || 0;
+  const ws = config.workspaces.find((each) => each.repo === row.repo);
+  const priorities = ws?.bugs?.priorities ?? [];
+  const madeUpPriority = row.type === "Bug" && priorities.length ? priorities[n % priorities.length] : null;
+  const updatedAt = row.updatedAt ?? now - ((n % 17) + 1) * 3600000;
+  return {
+    ...row,
+    kind: row.kind ?? "issue",
+    state: row.state ?? (row.closed ? "CLOSED" : "OPEN"),
+    priority: row.priority ?? madeUpPriority,
+    labels: row.labels ?? [],
+    assignees: (row.assignees ?? []).map((who) => who.login ?? who),
+    milestone: row.milestone?.title ?? row.milestone ?? null,
+    author: row.author ?? DEMO_PEOPLE[n % DEMO_PEOPLE.length],
+    createdAt: row.createdAt ?? updatedAt - ((n % 23) + 2) * 86400000,
+    updatedAt,
+    comments: row.comments ?? (n * 7) % 13,
+  };
+}
+
+/**
+ * Every made-up issue and PR the demo knows, each once with every field it has anywhere: the
+ * Daypack's pool, each workspace's milestones and issues without one, and the boards' cards.
+ * @param {object} demo demo-data.js.
+ * @param {object} model The demo model.
+ * @param {object} config The demo settings.
+ * @returns {object[]} The rows, table fields filled (`demoTableRow`).
+ */
+function demoTablePool(demo, model, config) {
+  const byKey = new Map();
+  /**
+   * Adds a row, or fills the fields an earlier one of the same item left out.
+   * @param {object} row The row.
+   * @param {object} [extra] Fields the row's list knows, such as its milestone.
+   * @returns {void}
+   */
+  const add = (row, extra = {}) => {
+    if (!row?.repo || row.number == null) return;
+    const key = `${row.repo}#${row.number}`;
+    const merged = { ...byKey.get(key) };
+    for (const [field, value] of Object.entries({ ...extra, ...row })) {
+      const empty = merged[field] == null || (Array.isArray(merged[field]) && !merged[field].length);
+      if (empty) merged[field] = value;
+    }
+    byKey.set(key, merged);
+  };
+  for (const row of model.account.pool ?? []) add(row);
+  for (const ws of config.workspaces) {
+    const wsModel = model.workspaces[ws.name] ?? {};
+    for (const each of wsModel.milestones?.list ?? []) {
+      for (const issue of [...(each.issues ?? []), ...(each.onHold ?? [])]) add(issue, { milestone: each.title });
+    }
+    if (ws.repo) {
+      const none = demo.demoNoMilestone(ws);
+      for (const issue of [...(none.issues ?? []), ...(none.onHold ?? [])]) add(issue);
+    }
+    for (const item of wsModel.boardView?.items ?? []) add(item);
+  }
+  const now = Date.now();
+  return [...byKey.values()].map((row) => demoTableRow(row, config, now));
+}
+
 /**
  * Fetches one spec from demo-data.js's made-up data, for `props.demo`: the same shapes as
  * `loadOne`, and nothing is fetched or read. Searches match the made-up PRs and issues
@@ -959,6 +1220,10 @@ export async function demoFetcher(spec, config) {
         (!repos.length || repos.includes(row.repo)) &&
         (!spec.scope || spec.scope.includes(row.repo)) &&
         matchesSearch(row, query, account.viewer);
+      if (spec.as === "table") {
+        const rows = empty ? [] : demoTablePool(demo, model, config).filter(keep);
+        return { rows: rows.slice(0, TABLE_ROWS), count: rows.length, query, url };
+      }
       const matched = empty ? [] : (account.pool ?? []).filter(keep);
       /** A count's result, with its first rows when a 2×1 card asks for them. */
       const withCount = (number) => ({
@@ -993,7 +1258,18 @@ export async function demoFetcher(spec, config) {
       const { text: filter } = await fillAtFetch(spec, spec.filter, lookups);
       const board = demo.demoBoardView({ ...ws, boardView: { query: filter, statuses: [] } });
       if (!board) throw new Error(`The demo has no board for ${ws.name}.`);
-      return withByStatus(demo.demoBoardSince(board, model.workspaces[ws.name]), ws);
+      const since = demo.demoBoardSince(board, model.workspaces[ws.name]);
+      if (spec.table) {
+        const pool = new Map(demoTablePool(demo, model, config).map((row) => [`${row.repo}#${row.number}`, row]));
+        const now = Date.now();
+        const items = since.items.map((item) => ({
+          ...demoTableRow({ ...pool.get(`${item.repo}#${item.number}`), ...item }, config, now),
+          status: item.status,
+        }));
+        const url = boardPage(`https://github.com/orgs/${ws.board.owner}/projects/${ws.board.number}`, since.filter);
+        return withByStatus({ ...since, items, url }, ws);
+      }
+      return withByStatus(since, ws);
     }
     case "workflow": {
       const run = model.workspaces[wsOfRepo(spec.repo)?.name]?.nightly ?? null;
