@@ -3,10 +3,14 @@
 // workflows) and from your disk (local clones). Edits stay in a draft until Save.
 //
 // A side list picks the page: You (GitHub, Local folders, Claude buttons, Card filters, Files), then a
-// page per workspace, then Alp's Updates (updates-view.js). The save bar stays at the bottom,
-// under the page, which scrolls; Updates has no settings to save, so it has none.
+// page per workspace, then Alp's Views and Updates (updates-view.js). The save bar stays at the
+// bottom, under the page, which scrolls; Updates has no settings to save, so it has none.
+//
+// Views lists the Alp tab's views (the view bar in the header adds, renames, reorders and deletes
+// them, and saves at once) and has Restore default views, which puts back any starting view you
+// deleted: a change to the draft, saved with the save bar like every other page's.
 
-import { div } from "gpui-kit";
+import { div, svg } from "gpui-kit";
 import { h_flex, v_flex, Input, InputState, NumberInput } from "gpui-base";
 import { pickFolder, theme } from "herdr";
 import {
@@ -28,6 +32,7 @@ import { summaryWords } from "./search-terms.js";
 import { boardFields, discover, findClones, guessRoles, repoDetails, saveSettings } from "./settings-data.js";
 import { Chip, Note, TextButton, Toggle, statusColor, warningColor } from "./ui.js";
 import { UpdatesPage } from "./updates-view.js";
+import { LAYOUTS, missingStartingViews, normalizeViews, restoreDefaultViews } from "./views.js";
 import { widgetFilterRows } from "./widget-edit.js";
 
 /** A deep copy of plain JSON data. */
@@ -245,7 +250,7 @@ export class SettingsForm {
     this.saving = false;
     this.message = null;
     this.removeArmed = false;
-    /** The page shown: one of ACCOUNT_PAGES' keys, "workspace" for the workspace at `wsIndex`, or "updates". */
+    /** The page shown: one of ACCOUNT_PAGES' keys, "workspace" for the workspace at `wsIndex`, "views" or "updates". */
     this.page = "github";
     /** The Updates page, which edits no settings: it has its own buttons and no save bar. */
     this.updates = new UpdatesPage();
@@ -277,6 +282,31 @@ export class SettingsForm {
   /** Whether there is a draft to edit. */
   ready() {
     return Boolean(this.draft);
+  }
+
+  /**
+   * Takes views and dashboard layouts this copy just wrote outside the form (the view bar, a
+   * widget's filter, edit mode's Done): with no edits pending, the form starts over from the
+   * file; with edits, the draft and what it is compared with take the new views and layouts, and
+   * the file's text, so those edits still save and the views aren't written back as they were.
+   * @param {object} config The settings written (normalizeConfig).
+   * @param {string | null} text The file's text now.
+   * @returns {void}
+   */
+  takeWritten(config, text) {
+    if (!this.dirty()) {
+      this.load(config, text);
+      return;
+    }
+    const written = copy(config);
+    const saved = JSON.parse(this.saved);
+    for (const target of [this.draft, saved]) {
+      target.dashboards = copy(written.dashboards ?? {});
+      if ("views" in written) target.views = copy(written.views);
+      else delete target.views;
+    }
+    this.saved = JSON.stringify(saved);
+    this.snapshot = text;
   }
 
   /** Whether the draft differs from the file. */
@@ -827,6 +857,7 @@ export class SettingsForm {
       )
       .child(this.navItem(t, "st-ws-add", "+ Add workspace", false, (cx) => this.addWorkspace(cx), { accent: true }))
       .child(group("Alp"))
+      .child(this.navItem(t, "st-nav-views", "Views", this.page === "views", (cx) => this.showPage("views", cx)))
       .child(
         this.navItem(t, "st-nav-updates", "Updates", this.page === "updates", (cx) => this.showPage("updates", cx)),
       )
@@ -855,6 +886,7 @@ export class SettingsForm {
     if (this.page === "claude") return [this.pageTitle(t, "Claude buttons"), this.claudeSection(t)];
     if (this.page === "filters") return [this.pageTitle(t, "Card filters"), this.filtersSection(t)];
     if (this.page === "files") return [this.pageTitle(t, "Files"), this.filesSection(t)];
+    if (this.page === "views") return [this.pageTitle(t, "Views"), this.viewsSection(t)];
     if (this.page === "updates") return this.updates.parts(t, this);
     return [
       this.pageTitle(t, "Your GitHub", [
@@ -1615,6 +1647,87 @@ export class SettingsForm {
           delay,
           `For After a delay: how long after your last edit, at least ${AUTO_SAVE_DELAY_RANGE.min} ms`,
         ),
+      );
+  }
+
+  /**
+   * The Views page: the Alp tab's views in their order, each with its layout's icon and name,
+   * and Restore default views, which adds back any starting view that was deleted (with its
+   * default settings, at its old place) and leaves the others alone. It is a draft change, saved
+   * with the save bar; with every starting view there it is off.
+   * @param {object} t The theme.
+   * @returns {object} The page's body.
+   */
+  viewsSection(t) {
+    const views = normalizeViews(this.draft.views);
+    const savedViews = normalizeViews(JSON.parse(this.saved ?? "{}").views);
+    const savedIds = new Set(savedViews.map((view) => view.id));
+    const missing = missingStartingViews(views);
+    const row = (view, index) =>
+      h_flex()
+        .id(`st-view-${index}`)
+        .h(32)
+        .px(10)
+        .gap(10)
+        .items_center()
+        .rounded(7)
+        .when(index % 2 === 1, (el) => el.bg(t.hover))
+        .child(
+          svg(`mods/alp/${LAYOUTS[view.layout]?.icon ?? LAYOUTS.dashboard.icon}`)
+            .size(13)
+            .flex_none()
+            .text_color(t.muted),
+        )
+        .child(div().flex_1().min_w(0).truncate().text_size(12.5).text_color(t.foreground).child(view.name))
+        .when(!savedIds.has(view.id), (el) =>
+          el.child(div().flex_none().text_size(11.5).text_color(warningColor(t)).child("restored · not saved yet")),
+        )
+        .child(
+          div()
+            .flex_none()
+            .w(90)
+            .text_size(11.5)
+            .text_color(t.dim)
+            .child(LAYOUTS[view.layout]?.label ?? view.layout),
+        );
+    const restore = (cx) => {
+      const next = restoreDefaultViews(views);
+      // The same views back when nothing was missing: the draft stays as it is.
+      if (next !== views) this.draft.views = next;
+      cx.notify();
+    };
+    const names = missing.map((view) => view.name).join(", ");
+    return v_flex()
+      .gap(12)
+      .child(
+        div()
+          .text_size(12)
+          .text_color(t.muted)
+          .child(
+            "The tabs in Alp's header, in their order. Add, rename, reorder and delete them in the header: New view, and each view's ▾ menu. Those changes save at once.",
+          ),
+      )
+      .child(
+        v_flex().p(4).gap(2).rounded(8).border_1().border_color(t.border).bg(t.background).children(views.map(row)),
+      )
+      .child(
+        h_flex()
+          .gap(12)
+          .items_center()
+          .child(
+            this.primaryButton(t, "st-views-restore", "Restore default views", missing.length > 0, (cx) => restore(cx)),
+          )
+          .child(
+            div()
+              .min_w(0)
+              .text_size(11.5)
+              .text_color(t.dim)
+              .child(
+                missing.length
+                  ? `Adds back ${names}, with ${missing.length === 1 ? "its" : "their"} default settings, at ${missing.length === 1 ? "its" : "their"} old place. Your other views stay as they are.`
+                  : "Overview, Board and Herds are all here.",
+              ),
+          ),
       );
   }
 
