@@ -19,7 +19,9 @@ import {
   inScope,
   normalizeConfig,
   normalizeWorkspace,
+  rememberWorkspaceNames,
   tildePath,
+  withWorkspaceRenames,
 } from "./config.js";
 import { inFlightWords } from "./in-flight.js";
 import { summaryWords } from "./search-terms.js";
@@ -254,6 +256,8 @@ export class SettingsForm {
    */
   load(config, text) {
     this.draft = copy(config);
+    // A workspace renamed here takes its dashboard layouts along on Save.
+    rememberWorkspaceNames(this.draft.workspaces);
     this.saved = JSON.stringify(config);
     this.snapshot = text;
     this.wsIndex = Math.min(this.wsIndex, Math.max(0, config.workspaces.length - 1));
@@ -542,7 +546,7 @@ export class SettingsForm {
     cx.notify();
     cx.spawn(async (cx) => {
       try {
-        const settings = normalizeConfig(this.draft);
+        const settings = withWorkspaceRenames(normalizeConfig(this.draft), this.draft.workspaces);
         const text = await saveSettings(settings, this.snapshot);
         this.load(settings, text);
         this.message = { text: "Saved.", error: false };

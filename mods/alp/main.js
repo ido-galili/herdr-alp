@@ -1,16 +1,18 @@
 // The Alp tab: the team lead's start-of-day view, in three views, and its settings, which the
 // Settings button shows in place of the view (Back returns to it).
-//   Dashboard  one workspace at a time (tiles for open bugs by priority, triage bugs, customer
-//              issues and the nightly run, your review requests, PRs and issues there, the
-//              Milestone card and the team in flight), or All repos: your GitHub as a whole
-//              (Red checks, your review requests, PRs and issues, and the repositories).
+//   Overview   a dashboard of widgets for one workspace at a time, or All repos: your GitHub as a
+//              whole. Each scope has its own layout (`dashboards` in settings.json, the default
+//              layout until it is edited); Edit moves, resizes, adds and removes its widgets.
 //   Board      a workspace's board items that match its Board tab filter, a column per status.
 //   Herds      your Claude Code sessions and how they are linked.
 // The Today list (pins and todos) is Basecamp's Today tab (the `alp-daypack` mod); the pins here
 // add to it, in ~/.local/state/alp/focus.json.
 //   Settings   everything in ~/.config/alp/settings.json, as a form: a copy opened with
 //              props.tab "settings" shows only this.
-// It fetches when it opens, when it is shown with data over 2 hours old, and from Refresh.
+// It fetches when it opens, when it is shown with data over 2 hours old, and from Refresh: the
+// shown layout's widgets first, then every other layout's and the boards in the background, each
+// distinct source once (sources.js). The results are kept by source in cache.json, so Alp draws
+// at once when it opens.
 
 import { View, div, svg } from "gpui-kit";
 import { h_flex, v_flex, Popup, ScrollHandle } from "gpui-base";
@@ -30,7 +32,6 @@ import {
   window,
   writeTextFile,
 } from "herdr";
-import { RedChecks, Repos } from "./account.js";
 import { Avatars } from "./avatars.js";
 import { BoardState } from "./board-state.js";
 import { Board, COLUMN_PADDING, MoveToast, NoBoard } from "./board-view.js";
@@ -41,43 +42,54 @@ import {
   folderOf,
   loadConfig,
   normalizeConfig,
+  normalizeDashboards,
   stateDir,
   withCardFilter,
+  withDashboardLayout,
   withWorkspaceFilter,
   withWorkspaceSearch,
   workspaceFilter,
 } from "./config.js";
-import { MODEL_VERSION, loadAll, loadCardSearch, loadNoMilestone, loadPickStates, loadWorkspaceCard } from "./data.js";
+import { MODEL_VERSION, loadCardSearch, loadPickStates, loadWorkspace, loadWorkspaceCard } from "./data.js";
+import { COLUMNS, place, resize } from "./dashboard-grid.js";
+import { DashboardView, EditButton } from "./dashboard-view.js";
 import { FocusStore, pickId } from "./focus.js";
 import { FilterDialog, openFilterDialog } from "./filter-dialog.js";
 import { loadDemoHerds } from "./demo-herds.js";
-import {
-  demoCardSearch,
-  demoConfig,
-  demoDiscovery,
-  demoFocus,
-  demoModel,
-  demoNoMilestone,
-  demoWorkspaceCard,
-} from "./demo-data.js";
+import { demoCardSearch, demoConfig, demoDiscovery, demoFocus, demoModel, demoWorkspaceCard } from "./demo-data.js";
 import { loadHerds, saveTabLink, sessionsDir } from "./herds-data.js";
 import { Herds } from "./herds-view.js";
 import { HerdsCanvas } from "./herds-canvas.js";
-import {
-  InFlight,
-  inFlightMatches,
-  inFlightWords,
-  milestoneTermOf,
-  withAssigneeToggled,
-  withMilestone,
-} from "./in-flight.js";
+import { inFlightMatches, inFlightWords, milestoneTermOf, withAssigneeToggled, withMilestone } from "./in-flight.js";
 import { boardTerm } from "./board-terms.js";
-import { MyIssues, MyPrs, Reviews, filterChips, narrowAccount } from "./my-day.js";
+import { filterChips } from "./my-day.js";
 import { summaryWords, toggleTerm, tokenize } from "./search-terms.js";
 import { saveSettings } from "./settings-data.js";
-import { MilestoneCard } from "./spotlight.js";
-import { Tiles } from "./project.js";
 import { SettingsForm } from "./settings-view.js";
+import {
+  collectSpecs,
+  demoFetcher,
+  fetchOrder,
+  knownFromModel,
+  loadOne,
+  loadSpecs,
+  resolveSource,
+  sourceKey,
+} from "./sources.js";
+import {
+  ALL_REPOS as ALL_SCOPE,
+  OVERVIEW,
+  TYPES,
+  layoutFor,
+  newWidgetId,
+  presetById,
+  presetWidget,
+  scopeKey,
+  showOf,
+  widgetName,
+} from "./widget-schema.js";
+import { AddWidgetPanel, RenameField, WidgetSettings } from "./widget-panels.js";
+import { contentRows, renderWidget } from "./widgets.js";
 import {
   Card,
   FilterIcon,
@@ -181,6 +193,73 @@ const wsFilterId = (name, key) => `ws:${name}:${key}`;
 const cachePath = () => `${stateDir()}/cache.json`;
 
 /**
+ * cache.json's shape: `{ version, fetchedAt, model, results }`, the boards' model and every
+ * widget source's last result by its key. A cache of another version is ignored.
+ */
+const CACHE_VERSION = 4;
+
+/** Set after a dashboard layout is written, so every other copy reads the settings again. */
+const LAYOUT_STAMP_KEY = "alp.layoutStamp";
+
+/** How wide Add widget and a widget's settings are, beside the grid on a wide tab. */
+const PANEL_WIDTH = 300;
+
+/** The filter dialog's chips for a widget's search, by its preset (my-day.js `filterChips`). */
+const CHIP_KEYS = {
+  reviews: "review",
+  reviewCount: "review",
+  myPrs: "myPrs",
+  myPrsCount: "myPrs",
+  yourFailingPrs: "myPrs",
+  waitingOnCi: "myPrs",
+  myPrsByDecision: "myPrs",
+  mine: "mine",
+  mineCount: "mine",
+  mineByStatus: "mine",
+  openBugs: "bugs",
+  triage: "triage",
+};
+
+/**
+ * Which part of a widget's source its filter edits: the search, the part of a label's name
+ * (Customer issues), or a board's filter. Null for a source with no filter.
+ * @param {object} widget The widget.
+ * @returns {{ field: "query" | "labelMatch" | "filter", mode: "search" | "customer" | "board", value: string } | null}
+ */
+function filterField(widget) {
+  const source = widget?.source;
+  if (source?.kind === "search" && typeof source.labelMatch === "string") {
+    return { field: "labelMatch", mode: "customer", value: source.labelMatch };
+  }
+  if (source?.kind === "search") return { field: "query", mode: "search", value: source.query ?? "" };
+  if (source?.kind === "board") return { field: "filter", mode: "board", value: source.filter ?? "" };
+  return null;
+}
+
+/**
+ * A widget with one field of its source changed.
+ * @param {object} widget The widget.
+ * @param {string} field The source's field, from `filterField`.
+ * @param {string} value Its new value.
+ * @returns {object} A new widget.
+ */
+const withSourceField = (widget, field, value) => ({ ...widget, source: { ...widget.source, [field]: value } });
+
+/**
+ * A fetched result as a number, for the filter dialog: a count, a total, or how many rows or items.
+ * @param {any} data A source's data.
+ * @returns {number | null}
+ */
+function countOf(data) {
+  if (!data || typeof data !== "object") return null;
+  if (Number.isFinite(data.count)) return data.count;
+  if (Number.isFinite(data.total)) return data.total;
+  if (Array.isArray(data.rows)) return data.rows.length;
+  if (Array.isArray(data.items)) return data.items.length;
+  return null;
+}
+
+/**
  * What a workspace covers, under its name in the workspace dropdown: "repo owner/name · board
  * Title #3".
  * @param {object | null} ws The workspace, or null for All repos.
@@ -271,15 +350,17 @@ function rememberedFlag(key) {
 }
 
 /**
- * Whether the Repos card showed only repositories with open work, as remembered.
- * @returns {boolean} True when it did; false when nothing is remembered.
+ * Whether the Repos widgets showed only repositories with open work, as remembered.
+ * @returns {boolean | null} True when they did, false when they didn't; null when nothing is
+ *   remembered (each widget's own "With open work" option then).
  */
 function rememberedReposActiveOnly() {
   try {
-    return localStorage.getItem(REPOS_ACTIVE_ONLY_KEY) === "true";
+    const value = localStorage.getItem(REPOS_ACTIVE_ONLY_KEY);
+    return value === null ? null : value === "true";
   } catch (error) {
     console.log(`alp: no remembered repos switch: ${error}`);
-    return false;
+    return null;
   }
 }
 
@@ -305,7 +386,27 @@ export default class AlpView extends View {
     if (this.dialog) return;
     this.config = null;
     this.configError = null;
+    // The boards (the Board tab's items, iteration and errors), in `loadAll()`'s shape without
+    // the account or the repositories' parts: see `loadBoards`.
     this.model = null;
+    // Every widget source's last result, `{ data }`, `{ error }` or both, by its key
+    // (sources.js `sourceKey`); the spec each key stands for; and the keys being fetched.
+    this.results = new Map();
+    this.specs = new Map();
+    this.pending = new Set();
+    // What the loaded data tells sources.js (`known`), worked out again when it changes.
+    this.knownMemo = null;
+    // When the last Refresh fetched the shown layout.
+    this.fetchedAt = null;
+    // The Overview's grid, and its edit mode: `{ key, scope, draft, start, prev, newId, undo,
+    // add, settings, renaming, saving, error }` while a layout is being edited (see `startEdit`).
+    this.dashView = new DashboardView();
+    this.edit = null;
+    // The demo's edited layouts, kept for this copy only: the demo writes no settings.
+    this.demoDashboards = null;
+    this.layoutStamp = shared(LAYOUT_STAMP_KEY) ?? null;
+    // A widget change written at once (a Milestone pick) that failed, said over the grid.
+    this.layoutError = null;
     this.loading = false;
     this.refreshAgain = false;
     this.configText = null;
@@ -314,13 +415,9 @@ export default class AlpView extends View {
     this.reposActiveOnly = rememberedReposActiveOnly();
     this.addWorkspaceDismissed = rememberedFlag(ADD_WORKSPACE_DISMISSED_KEY);
     this.failure = null;
-    // Per workspace: the Milestone card's pick (absent: Next) and Team in flight's own milestone
-    // filter (absent: All milestones). A title, or "" for No milestone.
-    this.milestonePick = this.demo ? {} : (rememberedChoices(MILESTONE_PICK_KEY) ?? {});
-    // Per workspace: the open issues without a milestone, fetched when the card shows No milestone:
-    // `{ parts, fetchedFor }`, `{ loading: true }` or `{ error }`.
-    this.noMilestone = {};
-    this.expandedGroups = new Set();
+    // Per workspace: the Milestone widgets' pick (absent: Next), for those whose own settings
+    // pick none. A title, or "" for No milestone.
+    this.milestonePick = props()?.demo === true ? {} : (rememberedChoices(MILESTONE_PICK_KEY) ?? {});
     this.avatars = new Avatars();
     this.boardState = new BoardState(this);
     this.width = 1200;
@@ -351,12 +448,20 @@ export default class AlpView extends View {
     // What a filter dialog (another copy) left for this copy's own context: see `runQueued`.
     this.queued = [];
     this.settings = new SettingsForm((cx) => this.announceSettings(cx));
-    // Settings › Card filters' Edit opens the same dialog as the cards; its Save writes at once.
-    this.settings.onEditFilter = (row) =>
+    // Settings › Card filters' Edit opens the same dialog as the widgets; its Save writes at once.
+    // A row for a widget names its layout's scope and the widget (`scope`, `widgetId`); the
+    // others are the old settings keys the default layouts read.
+    this.settings.onEditFilter = (row) => {
+      const after = (query, written) => this.settings.filterSaved(row.id, query, written);
+      if (row.widgetId) {
+        this.openWidgetFilter(row.scope ?? ALL_SCOPE, row.widgetId, { start: row.value, after });
+        return;
+      }
       this.openFilter(row.workspace === null ? row.key : wsFilterId(row.workspace, row.key), {
         start: row.value,
-        after: (query, written) => this.settings.filterSaved(row.id, query, written),
+        after,
       });
+    };
     if (this.demo) this.settings.useDemo(demoDiscovery(demoConfig().config));
     this.settingsStamp = shared(SETTINGS_STAMP_KEY) ?? null;
     this.openSettingsStamp = shared(OPEN_SETTINGS_KEY) ?? null;
@@ -492,6 +597,7 @@ export default class AlpView extends View {
     this.config = config ?? null;
     this.configError = error ?? null;
     this.configText = text;
+    this.knownMemo = null;
     if (config && !this.settings.dirty()) this.settings.load(config, text);
     return config ?? null;
   }
@@ -503,19 +609,29 @@ export default class AlpView extends View {
    */
   demoSettings() {
     const demo = demoConfig();
-    if (!this.demoFirstRun) return demo;
-    return { config: { ...demo.config, workspaces: [] }, text: null };
+    if (this.demoFirstRun) return { config: { ...demo.config, workspaces: [], dashboards: {} }, text: null };
+    if (!this.demoDashboards) return demo;
+    return { ...demo, config: { ...demo.config, dashboards: this.demoDashboards } };
   }
 
   /**
-   * Takes settings this copy just wrote outside the form, then tells the other copies.
+   * Takes settings this copy just wrote outside the form, then tells the other copies: after a
+   * dashboard layout only, they read the settings again and fetch only the widgets that changed;
+   * otherwise they fetch everything again.
    * @param {object} config The settings written.
    * @param {string | null} text The file's text now.
+   * @param {{ layout?: boolean }} [options] `layout`: only a dashboard layout changed.
    */
-  settingsSaved(config, text) {
+  settingsSaved(config, text, { layout = false } = {}) {
     this.config = config;
     this.configText = text;
+    this.knownMemo = null;
     if (!this.settings.dirty()) this.settings.load(config, text);
+    if (layout) {
+      this.layoutStamp = Date.now();
+      setShared(LAYOUT_STAMP_KEY, this.layoutStamp);
+      return;
+    }
     this.settingsStamp = Date.now();
     setShared(SETTINGS_STAMP_KEY, this.settingsStamp);
   }
@@ -539,6 +655,15 @@ export default class AlpView extends View {
    * @returns {void}
    */
   syncSettings(cx) {
+    const layoutStamp = shared(LAYOUT_STAMP_KEY) ?? null;
+    if (layoutStamp !== this.layoutStamp) {
+      this.layoutStamp = layoutStamp;
+      // A layout written elsewhere: its new widgets fetch as they show (`ensureFetched`).
+      cx.spawn(async (cx) => {
+        await this.loadSettings();
+        cx.notify();
+      });
+    }
     const stamp = shared(SETTINGS_STAMP_KEY) ?? null;
     if (stamp === this.settingsStamp) return;
     this.settingsStamp = stamp;
@@ -605,24 +730,43 @@ export default class AlpView extends View {
     cx.notify();
   }
 
-  /** Draws the last result at once, before the first refresh returns. */
+  /**
+   * Draws the last results at once, before the first refresh returns: every widget source's
+   * result and the boards, as cache.json kept them. A cache of another version is ignored, and
+   * the refresh fills the Overview instead.
+   * @returns {Promise<void>}
+   */
   async loadCache() {
     if (this.demo) return;
     const text = await readTextFile(cachePath());
     this.cacheSnapshot = text;
     try {
       const cached = text ? JSON.parse(text) : null;
-      // A cache from before workspaces has another shape: wait for the refresh instead.
-      if (cached?.version === MODEL_VERSION && !this.model) this.model = cached;
+      if (cached?.version !== CACHE_VERSION) return;
+      if (!this.model && cached.model?.version === MODEL_VERSION) this.model = cached.model;
+      if (!this.results.size && cached.results && typeof cached.results === "object") {
+        this.results = new Map(Object.entries(cached.results));
+      }
+      this.fetchedAt ??= Number.isFinite(cached.fetchedAt) ? cached.fetchedAt : null;
+      this.knownMemo = null;
     } catch (error) {
       console.log(`alp: cache unreadable, ignoring it: ${error}`);
     }
   }
 
-  /** Keeps the latest result for the next first paint. */
-  async saveCache(model) {
+  /**
+   * Keeps the latest results for the next first paint: the boards and the results of the
+   * sources some layout still uses (the others are dropped, so the file doesn't grow).
+   * @param {object} [model] The boards' model; this copy's by default.
+   * @returns {Promise<void>}
+   */
+  async saveCache(model = this.model) {
     if (this.demo) return;
-    const text = JSON.stringify(model);
+    const used = this.config ? new Set(this.allSpecs(this.config).keys()) : null;
+    const results = Object.fromEntries(
+      [...this.results].filter(([key, result]) => (!used || used.has(key)) && result && "data" in result),
+    );
+    const text = JSON.stringify({ version: CACHE_VERSION, fetchedAt: this.fetchedAt, model, results });
     await exec("mkdir", ["-p", stateDir()]);
     try {
       await writeTextFile(cachePath(), text, this.cacheSnapshot);
@@ -634,8 +778,48 @@ export default class AlpView extends View {
   }
 
   /**
-   * Reads the settings, then fetches everything again. A call while a refresh runs asks for
-   * one more after it, so a save is never fetched with the old settings.
+   * Fetches the boards: each workspace's board, its iteration and the Board tab's items
+   * (`loadWorkspace` without the repository's parts, which the Overview's widgets fetch now). A
+   * workspace without a board has an empty part. In the demo, the made-up model.
+   * @param {object} config The settings.
+   * @returns {Promise<void>}
+   */
+  async loadBoards(config) {
+    if (this.demo) {
+      this.model = demoModel(config);
+      this.knownMemo = null;
+      return;
+    }
+    const now = Date.now();
+    const parts = await Promise.all(
+      config.workspaces.map((ws) =>
+        ws.board
+          ? loadWorkspace({ ...ws, repo: null }).catch((error) => ({
+              fetchedAt: Date.now(),
+              errors: { board: String(error?.message ?? error) },
+            }))
+          : { fetchedAt: now, errors: {} },
+      ),
+    );
+    this.model = {
+      version: MODEL_VERSION,
+      fetchedAt: Date.now(),
+      errors: {},
+      workspaces: Object.fromEntries(config.workspaces.map((ws, index) => [ws.name, parts[index]])),
+    };
+    this.knownMemo = null;
+  }
+
+  /**
+   * Reads the settings, then fetches again as D6 says: the boards first on the Board tab, the
+   * shown layout's widgets (Refresh reads "Refreshing…" until they land, each widget updating
+   * as its source does), then in the background the boards, every other layout's widgets (All
+   * repos and each workspace's Overview, saved or default) and any source that what landed
+   * changed (a next milestone, a board-only workspace's repositories). Each source is fetched
+   * once. A call while the shown layout is fetched asks for one more after it, so a save is
+   * never fetched with the old settings.
+   * @param {object} cx The context.
+   * @returns {void}
    */
   refresh(cx) {
     if (this.loading) {
@@ -645,17 +829,17 @@ export default class AlpView extends View {
     this.loading = true;
     cx.notify();
     cx.spawn(async (cx) => {
+      let config = null;
+      const redraw = () => cx.notify();
       do {
         this.refreshAgain = false;
         try {
-          const config = await this.loadSettings();
+          config = await this.loadSettings();
           if (config) {
-            this.model = this.demo ? demoModel(config) : await loadAll(config);
+            if (this.tab === TABS.board) await this.loadBoards(config);
+            await this.fetchSpecs(this.shownSpecs(config), redraw);
+            this.fetchedAt = Date.now();
             this.failure = null;
-            if (!this.demo) {
-              await this.saveCache(this.model);
-              await this.checkPicks(config);
-            }
           }
         } catch (error) {
           this.failure = String(error?.message ?? error);
@@ -664,6 +848,169 @@ export default class AlpView extends View {
       } while (this.refreshAgain);
       this.loading = false;
       cx.notify();
+      if (!config) return;
+      try {
+        if (this.tab !== TABS.board) await this.loadBoards(config);
+        cx.notify();
+        const shown = this.shownSpecs(config);
+        const others = new Map([...this.allSpecs(config)].filter(([key]) => !shown.has(key)));
+        await this.fetchSpecs(others, redraw);
+        await this.fetchSpecs(this.unfetched(this.allSpecs(config)), redraw);
+        if (!this.demo) {
+          await this.saveCache();
+          await this.checkPicks(config);
+        }
+      } catch (error) {
+        console.log(`alp: background refresh failed: ${error?.message ?? error}`);
+      }
+      cx.notify();
+    });
+  }
+
+  /**
+   * What the loaded data tells sources.js `resolveSource`: each workspace's next milestone (from
+   * its Milestone widgets' results) and a board-only workspace's repositories (from its board).
+   * Worked out again after anything lands.
+   * @returns {{ next: Record<string, string | null>, repos: Record<string, string[]> }}
+   */
+  known() {
+    if (this.knownMemo) return this.knownMemo;
+    const known = knownFromModel(this.model);
+    for (const [key, spec] of this.specs) {
+      if (spec.kind !== "milestone" || spec.none) continue;
+      const data = this.results.get(key)?.data;
+      if (data && Array.isArray(data.list)) known.next[spec.workspace] = data.next ?? null;
+    }
+    this.knownMemo = known;
+    return known;
+  }
+
+  /**
+   * A widget's spec on a layout (sources.js `resolveSource`), noted by its key so its result can
+   * be found and fetched.
+   * @param {object} widget The widget.
+   * @param {"*" | object} scope All repos, or the workspace.
+   * @param {object} [config] The settings; this copy's by default.
+   * @returns {object} The spec, or `{ missing, message }`.
+   */
+  specFor(widget, scope, config = this.config) {
+    const spec = resolveSource(widget, scope, config, this.known());
+    const key = sourceKey(spec);
+    if (key) this.specs.set(key, spec);
+    return spec;
+  }
+
+  /**
+   * Every source a layout's widgets need, each once: their own, and "No milestone"'s issues for a
+   * Milestone widget showing No milestone by the remembered pick.
+   * @param {object[]} widgets The layout.
+   * @param {"*" | object} scope All repos, or the workspace.
+   * @param {object} config The settings.
+   * @returns {Map<string, object>} The specs by key.
+   */
+  layoutSpecs(widgets, scope, config) {
+    const specs = collectSpecs(widgets, scope, config, this.known());
+    for (const widget of widgets) {
+      const none = this.noMilestoneSpec(widget, scope, config);
+      if (none) specs.set(sourceKey(none), none);
+    }
+    for (const [key, spec] of specs) this.specs.set(key, spec);
+    return specs;
+  }
+
+  /**
+   * Every layout of the Overview: All repos and each workspace's, saved or default, with the
+   * draft in place of the layout being edited.
+   * @param {object} config The settings.
+   * @returns {{ scope: "*" | object, widgets: object[] }[]}
+   */
+  layouts(config) {
+    const scopes = [ALL_SCOPE, ...config.workspaces];
+    return scopes.map((scope) => ({
+      scope,
+      widgets: this.edit?.key === scopeKey(scope) ? this.edit.draft : layoutFor(config, OVERVIEW, scope),
+    }));
+  }
+
+  /**
+   * The shown layout's sources.
+   * @param {object} config The settings.
+   * @returns {Map<string, object>} The specs by key.
+   */
+  shownSpecs(config) {
+    const scope = this.shownWorkspace() ?? ALL_SCOPE;
+    const layout = this.layouts(config).find((each) => scopeKey(each.scope) === scopeKey(scope));
+    return this.layoutSpecs(layout?.widgets ?? [], scope, config);
+  }
+
+  /**
+   * Every layout's sources, the shown layout's first (D6), each once.
+   * @param {object} config The settings.
+   * @returns {Map<string, object>} The specs by key, in fetch order.
+   */
+  allSpecs(config) {
+    const others = this.layouts(config).map(({ scope, widgets }) => this.layoutSpecs(widgets, scope, config));
+    return fetchOrder(this.shownSpecs(config), others);
+  }
+
+  /**
+   * The specs that have no result yet and aren't being fetched.
+   * @param {Map<string, object>} specs The specs by key.
+   * @returns {Map<string, object>}
+   */
+  unfetched(specs) {
+    return new Map([...specs].filter(([key]) => !this.results.has(key) && !this.pending.has(key)));
+  }
+
+  /**
+   * Fetches specs a few at a time (sources.js `loadSpecs`; `demoFetcher` in the demo), each
+   * result kept as it lands. A spec being fetched already is left to that fetch. A failed one
+   * keeps its last data beside the error, so the widget shows both.
+   * @param {Map<string, object>} specs The specs by key, in the order to fetch them.
+   * @param {() => void} redraw Called as each lands.
+   * @returns {Promise<void>}
+   */
+  async fetchSpecs(specs, redraw) {
+    const todo = new Map([...specs].filter(([key]) => !this.pending.has(key)));
+    if (!todo.size || !this.config) return;
+    for (const key of todo.keys()) this.pending.add(key);
+    try {
+      await loadSpecs(todo, this.config, {
+        concurrency: 3,
+        fetcher: this.demo ? demoFetcher : loadOne,
+        onResult: (key, result) => {
+          this.pending.delete(key);
+          const before = this.results.get(key);
+          const kept = result.error && before && "data" in before ? { data: before.data, error: result.error } : result;
+          this.results.set(key, kept);
+          this.knownMemo = null;
+          redraw();
+        },
+      });
+    } finally {
+      for (const key of todo.keys()) this.pending.delete(key);
+    }
+  }
+
+  /**
+   * Fetches the shown layout's sources that have no result yet: a widget just added, one whose
+   * search or settings changed, a layout shown for the first time, or a source that what landed
+   * changed. Called from `render`; the fetch starts after it.
+   * @param {Map<string, object>} specs The shown layout's specs.
+   * @param {object} cx The render's context.
+   * @returns {void}
+   */
+  ensureFetched(specs, cx) {
+    if (this.loading || !this.config) return;
+    const todo = this.unfetched(specs);
+    if (!todo.size) return;
+    // Kept on the view: a dropped task would not fire.
+    this.ensureTask = cx.timer.after(0, (cx) => {
+      cx.spawn(async (cx) => {
+        await this.fetchSpecs(todo, () => cx.notify());
+        cx.notify();
+        if (!this.demo) await this.saveCache();
+      });
     });
   }
 
@@ -691,46 +1038,38 @@ export default class AlpView extends View {
   }
 
   /**
-   * Whether a card's saved filter is other than its default: its filter icon then has a dot. An
-   * edit lives only in the filter dialog; the card always shows the saved filter.
-   * @param {string} id The filter's id.
-   * @returns {boolean}
+   * A workspace's open milestones, from the last result of a Milestone widget that reads it.
+   * @param {string} name The workspace's name.
+   * @returns {{ list: object[], next: string | null } | null} The milestones, or null when none is loaded.
    */
-  cardFilterSaved(id) {
-    const { saved, fallback } = this.filterTarget(id);
-    return saved !== fallback;
-  }
-
-  /**
-   * A card's filter in words, for its icon's tooltip: "bugs only · open"; Customer issues
-   * filters by part of a label's name: "labels with customer".
-   * @param {string} id The filter's id.
-   * @param {string} query The search.
-   * @returns {string}
-   */
-  filterWords(id, query) {
-    const { ws, key } = this.filterTarget(id);
-    if (key === "inFlight") return inFlightWords(query, this.inFlightPart(ws).next);
-    if (key !== "customer") return summaryWords(query);
-    return query ? `labels with ${query}` : "any label";
+  milestonesOf(name) {
+    for (const [key, spec] of this.specs) {
+      if (spec.kind !== "milestone" || spec.none || spec.workspace !== name) continue;
+      const data = this.results.get(key)?.data;
+      if (data && Array.isArray(data.list)) return data;
+    }
+    return null;
   }
 
   /**
    * A workspace's issues in flight and its next milestone, from the loaded data (the made-up
    * data in a demo copy that has loaded nothing), for Team in flight's filter.
    * @param {object | null} ws The workspace.
+   * @param {object[]} [items] The issues, when a widget's result gives them; else the board's in flight.
    * @returns {{ items: object[], next: string | null, milestones: string[] }} `milestones`: the
    *   open milestones by due date, else the ones the issues in flight are in.
    */
-  inFlightPart(ws) {
+  inFlightPart(ws, items) {
     const base = this.model ?? (this.demo && this.config ? demoModel(this.config) : null);
     const wsModel = ws ? base?.workspaces?.[ws.name] : null;
-    const items = wsModel?.inFlight ?? [];
-    const listed = wsModel?.milestones?.list?.map((milestone) => milestone.title);
-    const inItems = [...new Set(items.map((item) => item.milestone).filter(Boolean))].sort((first, second) =>
+    const shown = items ?? wsModel?.inFlight ?? [];
+    const milestones = (ws ? this.milestonesOf(ws.name) : null) ?? wsModel?.milestones ?? null;
+    const listed = milestones?.list?.map((milestone) => milestone.title);
+    const inItems = [...new Set(shown.map((item) => item.milestone).filter(Boolean))].sort((first, second) =>
       first.localeCompare(second, undefined, { numeric: true }),
     );
-    return { items, next: wsModel?.milestones?.next ?? null, milestones: listed ?? inItems };
+    const next = milestones?.next ?? (ws ? (this.known().next[ws.name] ?? null) : null);
+    return { items: shown, next, milestones: listed ?? inItems };
   }
 
   /**
@@ -761,9 +1100,33 @@ export default class AlpView extends View {
     const prefix = id.replace(/[^\w-]/g, "_");
     // Settings lists every workspace's cards, so its dialog names the workspace too.
     const where = ws && (this.inSettings || this.tab === TABS.settings) ? ` · ${ws.name}` : "";
-    if (key === "inFlight") return this.inFlightSpec(id, ws, draft, prefix, where);
-    const customer = key === "customer";
-    const chips = customer ? [] : filterChips(key, draft.query);
+    if (key === "inFlight") {
+      return this.inFlightSpec(this.inFlightPart(ws), draft, prefix, {
+        title: `Filter: ${CARD_NAMES.inFlight}${where}`,
+        now: this.cardCount(id),
+      });
+    }
+    return this.searchSpec(draft, prefix, {
+      chipKey: key,
+      customer: key === "customer",
+      title: `Filter: ${CARD_NAMES[key]}${where}`,
+      noun: ["review", "myPrs"].includes(key) ? ["PR", "PRs"] : ["issue", "issues"],
+      now: this.cardCount(id),
+    });
+  }
+
+  /**
+   * The filter dialog for a search: the chips (the search's own under Show, its labels and
+   * "+ Label" under Labels), the field and the count now. Customer issues filters by part of a
+   * label's name, not a search, so it has no chips.
+   * @param {{ query: string }} draft The dialog's edit.
+   * @param {string} prefix Keeps the chips' ids unique.
+   * @param {{ chipKey: string, customer: boolean, title: string, noun: [string, string], now: number | null }} options
+   *   `chipKey`: my-day.js `filterChips`'s key for the chips under Show.
+   * @returns {import("./filter-dialog.js").DialogSpec}
+   */
+  searchSpec(draft, prefix, { chipKey, customer, title, noun, now }) {
+    const chips = customer ? [] : filterChips(chipKey, draft.query);
     const own = chips.filter((entry) => !entry.term.startsWith("label:"));
     const labels = chips.filter((entry) => entry.term.startsWith("label:"));
     const chip = (entry, index) => ({
@@ -786,7 +1149,7 @@ export default class AlpView extends View {
           },
         ];
     return {
-      title: `Filter: ${CARD_NAMES[key]}${where}`,
+      title,
       groups,
       inputLabel: customer ? "Label contains" : "GitHub search",
       placeholder: customer
@@ -795,33 +1158,37 @@ export default class AlpView extends View {
       hint: customer
         ? "Counts open issues with a label whose name has this in it. Enter updates the preview."
         : "The chips write this. Enter updates the preview.",
-      noun: ["review", "myPrs"].includes(key) ? ["PR", "PRs"] : ["issue", "issues"],
-      now: this.cardCount(id),
+      noun,
+      now,
       saveLabel: "Save for this card",
       demo: this.demo,
     };
   }
 
   /**
-   * The filter dialog for Team in flight: Milestone chips (Next milestone, each open milestone,
-   * No milestone, Any milestone; one at a time) and People chips (whoever has an issue in
-   * flight, any of them, and Unassigned), over the filter in the Board's syntax.
-   * @param {string} id The filter's id.
-   * @param {object | null} ws The workspace.
+   * The filter dialog for Team in flight, or any board widget: Milestone chips (Next milestone,
+   * each open milestone, No milestone, Any milestone; one at a time) and People chips (whoever
+   * has an issue in flight, any of them, and Unassigned), over the filter in the Board's syntax.
+   * @param {{ items: object[], next: string | null, milestones: string[] }} part The issues, the
+   *   next milestone and the open ones (`inFlightPart`).
    * @param {{ query: string }} draft The dialog's edit.
    * @param {string} prefix Keeps the chips' ids unique.
-   * @param {string} where " · <workspace>" in Settings, else "".
+   * @param {{ title: string, now: number | null }} options The dialog's title and the count now.
    * @returns {import("./filter-dialog.js").DialogSpec}
    */
-  inFlightSpec(id, ws, draft, prefix, where) {
-    const { items, next, milestones } = this.inFlightPart(ws);
+  inFlightSpec(part, draft, prefix, { title, now }) {
+    const { items, next, milestones } = part;
     const terms = tokenize(draft.query).map(boardTerm);
     const milestoneValues = terms
       .filter((term) => term.field === "milestone" && !term.negated)
       .flatMap((term) => term.values);
     const none = terms.some((term) => term.field === "no" && !term.negated && term.values.includes("milestone"));
     const anyMilestone = !milestoneValues.length && !none && !terms.some((term) => term.field === "milestone");
-    const people = [...new Set(items.flatMap((item) => item.assignees))].sort();
+    const people = [
+      ...new Set(
+        items.flatMap((item) => (item.assignees ?? []).map((who) => (typeof who === "string" ? who : who.login))),
+      ),
+    ].sort();
     const assignees = terms.filter((term) => term.field === "assignee" && !term.negated).flatMap((term) => term.values);
     const unassigned = terms.some((term) => term.field === "no" && !term.negated && term.values.includes("assignee"));
     const milestoneChip = (key, label, on, term, tooltip) => ({
@@ -832,7 +1199,7 @@ export default class AlpView extends View {
       press: (edit) => ({ ...edit, query: withMilestone(edit.query, on ? null : term) }),
     });
     return {
-      title: `Filter: ${CARD_NAMES.inFlight}${where}`,
+      title,
       groups: [
         {
           label: "Milestone",
@@ -887,7 +1254,7 @@ export default class AlpView extends View {
       placeholder: "Such as milestone:@next assignee:lena-k",
       hint: "In the Board's syntax: milestone:, no:milestone, assignee:, no:assignee. The chips write it.",
       noun: ["issue", "issues"],
-      now: this.cardCount(id),
+      now,
       saveLabel: "Save for this card",
       demo: this.demo,
     };
@@ -925,34 +1292,6 @@ export default class AlpView extends View {
   }
 
   /**
-   * Runs one card's search and puts its result in the model, leaving the other cards as they
-   * are. In the demo it filters the made-up items instead.
-   * @param {string} id The filter's id.
-   * @param {string} query The search.
-   * @returns {Promise<void>}
-   * @throws {Error} With GitHub's message when it refuses the search.
-   */
-  async searchCard(id, query) {
-    const { ws, key } = this.filterTarget(id);
-    // Team in flight filters what is loaded already, as it draws.
-    if (!this.config || !this.model || key === "inFlight") return;
-    if (!ws) {
-      const account = this.model.account;
-      if (!account) return;
-      const next = this.demo
-        ? demoCardSearch(account, key, query)
-        : await loadCardSearch(this.config, account, key, query);
-      this.model = { ...this.model, account: next };
-      return;
-    }
-    const wsModel = this.model.workspaces?.[ws.name];
-    if (!wsModel) return;
-    const edited = withWorkspaceSearch(ws, key, query);
-    const next = this.demo ? demoWorkspaceCard(edited, wsModel, key) : await loadWorkspaceCard(edited, wsModel, key);
-    this.model = { ...this.model, workspaces: { ...this.model.workspaces, [ws.name]: next } };
-  }
-
-  /**
    * Writes one card's search to the settings file, through `saveSettings` (which keeps the old
    * file as settings.json.bak), or removes it so the card goes back to its default. Everything
    * else in the file stays as it was.
@@ -979,8 +1318,9 @@ export default class AlpView extends View {
 
   /**
    * The filter dialog's Save: writes the card's search to the settings file at once (only that
-   * card's key; the default removes it), then fetches that card again. Unchanged, nothing is
-   * written. In the demo the settings change for this copy only, and nothing is written.
+   * card's key; the default removes it); a default layout's widget that reads it fetches again
+   * as it shows. Unchanged, nothing is written. In the demo the settings change for this copy
+   * only, and nothing is written.
    * @param {string} id The filter's id.
    * @param {string} query The search.
    * @returns {Promise<string | null>} The file's text after the write, or null when nothing was written.
@@ -1005,11 +1345,8 @@ export default class AlpView extends View {
     } else {
       written = await this.writeCardFilter(id, query === fallback ? null : query);
     }
-    try {
-      await this.searchCard(id, query);
-    } catch (error) {
-      console.log(`alp: ${id} not fetched after its filter was saved: ${error?.message ?? error}`);
-    }
+    // The default layouts read the card's key: a widget whose search changed fetches as it shows.
+    this.knownMemo = null;
     return written;
   }
 
@@ -1036,6 +1373,249 @@ export default class AlpView extends View {
   }
 
   /**
+   * A layout's scope as the dashboards read it, from what Settings or a widget names.
+   * @param {"*" | string | object | null | undefined} scope All repos ("*"), a workspace or its name.
+   * @returns {"*" | object | null} All repos, the workspace, or null for a workspace no longer in the settings.
+   */
+  scopeNamed(scope) {
+    if (scope == null || scope === ALL_SCOPE) return ALL_SCOPE;
+    if (typeof scope === "object") return scope;
+    return this.config?.workspaces.find((ws) => ws.name === scope) ?? null;
+  }
+
+  /**
+   * The workspace a layout's scope is, or null on All repos.
+   * @param {"*" | object} scope The scope.
+   * @returns {object | null}
+   */
+  wsOf(scope) {
+    return scope && typeof scope === "object" ? scope : null;
+  }
+
+  /**
+   * A widget's last result on a layout.
+   * @param {object} widget The widget.
+   * @param {"*" | object} scope The layout's scope.
+   * @returns {{ data?: any, error?: string } | undefined} The result, or undefined before one.
+   */
+  resultOf(widget, scope) {
+    const key = sourceKey(this.specFor(widget, scope));
+    return key ? this.results.get(key) : undefined;
+  }
+
+  /**
+   * What a widget's filter goes back to: its preset's search with the settings as they are, or
+   * null for a widget from no preset.
+   * @param {"*" | object} scope The layout's scope.
+   * @param {object} widget The widget.
+   * @returns {string | null}
+   */
+  filterFallback(scope, widget) {
+    if (!presetById(widget.preset) || !this.config) return null;
+    try {
+      return filterField(presetWidget(widget.preset, this.config, this.wsOf(scope)))?.value ?? null;
+    } catch (error) {
+      console.log(`alp: no default filter for ${widget.preset}: ${error?.message ?? error}`);
+      return null;
+    }
+  }
+
+  /**
+   * A widget's filter in words, for its icon's tooltip: "bugs only · open"; Customer issues
+   * filters by part of a label's name ("labels with customer"), Team in flight by the Board's syntax.
+   * @param {"*" | object} scope The layout's scope.
+   * @param {{ mode: string, value: string }} target What the filter edits (`filterField`).
+   * @returns {string}
+   */
+  widgetFilterWords(scope, target) {
+    if (target.mode === "board") return inFlightWords(target.value, this.inFlightPart(this.wsOf(scope)).next);
+    if (target.mode === "customer") return target.value ? `labels with ${target.value}` : "any label";
+    return summaryWords(target.value);
+  }
+
+  /**
+   * A widget's filter icon, in view mode: it opens the filter dialog on the widget's search, has
+   * a dot when the search isn't its preset's, and says the search on hover. None for a widget
+   * whose source has no search.
+   * @param {"*" | object} scope The layout's scope.
+   * @param {object} widget The widget.
+   * @returns {object | null} The icon button.
+   */
+  widgetFilterIcon(scope, widget) {
+    const target = filterField(widget);
+    if (!target) return null;
+    const fallback = this.filterFallback(scope, widget);
+    const saved = fallback !== null && target.value !== fallback;
+    return FilterIcon(`wf-${scopeKey(scope)}-${widget.id}`.replace(/[^\w-]/g, "_"), {
+      saved,
+      tooltip: filterTooltip(this.widgetFilterWords(scope, target), saved),
+      onOpen: () => this.openWidgetFilter(scope, widget.id),
+    });
+  }
+
+  /**
+   * Opens the filter dialog on a widget's search (or a board widget's filter, or Customer
+   * issues' part of a label's name). Its Save writes the widget's source into its layout at once
+   * (a default layout is written whole first) and fetches only that widget again. Given
+   * `draftWidget` (from its settings panel, in edit mode), Save changes that copy instead, and
+   * nothing is written until Done.
+   * @param {"*" | string | object} scope The layout's scope: All repos, a workspace or its name.
+   * @param {string} id The widget.
+   * @param {{ start?: string, after?(query: string, written: string | null): void, draftWidget?: object }} [options]
+   * @returns {void}
+   */
+  openWidgetFilter(scope, id, { start, after, draftWidget } = {}) {
+    const shown = this.scopeNamed(scope);
+    if (!shown || !this.config) return;
+    const widget = draftWidget ?? layoutFor(this.config, OVERVIEW, shown).find((each) => each.id === id);
+    const target = widget ? filterField(widget) : null;
+    if (!target) return;
+    openFilterDialog({
+      start: { query: start ?? target.value },
+      fallback: { query: this.filterFallback(shown, widget) ?? target.value },
+      spec: (draft) => this.widgetFilterSpec(shown, widget, target, draft),
+      count: (draft) => this.widgetFilterCount(shown, widget, target, draft.query.trim()),
+      save: async (draft) => {
+        let written = null;
+        if (draftWidget) draftWidget.source = { ...draftWidget.source, [target.field]: draft.query };
+        else written = await this.saveWidgetFilter(shown, id, target, draft.query);
+        after?.(draft.query, written);
+        this.filterDone();
+      },
+    });
+  }
+
+  /**
+   * What the filter dialog draws for a widget: a search's chips (`searchSpec`), or Team in
+   * flight's milestone and people chips for a board widget, with the widget's count now.
+   * @param {"*" | object} scope The layout's scope.
+   * @param {object} widget The widget.
+   * @param {{ mode: string }} target What the filter edits.
+   * @param {{ query: string }} draft The dialog's edit.
+   * @returns {import("./filter-dialog.js").DialogSpec}
+   */
+  widgetFilterSpec(scope, widget, target, draft) {
+    const ws = this.wsOf(scope);
+    const where = this.inSettings || this.tab === TABS.settings ? ` · ${ws?.name ?? "All repos"}` : "";
+    const title = `Filter: ${widgetName(widget)}${where}`;
+    const result = this.resultOf(widget, scope);
+    const now = countOf(result?.data);
+    const prefix = `wf-${widget.id}`.replace(/[^\w-]/g, "_");
+    if (target.mode === "board") {
+      return this.inFlightSpec(this.inFlightPart(ws, result?.data?.items), draft, prefix, { title, now });
+    }
+    const chipKey = CHIP_KEYS[widget.preset] ?? (widget.type === "prList" ? "myPrs" : "bugs");
+    const prs = widget.type === "prList" || chipKey === "review" || chipKey === "myPrs";
+    return this.searchSpec(draft, prefix, {
+      chipKey,
+      customer: target.mode === "customer",
+      title,
+      noun: prs ? ["PR", "PRs"] : ["issue", "issues"],
+      now,
+    });
+  }
+
+  /**
+   * Counts what a widget would show with its filter changed, for the filter dialog, by fetching
+   * its source with the change (made-up data in the demo).
+   * @param {"*" | object} scope The layout's scope.
+   * @param {object} widget The widget.
+   * @param {{ field: string }} target What the filter edits.
+   * @param {string} value The filter.
+   * @returns {Promise<number>}
+   * @throws {Error} When the widget can't be fetched, or with GitHub's message.
+   */
+  async widgetFilterCount(scope, widget, target, value) {
+    if (!this.config) throw new Error("The settings aren't read yet.");
+    const spec = resolveSource(withSourceField(widget, target.field, value), scope, this.config, this.known());
+    if (spec.missing) throw new Error(spec.message);
+    const data = this.demo ? await demoFetcher(spec, this.config) : await loadOne(spec, this.config);
+    return countOf(data) ?? 0;
+  }
+
+  /**
+   * The filter dialog's Save for a widget in view mode: writes its source into its layout (a
+   * default layout is written whole first), then fetches only that widget again. Unchanged,
+   * nothing is written.
+   * @param {"*" | object} scope The layout's scope.
+   * @param {string} id The widget.
+   * @param {{ field: string, value: string }} target What the filter edits, as it was.
+   * @param {string} value The filter saved.
+   * @returns {Promise<string | null>} The file's text after the write, or null when nothing was written.
+   * @throws {Error} When the write fails.
+   */
+  async saveWidgetFilter(scope, id, target, value) {
+    if (value === target.value) return null;
+    const { widget, written } = await this.updateSavedWidget(scope, id, (each) =>
+      withSourceField(each, target.field, value),
+    );
+    if (widget) await this.refetchWidget(widget, scope, () => this.filterDone());
+    return written;
+  }
+
+  /**
+   * Changes one widget of a saved layout and writes the layout at once: a default layout is
+   * written whole, so it is saved from then on.
+   * @param {"*" | object} scope The layout's scope.
+   * @param {string} id The widget.
+   * @param {(widget: object) => object} change The widget changed.
+   * @returns {Promise<{ widget: object | undefined, written: string | null }>} The widget as saved,
+   *   and the file's text after the write (null in the demo).
+   * @throws {Error} When the write fails.
+   */
+  async updateSavedWidget(scope, id, change) {
+    const layout = layoutFor(this.config, OVERVIEW, scope).map((widget) =>
+      widget.id === id ? change(widget) : widget,
+    );
+    const written = await this.writeLayout(scopeKey(scope), layout);
+    return { widget: layout.find((widget) => widget.id === id), written };
+  }
+
+  /**
+   * Fetches one widget's sources again, even when they have a result, then keeps the cache.
+   * @param {object} widget The widget.
+   * @param {"*" | object} scope The layout's scope.
+   * @param {() => void} redraw Called as each lands.
+   * @returns {Promise<void>}
+   */
+  async refetchWidget(widget, scope, redraw) {
+    await this.fetchSpecs(this.layoutSpecs([widget], scope, this.config), redraw);
+    redraw();
+    if (!this.demo) await this.saveCache();
+  }
+
+  /**
+   * Writes one Overview layout to the settings file under `dashboards`, through `saveSettings`
+   * (which keeps the old file as settings.json.bak), or removes it so its scope goes back to its
+   * default layout. Everything else in the file stays as it was. In the demo the layout changes
+   * for this copy only, and nothing is written.
+   * @param {string} key The scope's key: "*" for All repos, else the workspace's name.
+   * @param {object[] | null} layout The layout, or null for the default.
+   * @returns {Promise<string | null>} The file's text now, or null in the demo.
+   * @throws {Error} When the file can't be read or changed on disk meanwhile.
+   */
+  async writeLayout(key, layout) {
+    if (this.demo) {
+      const next = withDashboardLayout({ dashboards: this.config.dashboards }, OVERVIEW, key, layout);
+      this.demoDashboards = normalizeDashboards(next.dashboards);
+      this.config = { ...this.config, dashboards: this.demoDashboards };
+      this.knownMemo = null;
+      return null;
+    }
+    const text = await readTextFile(configPath());
+    let raw = {};
+    try {
+      raw = text ? JSON.parse(text) : {};
+    } catch (error) {
+      throw new Error(`${configPath()} is not valid JSON: ${error}`);
+    }
+    const next = withDashboardLayout(raw ?? {}, OVERVIEW, key, layout);
+    const written = await saveSettings(next, text);
+    this.settingsSaved(normalizeConfig(next), written, { layout: true });
+    return written;
+  }
+
+  /**
    * Redraws this copy after its filter dialog saved: the dialog is another copy, so it can't
    * redraw this one; shared state changing redraws every copy.
    * @returns {void}
@@ -1054,22 +1634,6 @@ export default class AlpView extends View {
     shared(FILTER_STAMP_KEY);
     const queued = this.queued.splice(0);
     for (const task of queued) task();
-  }
-
-  /**
-   * A card's filter icon, for a tile's or a card header's top-right corner: it opens the filter
-   * dialog, has a dot when the saved filter isn't the default, and says the filter on hover.
-   * @param {string} id The filter's id.
-   * @returns {object} The icon button.
-   */
-  cardFilter(id) {
-    const { saved: query } = this.filterTarget(id);
-    const saved = this.cardFilterSaved(id);
-    return FilterIcon(`cf-${id.replace(/[^\w-]/g, "_")}`, {
-      saved,
-      tooltip: filterTooltip(this.filterWords(id, query), saved),
-      onOpen: () => this.openFilter(id),
-    });
   }
 
   /**
@@ -1241,11 +1805,12 @@ export default class AlpView extends View {
   }
 
   /**
-   * Switches the Repos card between every repository and those with open work, and remembers it.
+   * Switches the Repos widgets between every repository and those with open work, and remembers it.
    * @param {object} cx The context.
+   * @param {boolean} [current] Whether they show only those now; this copy's switch by default.
    */
-  toggleReposActiveOnly(cx) {
-    this.reposActiveOnly = !this.reposActiveOnly;
+  toggleReposActiveOnly(cx, current = this.reposActiveOnly) {
+    this.reposActiveOnly = !current;
     if (this.demo) return cx.notify();
     try {
       localStorage.setItem(REPOS_ACTIVE_ONLY_KEY, String(this.reposActiveOnly));
@@ -1279,8 +1844,9 @@ export default class AlpView extends View {
   }
 
   /**
-   * Shows a milestone on a workspace's Milestone card, and remembers it for that workspace:
-   * null goes back to Next, "" is No milestone (its issues are fetched then).
+   * Shows a milestone on a workspace's Milestone widgets (those whose settings pick none), and
+   * remembers it for that workspace: null goes back to Next, "" is No milestone (its issues are
+   * fetched then).
    * @param {object} ws The workspace.
    * @param {string | null} pick The milestone's title, "" or null.
    * @param {object} cx The context.
@@ -1294,49 +1860,93 @@ export default class AlpView extends View {
   }
 
   /**
-   * The Milestone card's pick for a workspace, as it applies to its loaded milestones: a picked
-   * milestone that has closed goes back to Next, remembered again.
-   * @param {object} ws The workspace.
-   * @param {object} wsModel The workspace's model.
-   * @returns {{ pick: string | null }}
+   * A Milestone widget's remembered pick, for one whose settings pick none: its workspace's, as
+   * it applies to the widget's loaded milestones (a picked milestone that has closed goes back
+   * to Next, remembered again).
+   * @param {object} widget The widget.
+   * @param {"*" | object} scope The layout's scope.
+   * @returns {string | null} null for Next, "" for No milestone, else a title.
    */
-  milestoneChoices(ws, wsModel) {
-    const data = wsModel.milestones;
-    const open = (title) => !data || data.list.some((milestone) => milestone.title === title);
-    let pick = this.milestonePick[ws.name] ?? null;
-    if (pick && data && !open(pick)) {
-      delete this.milestonePick[ws.name];
+  rememberedPick(widget, scope) {
+    const name = widget.source?.workspace ?? this.wsOf(scope)?.name;
+    if (!name) return null;
+    let pick = this.milestonePick[name] ?? null;
+    const list = pick ? this.resultOf(widget, scope)?.data?.list : null;
+    if (Array.isArray(list) && !list.some((milestone) => milestone.title === pick)) {
+      delete this.milestonePick[name];
       if (!this.demo) rememberChoices(MILESTONE_PICK_KEY, this.milestonePick);
       pick = null;
     }
-    return { pick };
+    return pick;
   }
 
   /**
-   * The open issues without a milestone for a workspace's Milestone card, fetched the first time
-   * they are shown and again after each refresh.
-   * @param {object} ws The workspace, with a repository.
-   * @param {object} wsModel The workspace's model.
-   * @param {object} cx The context.
+   * The source of "No milestone"'s issues for a Milestone widget that shows No milestone by its
+   * workspace's remembered pick (its own source fetches the milestones).
+   * @param {object} widget The widget.
+   * @param {"*" | object} scope The layout's scope.
+   * @param {object} config The settings.
+   * @returns {object | null} The spec, or null when the widget needs none.
+   */
+  noMilestoneSpec(widget, scope, config) {
+    if (widget?.type !== "milestone" || widget.source?.kind !== "milestone" || widget.source.pick !== undefined) {
+      return null;
+    }
+    const name = widget.source.workspace ?? this.wsOf(scope)?.name;
+    if (!name || this.milestonePick[name] !== "") return null;
+    const spec = resolveSource(widget, scope, config, this.known());
+    if (spec.missing || spec.none) return null;
+    return { ...spec, none: true };
+  }
+
+  /**
+   * "No milestone"'s issues for a Milestone widget showing it by the remembered pick, as widgets.js
+   * reads them (`ctx.milestone.noMilestone`).
+   * @param {object} widget The widget.
+   * @param {"*" | object} scope The layout's scope.
    * @returns {{ parts?: object, error?: string } | null} What is known so far.
    */
-  noMilestoneFor(ws, wsModel, cx) {
-    const known = this.noMilestone[ws.name];
-    if (known?.loading || (known && known.fetchedFor === wsModel.fetchedAt)) return known;
-    if (this.demo) {
-      this.noMilestone[ws.name] = { parts: demoNoMilestone(ws), fetchedFor: wsModel.fetchedAt };
-      return this.noMilestone[ws.name];
-    }
-    this.noMilestone[ws.name] = { ...(known ?? {}), loading: true };
-    cx.spawn(async (cx) => {
-      try {
-        this.noMilestone[ws.name] = { parts: await loadNoMilestone(ws), fetchedFor: wsModel.fetchedAt };
-      } catch (error) {
-        this.noMilestone[ws.name] = { error: String(error?.message ?? error), fetchedFor: wsModel.fetchedAt };
-      }
+  noMilestoneOf(widget, scope) {
+    const spec = this.config ? this.noMilestoneSpec(widget, scope, this.config) : null;
+    if (!spec) return null;
+    const key = sourceKey(spec);
+    this.specs.set(key, spec);
+    const result = this.results.get(key);
+    if (!result) return null;
+    return "data" in result ? { parts: result.data } : { error: result.error };
+  }
+
+  /**
+   * A Milestone widget's dropdown pick. A widget whose settings pick a milestone changes its own
+   * source (its layout is written at once, and only it fetched again); the others share their
+   * workspace's remembered pick.
+   * @param {"*" | object} scope The layout's scope.
+   * @param {object} widget The widget.
+   * @param {string | null} pick null for Next, "" for No milestone, else a title.
+   * @param {object} cx The context.
+   * @returns {void}
+   */
+  pickWidgetMilestone(scope, widget, pick, cx) {
+    this.pickerOpen = null;
+    if (widget.source?.pick !== undefined) {
+      const value = pick === null ? "next" : pick;
+      cx.spawn(async (cx) => {
+        try {
+          const { widget: saved } = await this.updateSavedWidget(scope, widget.id, (each) =>
+            withSourceField(each, "pick", value),
+          );
+          if (saved) await this.refetchWidget(saved, scope, () => cx.notify());
+        } catch (error) {
+          this.layoutError = String(error?.message ?? error);
+        }
+        cx.notify();
+      });
       cx.notify();
-    });
-    return known ?? null;
+      return;
+    }
+    const name = widget.source?.workspace ?? this.wsOf(scope)?.name;
+    if (name) this.pickMilestone({ name }, pick, cx);
+    else cx.notify();
   }
 
   /** Shows one of the tabs and remembers it for this copy. */
@@ -1501,7 +2111,11 @@ export default class AlpView extends View {
         .child(title("Alp settings"));
     }
     const herds = this.tab === TABS.herds;
-    const fetchedAt = herds ? this.herds?.loadedAt : this.model?.fetchedAt;
+    const fetchedAt = herds
+      ? this.herds?.loadedAt
+      : this.tab === TABS.board
+        ? this.model?.fetchedAt
+        : (this.fetchedAt ?? this.model?.fetchedAt);
     const busy = herds ? this.herdsLoading : this.loading;
     return h_flex()
       .items_center()
@@ -1518,13 +2132,6 @@ export default class AlpView extends View {
           .child(this.updated(t, fetchedAt, busy, (cx) => (herds ? this.reloadHerds(cx) : this.refresh(cx))))
           .child(this.settingsButton(t)),
       );
-  }
-
-  /** Shows every row of a list section, or only its first rows again. */
-  toggleGroup(key, cx) {
-    if (this.expandedGroups.has(key)) this.expandedGroups.delete(key);
-    else this.expandedGroups.add(key);
-    cx.notify();
   }
 
   /**
@@ -1766,91 +2373,513 @@ export default class AlpView extends View {
   }
 
   /**
-   * The Dashboard tab, top to bottom. A workspace: its tiles, the Milestone card | Waiting for
-   * your review, the team in flight, then Your open PRs | Your issues (narrowed to its
-   * repositories). A card the workspace has no part for is left out and the rest keep their
-   * places: without a board no team in flight; with only a board no tiles and no Milestone card
-   * (Waiting for your review takes the row), and a line on what adding a repository would show.
-   * All repos the same way: the Red checks tile, Waiting for your review, Your open PRs | Your
-   * issues, then every repository in scope.
-   * @param {object} config The settings.
-   * @param {object} model The fetched model.
-   * @param {boolean} wide Whether the tab is wide enough for four tiles across and two cards a row.
-   * @param {object} cx The render's context, to fetch the issues without a milestone when shown.
-   * @returns {object} The tab's content.
+   * Turns the shown layout's edit mode on: a draft of it to change, the keyboard on its first
+   * widget. Given a widget, its settings open too (a widget missing its source or workspace).
+   * @param {object} cx The context.
+   * @param {{ settingsFor?: string }} [options] The widget whose settings open.
+   * @returns {void}
    */
-  dashboard(config, model, wide, cx) {
-    const t = theme();
-    const ws = this.shownWorkspace();
-    let content = v_flex().gap(14);
-    const onToggleGroup = (key, cx) => this.toggleGroup(key, cx);
-    const switcher = this.workspaceSwitch(t);
-    if (switcher) content = content.child(switcher);
-    if (!ws) {
-      const account = model.account;
-      if (model.errors?.account) {
-        content = content.child(Note(`GitHub: ${model.errors.account}. Try gh auth status.`, t.blocked));
+  startEdit(cx, { settingsFor } = {}) {
+    if (!this.config) return;
+    const scope = this.shownWorkspace() ?? ALL_SCOPE;
+    const draft = layoutFor(this.config, OVERVIEW, scope).map((widget) => ({ ...widget }));
+    this.edit = {
+      key: scopeKey(scope),
+      scope,
+      draft,
+      start: JSON.stringify(draft),
+      prev: null,
+      newId: null,
+      undo: null,
+      add: null,
+      settings: null,
+      renaming: null,
+      saving: false,
+      error: null,
+    };
+    this.pickerOpen = null;
+    this.dashView.focus(cx);
+    if (settingsFor) this.openWidgetSettings(settingsFor, cx);
+    cx.notify();
+  }
+
+  /**
+   * Takes the view's draft after a move, resize or removal. The new widget's ring and the undo
+   * note last until the next change.
+   * @param {object[]} next The new draft.
+   * @param {object} cx The context.
+   * @returns {void}
+   */
+  editChanged(next, cx) {
+    if (!this.edit) return;
+    this.edit.prev = this.edit.draft;
+    this.edit.draft = next;
+    this.edit.newId = null;
+    this.edit.undo = null;
+    cx.notify();
+  }
+
+  /**
+   * After × or ⌫ took a widget off the draft: "Removed <name> · Undo", and its settings close.
+   * @param {string} id The widget.
+   * @param {object} cx The context.
+   * @returns {void}
+   */
+  widgetRemoved(id, cx) {
+    const edit = this.edit;
+    if (!edit) return;
+    const removed = edit.prev?.find((widget) => widget.id === id);
+    if (removed) edit.undo = { note: `Removed ${widgetName(removed)}`, layout: edit.prev };
+    if (edit.settings?.id === id) edit.settings = null;
+    if (edit.renaming === id) edit.renaming = null;
+    cx.notify();
+  }
+
+  /**
+   * Adds a widget to the draft from Add widget, in the first free spot its size fits (else under
+   * everything), with the purple ring and "Added <name> · Undo". Its source fetches as it shows.
+   * A widget that needs a workspace picked (on All repos) or a search set opens its settings.
+   * @param {object} widget The widget, not placed yet and without an id.
+   * @param {object} cx The context.
+   * @returns {void}
+   */
+  addWidget(widget, cx) {
+    const edit = this.edit;
+    if (!edit) return;
+    const id = newWidgetId(edit.draft);
+    const before = edit.draft;
+    edit.draft = place(before, { ...widget, id }, COLUMNS.wide);
+    edit.prev = before;
+    edit.newId = id;
+    edit.undo = { note: `Added ${widgetName(widget)}`, layout: before };
+    const added = edit.draft.find((each) => each.id === id);
+    const spec = added ? resolveSource(added, edit.scope, this.config, this.known()) : null;
+    if (spec?.missing === "workspace" || spec?.missing === "source") this.openWidgetSettings(id, cx);
+    cx.notify();
+  }
+
+  /**
+   * Undoes the last add or removal.
+   * @param {object} cx The context.
+   * @returns {void}
+   */
+  undoEdit(cx) {
+    const edit = this.edit;
+    if (!edit?.undo) return;
+    edit.draft = edit.undo.layout;
+    edit.undo = null;
+    edit.newId = null;
+    if (edit.settings && !edit.draft.some((widget) => widget.id === edit.settings.id)) edit.settings = null;
+    cx.notify();
+  }
+
+  /**
+   * Cancel: drops every change since Edit.
+   * @param {object} cx The context.
+   * @returns {void}
+   */
+  cancelEdit(cx) {
+    this.edit = null;
+    cx.notify();
+  }
+
+  /**
+   * Done: writes the draft to settings.json once, then leaves edit mode. Unchanged, nothing is
+   * written. It fetches nothing: every widget on the draft has fetched already. A failed write
+   * keeps edit mode, with the error over the bar.
+   * @param {object[]} layout The draft, from the view.
+   * @param {object} cx The context.
+   * @returns {void}
+   */
+  finishEdit(layout, cx) {
+    const edit = this.edit;
+    if (!edit || edit.saving) return;
+    if (JSON.stringify(layout) === edit.start) {
+      this.edit = null;
+      cx.notify();
+      return;
+    }
+    edit.saving = true;
+    edit.error = null;
+    cx.notify();
+    cx.spawn(async (cx) => {
+      try {
+        await this.writeLayout(edit.key, layout);
+        if (this.edit === edit) this.edit = null;
+      } catch (error) {
+        edit.error = String(error?.message ?? error);
       }
-      const firstRun = this.firstRunCard(t);
-      if (firstRun) content = content.child(firstRun);
-      if (!account) return content.child(Note(this.loading ? "Loading from GitHub…" : "No data yet."));
-      const { reviews, myPrs, mine } = this.myLists(config, account);
-      return content
-        .child(h_flex().child(RedChecks(account)))
-        .child(this.cardRows([[reviews], [myPrs, mine]], wide))
-        .child(
-          Repos(config, account, {
-            expanded: this.expandedGroups,
-            onToggleGroup,
-            activeOnly: this.reposActiveOnly,
-            onToggleActive: (cx) => this.toggleReposActiveOnly(cx),
-          }),
-        );
+      edit.saving = false;
+      cx.notify();
+    });
+  }
+
+  /**
+   * Reset to default, after the bar's own confirm: writes null for this scope at once, so the
+   * layout Alp ships shows, and goes on editing from it.
+   * @param {object} cx The context.
+   * @returns {void}
+   */
+  resetLayout(cx) {
+    const edit = this.edit;
+    if (!edit) return;
+    edit.saving = true;
+    cx.spawn(async (cx) => {
+      try {
+        await this.writeLayout(edit.key, null);
+        const draft = layoutFor(this.config, OVERVIEW, edit.scope).map((widget) => ({ ...widget }));
+        Object.assign(edit, {
+          draft,
+          start: JSON.stringify(draft),
+          prev: null,
+          newId: null,
+          undo: null,
+          settings: null,
+          renaming: null,
+          error: null,
+        });
+      } catch (error) {
+        edit.error = String(error?.message ?? error);
+      }
+      edit.saving = false;
+      cx.notify();
+    });
+  }
+
+  /**
+   * Opens a widget's settings panel (the gear, ↵, or a widget missing its source), in edit mode.
+   * @param {string} id The widget.
+   * @param {object} cx The context.
+   * @returns {void}
+   */
+  openWidgetSettings(id, cx) {
+    if (!this.edit) {
+      this.startEdit(cx, { settingsFor: id });
+      return;
     }
-    const wsModel = model.workspaces?.[ws.name];
-    if (!wsModel) return content.child(Note(this.loading ? "Loading from GitHub…" : "Refresh to load this workspace."));
-    for (const [part, error] of Object.entries(wsModel.errors ?? {})) {
-      if (part === "github" || part === "board") content = content.child(Note(`GitHub (${part}): ${error}`, t.blocked));
+    const widget = this.edit.draft.find((each) => each.id === id);
+    if (!widget) return;
+    this.edit.settings = { id, form: new WidgetSettings(widget, { config: this.config, scope: this.edit.scope }) };
+    this.edit.renaming = null;
+    cx.notify();
+  }
+
+  /**
+   * Takes a widget back from its settings panel into the draft: saved with the layout on Done.
+   * A type or size its limits no longer allow is fitted, and its neighbours move out of its way.
+   * Its source fetches as it shows when it changed.
+   * @param {object} widget The widget, as the panel left it.
+   * @param {object} cx The context.
+   * @returns {void}
+   */
+  saveWidgetSettings(widget, cx) {
+    const edit = this.edit;
+    if (!edit) return;
+    const before = edit.draft;
+    const old = before.find((each) => each.id === widget.id);
+    if (!old) return;
+    let next = before.map((each) => (each.id === widget.id ? { ...widget, x: old.x, y: old.y } : each));
+    const limits = TYPES[widget.type]?.sizes;
+    if (limits && (widget.type !== old.type || widget.w !== old.w || widget.h !== old.h)) {
+      next = resize(next, widget.id, widget.w, widget.h, COLUMNS.wide, limits);
     }
-    const choices = this.milestoneChoices(ws, wsModel);
-    // Your lists, narrowed to the workspace.
-    const lists = model.account ? this.myLists(config, narrowAccount(model.account, ws, wsModel)) : null;
-    const milestone = ws.repo
-      ? MilestoneCard(ws, wsModel, {
-          expanded: this.expandedGroups,
-          onToggleGroup,
-          pinButton: this.pinFor("sp"),
-          pick: choices.pick,
-          menuOpen: this.pickerOpen === "ms-card",
-          onToggleMenu: (cx) => this.toggleMenu("ms-card", cx),
-          onCloseMenu: (cx) => this.closeMenu("ms-card", cx),
-          onPick: (pick, cx) => this.pickMilestone(ws, pick, cx),
-          noMilestone: choices.pick === "" && wsModel.milestones ? this.noMilestoneFor(ws, wsModel, cx) : null,
-        })
-      : null;
-    const inFlight = ws.board
-      ? InFlight(ws, wsModel, {
-          query: workspaceFilter(ws, "inFlight"),
-          filter: this.cardFilter(wsFilterId(ws.name, "inFlight")),
-          expanded: this.expandedGroups,
-          onToggleGroup,
-          pinButton: this.pinFor("if"),
-        })
-      : null;
-    if (ws.repo) {
-      content = content.child(
-        Tiles(ws, wsModel, {
-          wide,
-          onSettings: (cx, section) => this.openSettings({ workspace: ws.name, section }, cx),
-          filter: (key) => this.cardFilter(wsFilterId(ws.name, key)),
+    edit.prev = before;
+    edit.draft = next;
+    edit.settings = null;
+    edit.undo = null;
+    cx.notify();
+  }
+
+  /**
+   * Renames a widget in the draft, from the field over its title: null goes back to its preset's name.
+   * @param {string} id The widget.
+   * @param {string | null} name The new name.
+   * @param {object} cx The context.
+   * @returns {void}
+   */
+  renameWidget(id, name, cx) {
+    const edit = this.edit;
+    if (!edit) return;
+    const trimmed = typeof name === "string" ? name.trim() : "";
+    edit.prev = edit.draft;
+    edit.draft = edit.draft.map((widget) => {
+      if (widget.id !== id) return widget;
+      const { name: _old, ...rest } = widget;
+      return trimmed ? { ...rest, name: trimmed } : rest;
+    });
+    edit.renaming = null;
+    cx.notify();
+  }
+
+  /**
+   * What every widget is drawn with (widgets.js `WidgetContext`): the settings, the shown
+   * workspace, pins, Claude, the filter icon, the Milestone dropdown, the Repos switch and Today.
+   * @param {"*" | object} scope The layout's scope.
+   * @returns {object} The context.
+   */
+  widgetContext(scope) {
+    const ws = this.wsOf(scope);
+    return {
+      config: this.config,
+      workspace: ws,
+      theme: theme(),
+      pinButton: (prefix) => this.pinFor(prefix),
+      launch: (item, options) => this.launch(item, options),
+      prompt: (kind) => this.prompt(kind),
+      openSettings: (cx, options = {}) => this.openSettings(options, cx),
+      openWidgetSettings: (widget, cx) => this.openWidgetSettings(widget.id, cx),
+      filter: (widget) => this.widgetFilterIcon(scope, widget),
+      avatarPath: (login) => this.avatars.path(login),
+      milestone: {
+        pick: (widget) => (widget.source?.pick !== undefined ? undefined : this.rememberedPick(widget, scope)),
+        menuOpen: (widget) => this.pickerOpen === `ms-${widget.id}`,
+        onToggleMenu: (widget, cx) => this.toggleMenu(`ms-${widget.id}`, cx),
+        onCloseMenu: (widget, cx) => this.closeMenu(`ms-${widget.id}`, cx),
+        onPick: (widget, pick, cx) => this.pickWidgetMilestone(scope, widget, pick, cx),
+        noMilestone: (widget) => this.noMilestoneOf(widget, scope),
+      },
+      repos: {
+        activeOnly: () => this.reposActiveOnly ?? undefined,
+        onToggleActive: (widget, cx) =>
+          this.toggleReposActiveOnly(cx, this.reposActiveOnly ?? showOf(widget).activeOnly),
+      },
+      today: {
+        items: () => this.focus.items(),
+        toggle: (item, cx) => {
+          this.focus.update(item.id, { done: !item.done });
+          this.persist(cx);
+        },
+      },
+    };
+  }
+
+  /**
+   * One widget drawn at a size, with its source's result (or what it is missing).
+   * @param {object} widget The widget.
+   * @param {{ w: number, h: number, wide: boolean, editing: boolean }} size The size to draw at.
+   * @param {"*" | object} scope The layout's scope.
+   * @param {object} ctx The widgets' context (`widgetContext`).
+   * @returns {object} The widget.
+   */
+  drawWidget(widget, size, scope, ctx) {
+    const spec = this.specFor(widget, scope);
+    const missing = spec.missing ? spec : null;
+    const result = missing ? undefined : this.results.get(sourceKey(spec));
+    return renderWidget(widget, { ...size, result, missing, ctx });
+  }
+
+  /**
+   * The workspace row in view mode: the workspace switch (when there are workspaces), then Edit.
+   * @param {object} t The theme.
+   * @returns {object} The row.
+   */
+  workspaceRow(t) {
+    const switcher = this.workspaceSwitch(t);
+    return h_flex()
+      .w_full()
+      .items_center()
+      .gap(10)
+      .when(Boolean(switcher), (el) => el.child(switcher))
+      .child(div().flex_1())
+      .child(EditButton("dash-edit", (cx) => this.startEdit(cx)));
+  }
+
+  /**
+   * The panels edit mode opens: a widget's settings, and Add widget, which stays open while
+   * widgets are added.
+   * @param {object} t The theme.
+   * @param {object[]} layout The draft.
+   * @returns {object[]} The panels shown.
+   */
+  editPanels(t, layout) {
+    const edit = this.edit;
+    const panels = [];
+    if (edit.settings) {
+      panels.push(
+        edit.settings.form.render({
+          id: "dash-widget-settings",
+          t,
+          onSave: (widget, cx) => this.saveWidgetSettings(widget, cx),
+          onCancel: (cx) => {
+            edit.settings = null;
+            cx.notify();
+          },
+          onOpenFilter: (widget) => this.openWidgetFilter(edit.scope, widget.id, { draftWidget: widget }),
         }),
       );
     }
-    // A missing card leaves its row's other card the whole width.
-    content = content.child(
-      this.cardRows([[milestone, lists?.reviews], [inFlight], [lists?.myPrs, lists?.mine]], wide),
-    );
-    if (!ws.repo) {
+    if (edit.add) {
+      panels.push(
+        AddWidgetPanel({
+          id: "dash-add",
+          t,
+          layout,
+          scope: edit.scope,
+          config: this.config,
+          open: edit.add.open,
+          query: edit.add.query,
+          onQuery: (text, cx) => {
+            edit.add.query = text;
+            cx.notify();
+          },
+          onToggleType: (type, cx) => {
+            edit.add.open = edit.add.open === type ? null : type;
+            cx.notify();
+          },
+          onAdd: (widget, cx) => this.addWidget(widget, cx),
+          onClose: (cx) => {
+            edit.add = null;
+            cx.notify();
+          },
+        }),
+      );
+    }
+    return panels;
+  }
+
+  /**
+   * A note over the grid when every source the shown layout fetched failed, as when gh isn't
+   * signed in: one line in place of the same error on each widget.
+   * @param {object} t The theme.
+   * @param {Map<string, object>} specs The shown layout's specs.
+   * @returns {object | null} The note.
+   */
+  githubNote(t, specs) {
+    const results = [...specs.keys()].map((key) => this.results.get(key)).filter(Boolean);
+    if (!results.length || results.some((result) => "data" in result)) return null;
+    return Note(`GitHub: ${results[0].error}. Try gh auth status.`, t.blocked);
+  }
+
+  /**
+   * Downloads the avatars the shown widgets' people lack, then redraws.
+   * @param {Map<string, object>} specs The shown layout's specs.
+   * @param {object} cx The render's context.
+   * @returns {void}
+   */
+  loadAvatars(specs, cx) {
+    const people = [];
+    for (const key of specs.keys()) {
+      const data = this.results.get(key)?.data;
+      for (const item of [...(data?.items ?? []), ...(data?.rows ?? [])]) {
+        for (const who of item?.assignees ?? []) if (who && typeof who === "object") people.push(who);
+      }
+    }
+    if (!this.avatars.missing(people).length) return;
+    cx.spawn(async (cx) => {
+      await this.avatars.load(people);
+      cx.notify();
+    });
+  }
+
+  /**
+   * The Overview: the workspace row (the switch and Edit) or, in edit mode, the edit bar; the
+   * first run's card and GitHub's errors; then the shown layout's widgets on the grid. In edit
+   * mode Add widget and a widget's settings open beside the grid (over it on a narrow tab).
+   * @param {object} config The settings.
+   * @param {boolean} wide Whether the tab is wide enough for the 4-column grid.
+   * @param {object} cx The render's context, to fetch what the shown widgets lack.
+   * @returns {object} The tab's content.
+   */
+  dashboard(config, wide, cx) {
+    const t = theme();
+    const ws = this.shownWorkspace();
+    const scope = ws ?? ALL_SCOPE;
+    const key = scopeKey(scope);
+    const edit = this.edit?.key === key ? this.edit : null;
+    const layout = edit ? edit.draft : layoutFor(config, OVERVIEW, scope);
+    const specs = this.layoutSpecs(layout, scope, config);
+    this.ensureFetched(specs, cx);
+    this.loadAvatars(specs, cx);
+    const ctx = this.widgetContext(scope);
+    const props = {
+      id: "dash",
+      layout,
+      editing: Boolean(edit),
+      framed: true,
+      wide,
+      title: "Overview",
+      subtitle: ws ? ws.name : "All repos",
+      renderWidget: (widget, size) => this.drawWidget(widget, size, scope, ctx),
+      contentRows: (widget, { w }) => contentRows(widget, this.resultOf(widget, scope), w, ctx),
+      newId: edit?.newId ?? null,
+      undoNote: edit?.undo?.note ?? null,
+      renaming: edit?.renaming ?? null,
+      renameField: (widget) =>
+        RenameField({
+          id: `dash-rename-${widget.id}`,
+          value: widgetName(widget),
+          onCommit: (name, cx) => this.renameWidget(widget.id, name, cx),
+          onCancel: (cx) => {
+            if (this.edit) this.edit.renaming = null;
+            cx.notify();
+          },
+        }),
+      onTitleClick: (id, cx) => {
+        if (!this.edit) return;
+        this.edit.renaming = id;
+        this.edit.settings = null;
+        cx.notify();
+      },
+      onChange: (next, cx) => this.editChanged(next, cx),
+      onOpenSettings: (id, cx) => this.openWidgetSettings(id, cx),
+      onRemove: (id, cx) => this.widgetRemoved(id, cx),
+      onAddWidget: (cx) => {
+        if (!this.edit) return;
+        this.edit.add = this.edit.add ? null : { open: null, query: "" };
+        cx.notify();
+      },
+      onReset: (cx) => this.resetLayout(cx),
+      onCancel: (cx) => this.cancelEdit(cx),
+      onDone: (next, cx) => this.finishEdit(next, cx),
+      onUndo: (cx) => this.undoEdit(cx),
+    };
+    // In edit mode, Esc that the grid passes on (no drag to cancel) closes a panel: the rename
+    // field, then a widget's settings, then Add widget. It never throws edits away.
+    let content = v_flex()
+      .id("dash-page")
+      .gap(14)
+      .when(Boolean(edit), (el) =>
+        el.on_key_down((event, cx) => {
+          if (event.key !== "escape" || !this.edit) return;
+          const open = this.edit;
+          if (open.renaming) open.renaming = null;
+          else if (open.settings) open.settings = null;
+          else if (open.add) open.add = null;
+          else return;
+          cx.stop_propagation();
+          cx.notify();
+        }),
+      );
+    content = content.child(edit ? this.dashView.editBar(props) : this.workspaceRow(t));
+    if (edit?.error) content = content.child(Note(`Not saved: ${edit.error}`, t.blocked));
+    if (this.layoutError) content = content.child(Note(`Not saved: ${this.layoutError}`, t.blocked));
+    if (!ws) {
+      const firstRun = this.firstRunCard(t);
+      if (firstRun) content = content.child(firstRun);
+    } else {
+      for (const [part, error] of Object.entries(this.model?.workspaces?.[ws.name]?.errors ?? {})) {
+        if (part === "github" || part === "board")
+          content = content.child(Note(`GitHub (${part}): ${error}`, t.blocked));
+      }
+    }
+    const note = this.githubNote(t, specs);
+    if (note) content = content.child(note);
+    const grid = this.dashView.render(props);
+    const panels = edit ? this.editPanels(t, layout) : [];
+    if (!panels.length) content = content.child(grid);
+    else if (wide) {
+      content = content.child(
+        h_flex()
+          .w_full()
+          .gap(14)
+          .items_start()
+          .child(v_flex().flex_1().min_w(0).child(grid))
+          .child(v_flex().flex_none().w(PANEL_WIDTH).gap(10).children(panels)),
+      );
+    } else {
+      content = content.children(panels).child(grid);
+    }
+    if (ws && !ws.repo) {
       content = content.child(
         this.settingsLine(
           t,
@@ -1861,46 +2890,6 @@ export default class AlpView extends View {
       );
     }
     return content;
-  }
-
-  /**
-   * Cards in rows of two equal columns when wide, each row under the taller card of the one
-   * above; else every card one under the other, in the same order. A row with one card gives it
-   * the whole width.
-   * @param {Array<Array<object | null>>} rows The rows, left card first; a null leaves no card.
-   * @param {boolean} wide Whether the cards go two a row.
-   * @returns {object} The rows.
-   */
-  cardRows(rows, wide) {
-    const cards = rows.map((row) => row.filter(Boolean)).filter((row) => row.length);
-    if (!wide) return v_flex().gap(14).children(cards.flat());
-    return v_flex()
-      .gap(14)
-      .children(
-        cards.map((row) =>
-          h_flex()
-            .gap(14)
-            .items_start()
-            .children(row.map((card) => v_flex().flex_1().min_w(0).child(card))),
-        ),
-      );
-  }
-
-  /**
-   * Your three lists, as the Today view showed them, each with its pins, Claude buttons and
-   * filter icon. `cardRows` places them.
-   * @param {object} config The settings.
-   * @param {object} account The account model, or one narrowed to a workspace (`narrowAccount`).
-   * @returns {{ reviews: object, myPrs: object, mine: object }} Waiting for your review, Your open
-   *   PRs and Your issues.
-   */
-  myLists(config, account) {
-    const actions = { ...this.launchActions(), filter: (key) => this.cardFilter(key) };
-    return {
-      reviews: Reviews(account, { ...actions, pinButton: this.pinFor("rv") }),
-      myPrs: MyPrs(account, { ...actions, pinButton: this.pinFor("mp") }),
-      mine: MyIssues(config, account, { ...actions, pinButton: this.pinFor("mi") }),
-    };
   }
 
   /** Starts the Settings form over from the file, dropping unsaved edits. */
@@ -1923,7 +2912,7 @@ export default class AlpView extends View {
    */
   fetchIfStale(cx) {
     if (this.demo || this.loading || this.tab === TABS.settings || this.tab === TABS.herds) return;
-    const fetchedAt = this.model?.fetchedAt;
+    const fetchedAt = this.tab === TABS.board ? this.model?.fetchedAt : this.fetchedAt;
     if (!fetchedAt || Date.now() - fetchedAt <= STALE_AFTER || this.staleFetchFor === fetchedAt) return;
     if (window()?.visible === false) return;
     this.staleFetchFor = fetchedAt;
@@ -2091,12 +3080,12 @@ export default class AlpView extends View {
         );
       }
       if (this.failure) content = content.child(Note(`Refresh failed: ${this.failure}`, t.blocked));
-      if (!config || !model) {
+      // The Overview draws from the settings at once (each widget says it's loading); the Board
+      // needs the boards fetched.
+      if (!config || (this.tab === TABS.board && !model)) {
         if (!this.configError) content = content.child(Note(this.loading ? "Loading from GitHub…" : "No data yet."));
       } else {
-        content = content.child(
-          this.tab === TABS.board ? this.board(model, cx) : this.dashboard(config, model, wide, cx),
-        );
+        content = content.child(this.tab === TABS.board ? this.board(model, cx) : this.dashboard(config, wide, cx));
       }
     }
     const toast = this.toastOverlay(t);

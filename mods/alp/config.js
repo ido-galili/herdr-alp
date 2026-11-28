@@ -429,6 +429,50 @@ export function withDashboardLayout(raw, viewId, scopeKey, widgets) {
 }
 
 /**
+ * Notes each workspace's name as it was loaded, on the workspace itself (a property JSON leaves
+ * out), so a save can tell a renamed workspace from a new one: see `withWorkspaceRenames`.
+ * @param {object[]} workspaces The draft's workspaces, as the Settings form loaded them.
+ * @returns {void}
+ */
+export function rememberWorkspaceNames(workspaces) {
+  for (const ws of workspaces ?? []) {
+    if (plain(ws)) Object.defineProperty(ws, "savedName", { value: ws.name, configurable: true, enumerable: false });
+  }
+}
+
+/**
+ * The settings with each renamed workspace's dashboard layouts moved to its new name, in every
+ * view (`dashboards.<view>.<old name>` becomes `<new name>`). A renamed workspace's layout wins
+ * over one already stored under its new name (a workspace that was removed, say); names swapped
+ * between two workspaces swap their layouts.
+ * @param {object} settings The settings to save (normalizeConfig), its workspaces in the draft's order.
+ * @param {object[]} draftWorkspaces The draft's workspaces, with `savedName` from
+ *   `rememberWorkspaceNames` (a workspace added since has none).
+ * @returns {object} The settings, a new object when a layout moved, else `settings` itself.
+ */
+export function withWorkspaceRenames(settings, draftWorkspaces) {
+  const renames = new Map();
+  (draftWorkspaces ?? []).forEach((ws, index) => {
+    const now = settings.workspaces?.[index]?.name;
+    if (typeof ws?.savedName === "string" && now && ws.savedName !== now) renames.set(ws.savedName, now);
+  });
+  if (!renames.size || !plain(settings.dashboards)) return settings;
+  const targets = new Set(renames.values());
+  const dashboards = {};
+  for (const [viewId, scopes] of Object.entries(settings.dashboards)) {
+    const view = {};
+    for (const [key, widgets] of Object.entries(scopes ?? {})) {
+      if (!renames.has(key) && !targets.has(key)) view[key] = widgets;
+    }
+    for (const [key, widgets] of Object.entries(scopes ?? {})) {
+      if (renames.has(key)) view[renames.get(key)] = widgets;
+    }
+    dashboards[viewId] = view;
+  }
+  return { ...settings, dashboards };
+}
+
+/**
  * Reads the settings file. A missing file gives the defaults: every repository you can reach,
  * no workspaces. Resolves with `{ config, text }`, or `{ error, text }` when the file cannot be
  * read, so the view can say how to fix it. `text` is the file as read, for writing it back.

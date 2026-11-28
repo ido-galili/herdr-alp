@@ -77,7 +77,7 @@ A mod, `mods/alp`, for a team lead's start of day, shown as **Alp**. The layout 
 in `alp-view`, shown from the pinned tab; it also opens as a tab with
 `tab.new {mod: "alp", name: "Alp"}`.
 
-- **Settings** live in `~/.config/alp/settings.json`, written by Settings, in three parts:
+- **Settings** live in `~/.config/alp/settings.json`, written by Settings, in four parts:
   - `account`: your GitHub as a whole. `repos` is `"all"` (every repository you own,
     collaborate on or reach through an organization, archived ones only with `archived`, less
     `exclude`) or a list of `owner/name`. Also the Claude prompts (`launch.issue`, `launch.pr`,
@@ -89,6 +89,13 @@ in `alp-view`, shown from the pinned tab; it also opens as a tab with
     `spotlight` (the Milestone card's issues), `customer`, `nightly` and `boardView`.
   - `files`: the Files editor's auto save (`autoSave`: `off`, `afterDelay` or `onFocusChange`;
     `autoSaveDelay` in ms, 200–60000, default 1000).
+  - `dashboards`: the edited dashboard layouts, by view id (`dashboard` is the Overview) and
+    then by scope (`"*"` for All repos, else the workspace's name), each a list of widgets
+    `{ id, type, preset?, name?, source?, show?, x, y, w, h }` (cells on the 4-column grid).
+    Only edited layouts are written: a missing one is the default layout, built from the
+    searches above. A widget of a type Alp doesn't know is skipped and kept in the file. Edit
+    mode's Done, Reset to default and a widget's filter write it, one layout at a time; renaming
+    a workspace in Settings moves its layouts to the new name.
   - No file means `account.repos: "all"` and no workspaces. A file in the earlier one-repo
     shape (top-level `repo` and `project`) reads as one workspace, its `launch.folder` as that
     repository's folder.
@@ -113,32 +120,64 @@ in `alp-view`, shown from the pinned tab; it also opens as a tab with
     (`props.firstRun` too: a first run; `props.herdsView` and `props.herdsFull` open Herds on a
     view), for demos and screenshots.
   - **Overview**: on top, "Workspace: <name> ▾", a dropdown of All repos (first) and every
-    workspace, each row with a dim line saying what it covers ("repo … · board …"); nothing beside the dropdown.
-    A tile or card that opens GitHub has the GitHub mark (an icon button, no words) at the right
+    workspace, each row with a dim line saying what it covers ("repo … · board …"), and Edit
+    (pencil, right-aligned; tooltip "Move, resize, add and remove this dashboard's widgets").
+    Under it the shown scope's layout (`dashboard-view.js`): widgets placed on a grid of 4
+    columns (2 when the tab is under 1000px), rows 66px and gaps 10px, each widget drawn by
+    `widgets.js` at its size in cells. Narrow is worked out from the wide layout (reading
+    order, widths capped at 2, packed upward), never stored. Lists have a fixed height: their
+    rows scroll inside and a footer says "5 more ↓". A widget that can't be fetched says why
+    in place ("Pick a workspace in its settings", "Set a search in its settings", or the
+    workspace has no repository or board, with a way to Settings); a failed fetch shows
+    GitHub's error over its last rows. When every widget on the layout failed, one note over
+    the grid says so ("GitHub: … Try gh auth status.").
+  - **Edit mode** (Edit): the edit bar takes the workspace row's place, an `accent`-tinted
+    strip: "Editing Overview · <scope>", the undo note ("Added Milestone · Undo", "Removed
+    Milestone · Undo", until the next change), then "+ Add widget", Reset to default (quiet;
+    asks first in the bar: "Put back the layout Alp ships for this dashboard?", Keep editing |
+    Reset to default), Cancel and Done (`accent`). Narrow, it adds "· Widen the tab to arrange
+    side by side" and only reorders. The grid shows dashed cell guides; each widget is dimmed
+    and inert (a press anywhere on it starts a drag after 4px), with its grip, size badge
+    ("2×3", `accent` while resizing or at a limit), gear and × over its top-right corner and a
+    resize corner (◢) at its bottom right. A click on its title opens the rename field over it.
+    The focused, lifted or just-added widget has a 2px `accent` ring. Drag moves (the cell under
+    its top-left corner is the target; a dashed `accent` cell shows where it lands; Esc puts it
+    back); the corner resizes within the type's limits and double-click fits a list's rows (up
+    to 6). Keys, on the focused widget: Tab/⇧Tab, arrows move a cell, ⇧+arrows resize, ⌫/Del
+    remove, ↵ opens its settings, Esc cancels a drag, else closes the rename field, the
+    widget's settings, then Add widget. Add widget and a widget's settings open in a 300px
+    column right of the grid (above it when narrow); Add widget stays open while you add. A new
+    widget lands with `place()` (the first free spot its size fits, else under everything);
+    one that needs a workspace (on All repos) or a search opens its settings by itself. A
+    widget's settings change the draft; they save with the layout on Done. Done writes the
+    draft once (nothing when unchanged) and fetches nothing; Cancel drops the draft; Reset to
+    default writes `null` for the scope at once and edits on from the default. The draft
+    survives switching views or opening Settings, unsaved.
+    A widget that opens GitHub has the GitHub mark (an icon button, no words) at the right
     end of its top-right icons, after its filter icon, with a tooltip saying where ("See all 7
     on GitHub", "See both on GitHub", "Open the run on GitHub"); a tile itself takes no click
     and shows no hover. Customer issues and Nightly have a gear ("Customer issues settings",
     "Nightly settings") before the mark, which opens Settings on the workspace with that
     section alone unfolded; it is also the way in when no customer label or nightly is set (the
     tile then says "No customer label" / "No nightly configured"). Order, left to right: filter,
-    gear, GitHub. Every tile and card that lists a GitHub
-    search (open bugs, triage bugs, customer issues, and your three lists)
-    has a filter icon in its top-right corner, with a dot when its saved filter isn't the
-    default and the filter in words as its tooltip; it opens the filter dialog (below).
-  - **All repos**, top to bottom:
+    gear, GitHub. Every widget that lists a GitHub
+    search (open bugs, triage bugs, customer issues, your three lists, Team in flight)
+    has a filter icon in its top-right corner, with a dot when its search isn't its preset's
+    and the filter in words as its tooltip; it opens the filter dialog (below).
+  - **All repos**' default layout, top to bottom:
     - While there is no workspace, a card: "This is every repo you can reach.", "Add a
       workspace" (opens Settings) and "Not now", which hides it for good on this computer.
-    - The Red checks tile (default branches failing, your PRs failing), then your lists (below),
+    - Red default branches | Your failing PRs (the old Red checks tile, in two), then your lists (below),
       across every repository in scope (with `"all"`, everything the searches find): Waiting for
       your review, then Your open PRs | Your issues, two equal columns when the tab is at least
       1000px wide. Narrower, one column in that order.
-    - The Repos card: every repository in scope, most recently pushed first, 12 rows then
-      "Show N more", with a "With open work" toggle (remembered). A row: `owner/name` (dim without open
+    - Repos: every repository in scope, most recently pushed first, its rows scrolling inside
+      the widget, with a "With open work" toggle (remembered). A row: `owner/name` (dim without open
       work), then chips for private, archived, "local" (a folder is set), open issues, open PRs,
       the default branch's checks ("main passing", or `Needs you` style "main failing"), and
       "pushed 3d ago". A click opens the repository.
-  - **A workspace**; the repository's cards show only with a `repo` (a board-only workspace says
-    what adding one would show). Top to bottom: the tiles, the Milestone card | Waiting for your
+  - **A workspace**'s default layout; the repository's widgets show only with a `repo` (a
+    board-only workspace says what adding one would show). Top to bottom: the tiles, the Milestone card | Waiting for your
     review, Team in flight (full width), then Your open PRs | Your issues; two equal columns when
     the tab is at least 1000px wide, else one column in the same order. A card the workspace has
     no part for is left out and its row's other card takes the width: without a board no Team in
@@ -247,11 +286,15 @@ in `alp-view`, shown from the pinned tab; it also opens as a tab with
       with no prompt set it is a dashed outline whose click opens Settings in place. Icon
       buttons stay 22px icons on hover and Tab focus; a button's word ("Review", "Start",
       "Pin", "Unpin", "Set prompt") leads its tooltip ("Review: Open a Claude tab running …").
-  - **The filter dialog**: one editor for every card's filter, a Herdr dialog over the dimmed
-    window (a copy of the mod opened with `props.part: "filter"`): "Filter: <card>", chip groups,
-    the GitHub search, a live "Shows 3 issues · now 0" count, and Reset to default, Cancel and
-    "Save for this card", which writes only that card's settings key. Cancel, Esc or a click
-    outside drop the edit; the card only ever shows the saved filter.
+  - **The filter dialog**: one editor for every widget's filter, a Herdr dialog over the dimmed
+    window (a copy of the mod opened with `props.part: "filter"`): "Filter: <widget>", chip groups,
+    the GitHub search, a live "Shows 3 issues · now 0" count (the widget's source fetched with
+    the edit), and Reset to default (the preset's search), Cancel and "Save for this card". On
+    a widget, Save writes its `source.query` (Customer issues: `source.labelMatch`; a board
+    widget: `source.filter`) into its layout at once, writing a default layout whole first, and
+    fetches only that widget again. From a widget's settings panel it changes the draft
+    instead. From Settings › Card filters it writes that settings key. Cancel, Esc or a click
+    outside drop the edit; the widget only ever shows the saved filter.
   - **Settings** (in place of the view, or the settings copy): the settings file as a form. A
     side list picks the page and only the page scrolls: **You** (GitHub, Local folders, Claude
     buttons, Card filters, Files), then "Workspace: <name>" per workspace and "+ Add
@@ -267,9 +310,9 @@ in `alp-view`, shown from the pinned tab; it also opens as a tab with
       Clones found on disk (an `origin` on github.com, under `~/projects`, `~/code`, `~/src` and
       the like, 4 levels deep) are offered with "Use ~/path", or all at once.
     - Claude buttons: the issue and PR prompts.
-    - Card filters: every card's filter in one list (Waiting for your review, Your open PRs and
-      Your issues under "Your GitHub", then each workspace's Open bugs, Triage bugs and Open
-      PRs), each with Edit,
+    - Card filters: the searches the default layouts read, in one list (Waiting for your
+      review, Your open PRs and Your issues under "Your GitHub", then each workspace's Open
+      bugs, Triage bugs and Open PRs), each with Edit,
       which opens the filter dialog; its Save writes at once and the save bar stays in step.
     - Files: auto save, Off, After a delay (with the delay) or When you leave the file.
     - A workspace: Name, Repository and Project board (dropdowns: your repositories; the boards
@@ -309,7 +352,19 @@ in `alp-view`, shown from the pinned tab; it also opens as a tab with
   tab (its first pane's `cwd`) when it is the repository's folder or inside it, such as a
   worktree, else in that folder, else in the space's own.
   Basecamp's Today tab's Claude buttons do the same. It fetches when the tab opens, when it shows data
-  over 2 hours old, and on Refresh.
+  over 2 hours old, and on Refresh (D6): every widget's source becomes a fetch spec
+  (`sources.js` `resolveSource`), equal specs share one key and one fetch, and the shown
+  layout's specs go first, a few at a time, each widget updating as its spec lands (Refresh reads
+  "Refreshing…" until they have; the Board tab fetches the boards first). Then, in the
+  background: the boards (each workspace's board, iteration and Board items), every other
+  layout's specs (All repos and each workspace's Overview, saved or default), and any spec what
+  landed changed (a workspace's next milestone, a board-only workspace's repositories). Results
+  are kept by spec key, with the boards, in `~/.local/state/alp/cache.json` (`{ version: 4,
+  fetchedAt, model, results }`, only the keys some layout still uses), so Alp draws at once
+  when it opens and switching workspace is instant. A widget whose spec has no result yet (just
+  added, its search or settings changed, a layout shown for the first time) is fetched as it
+  shows, alone. `props.demo` fetches from made-up data (`demoFetcher`) and writes neither the
+  cache nor the settings.
   - **Herds**: the Claude Code sessions on this machine and the links between them, one view at
     a time behind a Map | Cards switch (Cards in a tab, the Map in full tab, each choice
     remembered). One toolbar for both: a red "N need you" pill (a click outlines those cards and

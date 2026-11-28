@@ -23,7 +23,7 @@ What's inside:
 | `mods/alp-chrome/` | sidebar brand row and footer: Herdr's `workspace-chrome`, with a 60px rail whose unfold button sits at the top |
 | `mods/alp-spaces/` | sidebar spaces list: Herdr's `spaces`, with each space's avatar on the folded rail |
 | `mods/alp-agents/` | sidebar agents list: grouped or priority views, sub-agents under their parent, each Space shown by its avatar |
-| `mods/alp/` | Alp, a team lead's start-of-day tab: an Overview of all your repos or one workspace (bugs by priority, triage, customer issues, nightly, Waiting for your review, Your open PRs, Your issues, milestone, team in flight), a Board, Herds (sessions and their agents) and Settings |
+| `mods/alp/` | Alp, a team lead's start-of-day tab: an Overview of all your repos or one workspace, a dashboard of widgets you can move, resize, add and remove (bugs by priority, triage, customer issues, nightly, Waiting for your review, Your open PRs, Your issues, milestone, team in flight, Today, repositories), a Board, Herds (sessions and their agents) and Settings |
 | `mods/alp-basecamp/` | Basecamp (Files, Changes, Today and Run): the one dock on the right, beside the terminals; its tab strip. Shown or hidden from its button at the end of the tab bar, and remembered per space |
 | `mods/alp-daypack/` | Today: Basecamp's tab with the Today list (the issues and PRs you Pin to Today in Alp, and the todos you type there), grouped or filtered by repo |
 | `mods/alp-runs/` | Runs: Basecamp's Run tab (the runs in Alp's config, `.herdr/alp.json` and your own, each with a play button, and an import from VS Code) and the bottom panel with each run's output and the Runs list |
@@ -108,47 +108,76 @@ the Overview starts on all your repositories, with a card that offers to add a w
 ("Not now" hides it for good).
 
 - **Overview:** your GitHub as a whole, or one workspace, picked from the Workspace dropdown on
-  top (each row in its list says what that workspace covers). A tile or card that opens GitHub has the GitHub
-  mark at the right end of its top-right icons (its tooltip says where: "See all 7 on GitHub",
-  "Open the run on GitHub"); the tile itself takes no click. The Customer issues and Nightly
-  tiles also have a gear that opens Settings on that section (also the way in when no
-  customer label or nightly is set). Every tile and card that lists a
-  GitHub search (open bugs, triage bugs, customer issues, Waiting for your review, Your open PRs
-  and Your issues) has a small filter icon in its top-right corner, with a dot when its
-  saved filter isn't the default; hovering says the filter in words. The
-  icon opens the filter dialog: chips, the GitHub search, a live "Shows 3 issues · now 0" count,
-  and Reset to default, Cancel and "Save for this card", which writes the setting Settings › Card
-  filters edits. Cancel, Esc or a click outside drops the edit; the card only ever shows the
-  saved filter.
+  top (each row in its list says what that workspace covers). It is a dashboard: a grid of
+  widgets, 4 columns on a wide tab and 2 on a narrow one (under 1000 px; the narrow grid is the
+  wide one in reading order, never saved apart). All repos and each workspace have a layout of
+  their own. Until you edit one, it is the layout Alp ships for that scope, described below, with
+  its searches read from your settings, so it looks as the Overview always did. A widget that
+  opens GitHub has the GitHub mark at the right end of its top-right icons (its tooltip says
+  where: "See all 7 on GitHub", "Open the run on GitHub"). Every widget that lists a GitHub
+  search (open bugs, triage bugs, customer issues, Waiting for your review, Your open PRs, Your
+  issues, Team in flight) has a small filter icon in its top-right corner, with a dot when its
+  search isn't its preset's; hovering says the filter in words. The icon opens the filter
+  dialog: chips, the GitHub search, a live "Shows 3 issues · now 0" count, and Reset to default,
+  Cancel and "Save for this card". Save writes that widget's search into its layout at once (a
+  layout you never edited is saved whole first) and fetches only that widget again. Cancel, Esc
+  or a click outside drops the edit. A list has a fixed height: its rows scroll inside it, and
+  "5 more ↓" says how many are below. A widget that can't load says why in place ("Pick a
+  workspace in its settings", or GitHub's error over its last rows), and the others aren't held
+  up.
+  - **Edit**, on the workspace row, turns edit mode on for the layout you're looking at. An edit
+    bar takes the row's place ("Editing Overview · Herdr core"), with Add widget, Reset to
+    default, Cancel and Done. Each widget shows its size in cells, a gear for its settings and
+    × to remove it; its content dims and stops reacting, so pressing anywhere on it drags it
+    (nothing moves until the pointer has gone 4 px). Drag a widget to move it (the others make
+    room and everything packs upward), drag its bottom-right corner to resize it within its
+    limits (a number from 1×1 to 2×1, a list from 2×2 to 4×6), or double-click the corner to fit
+    a list's height to its rows. Click a widget's title to rename it. The keyboard works too:
+    Tab between widgets, arrows move the focused one a cell, ⇧ and an arrow resize it, ⌫
+    removes it and ↵ opens its settings. Add widget opens a panel beside the grid that stays
+    open while you add: every type, each with its presets and a Blank one; a new widget lands
+    in the first free spot its size fits, with a purple ring. Any widget can be added twice,
+    except Today, once per layout. A widget that reads one workspace (Milestone, say) opens its
+    settings by itself on All repos, to pick it. "Added Milestone · Undo" or "Removed Milestone
+    · Undo" in the bar undoes the last add or remove. Done writes the layout once; Cancel drops
+    every change since Edit; Reset to default (it asks first) puts back the layout Alp ships.
+    Leaving the tab keeps your edits for when you come back without saving them. On a narrow
+    tab edit mode only reorders.
+  - **Saving:** an edited layout is saved in `~/.config/alp/settings.json` under `dashboards`,
+    by view (`dashboard` is the Overview) and then by scope (`*` for All repos, else the
+    workspace's name). Only edited layouts are written; a missing one is the default, so a
+    widget Alp adds later shows up in it. Renaming a workspace in Settings moves its layout.
+    `props.demo` never writes it.
   - **Your lists:** Waiting for your review (with a Review button), Your open PRs, and Your
     issues (with a Start button), each row with its pin ("Pin to Today", which adds it to
     Basecamp's Today tab). Both buttons open a Claude Code tab running the prompt set in
     Settings, in that repository's local clone; a dashed mark means the prompt isn't set yet and
     opens Settings. The icons say what they do in their tooltips.
-  - **All repos:** the Red checks tile (default branches and your PRs whose checks fail), then
-    your lists from every repository in scope: Waiting for your review, then Your open PRs beside
-    Your issues, then every repository in scope
+  - **All repos** (the default layout): Red default branches beside Your failing PRs, then your
+    lists from every repository in scope: Waiting for your review, then Your open PRs beside
+    Your issues, then Repos, every repository in scope
     with its open issues and PRs, the default branch's checks, and when it was last pushed. With
     open work hides the rest, and stays as you left it.
-  - **A workspace** is a repository, a project board, or both. Top to bottom: four tiles (open
-    bugs by priority, triage bugs, open customer issues, the last nightly run), the Milestone
-    card beside Waiting for your review, the issues in flight, then Your open PRs beside Your
-    issues (your lists narrowed to the workspace: its repository; for a workspace with only a
-    board, the repositories its board's items are in, and your issues on its board). A card the
-    workspace has no part for is left out: without a board no issues in flight; with only a
-    board no tiles and no Milestone card. On a narrow tab every card stacks, in the same order.
-    The Milestone card shows one milestone, picked in its header ("v2.4 · next ▾": Next, which moves on
+  - **A workspace** is a repository, a project board, or both. Its default layout, top to
+    bottom: four tiles (open bugs by priority, triage bugs, open customer issues, the last
+    nightly run when one is set), Milestone beside Waiting for your review, the issues in
+    flight, then Your open PRs beside Your issues (your lists narrowed to the workspace: its
+    repository; for a workspace with only a board, the repositories its board's items are in). A
+    widget the workspace has no part for is left out: without a board no issues in flight; with
+    only a board no tiles and no Milestone. The Milestone widget shows one milestone, picked in
+    its header ("v2.4 · next ▾": Next, which moves on
     by itself, any open milestone by due date with overdue ones in red, or No milestone). It
     shows two bars: Progress (the share closed, orange at none closed blending to green at
     all, with today's tick on the time from the start to the due date, and the due date and
     days left over its right
     end) and By status (the board statuses, a chip each). Under them, Issues (the open issues
     with a priority, a prioritizing label or a feature type) and those on hold. A milestone
-    picked by hand outlines the card and offers "Back to next"; each workspace keeps its pick,
-    and one that closes goes back to Next. The GitHub mark opens the milestone (or the open
-    issues without one) on GitHub. With a board: the issues in flight, by status, the
-    longest in their status first, narrowed by the card's filter (its filter icon opens the
-    same dialog as the other cards): the next milestone by default, which moves on by itself
+    picked by hand outlines the widget and offers "Back to next"; each workspace keeps its pick
+    on this computer, and one that closes goes back to Next. A Milestone widget whose own
+    settings pick a milestone keeps that pick in its layout instead. The GitHub mark opens the
+    milestone (or the open issues without one) on GitHub. With a board, Team in flight: the
+    issues in flight, by status, the longest in their status first, narrowed by its filter (its
+    filter icon opens the same dialog as the other widgets): the next milestone by default, which moves on by itself
     when that milestone closes, or one milestone, no milestone or any, and who they're assigned
     to. The header says it in words ("next milestone · v2.4"); each workspace keeps its own.
 - **Board:** a workspace's board items, a column per status, with each card's assignee avatars.
@@ -183,7 +212,13 @@ the Overview starts on all your repositories, with a card that offers to add a w
   while Alp is open, and the button says so: "Settings · 2 unsaved". After a save, Back fetches
   again, and every other Alp tab fetches too.
 - **Refresh:** Alp fetches when the tab opens, when it shows data over 2 hours
-  old, and from "Updated 3h ago · Refresh", which turns orange after 2 hours.
+  old, and from "Updated 3h ago · Refresh", which turns orange after 2 hours. It fetches the
+  layout you're looking at first, and each widget updates as its search returns ("Refreshing…"
+  until they all have); then, in the background, the boards and every other layout (All repos
+  and each workspace), a few at a time. Widgets with the same search share one request, and a
+  count asks GitHub for the number only. Switching workspace draws at once from the cache. Adding
+  a widget, or saving one widget's filter or settings, fetches only that widget; Done fetches
+  nothing.
 - **Today** lives in Basecamp's Today tab (the `alp-daypack` mod), its open count on the tab: the
   rows you Pin to Today here and the todos you type there ("Add a todo and press Enter"),
   carried over the next day. A key says what the Claude mark and the pin do ("set it in
@@ -205,7 +240,8 @@ the Overview starts on all your repositories, with a card that offers to add a w
   writes nothing:
   `herdr-app do tab.new '{"mod":"alp","props":{"tab":"dashboard","workspace":"Website","demo":true}}'`.
 - **State:** `~/.local/state/alp/focus.json` holds the Today list and
-  `~/.local/state/alp/cache.json` the last result.
+  `~/.local/state/alp/cache.json` the last results: each widget search's, by search, and the
+  boards, so Alp draws them at once when it opens.
 
 ### Settings
 
@@ -225,7 +261,7 @@ then a page per workspace and "+ Add workspace", then **Alp** › [Updates](#upd
 | GitHub | the repos in scope: all your repositories (new ones join on their own; archived ones optional), or only the ones you pick |
 | Local folders | each repository's clone, where its Claude buttons open; clones found under `~/projects`, `~/code` and the like are offered |
 | Claude buttons | what they type into the new Claude tab. `{repo}` and `{number}` are filled in; a `/command` works too |
-| Card filters | every card's filter in one list, each with an Edit button that opens the same filter dialog the Overview's cards open (its Save writes that one filter at once, not through the Save bar): Waiting for your review, Your open PRs and Your issues, then each workspace's Open bugs, Triage bugs and Open PRs (`queries.prs`, `is:pr is:open` by default; the repository and a sort are added). "Save for this card" on an Overview card writes the same setting |
+| Card filters | the filters in one list, each with an Edit button that opens the same filter dialog the Overview's widgets open (its Save writes that one filter at once, not through the Save bar): Waiting for your review, Your open PRs and Your issues, then each workspace's Open bugs, Triage bugs and Open PRs (`queries.prs`, `is:pr is:open` by default; the repository and a sort are added). These are the searches the default layouts read; a widget on an edited layout keeps its own search in the layout |
 | Workspace: *name* | its name, repository and project board, then sections that fold, each with a line saying what it is set to: Board columns (per status: what it means and whether the Board shows it; "More per-status options" adds hidden from Your issues and on hold; the status and iteration fields), Nightly (the workflow, its branch and the runs that count), Bugs and triage, Milestone issues (what the Milestone card lists under Issues) and Customer issues |
 
 Nightly checks (one row per job or step) are edited in the file: see

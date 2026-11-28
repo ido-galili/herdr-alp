@@ -49,6 +49,12 @@ const BODY_GAP = 5;
 /** A widget's chrome, in pixels: its padding, title row, the gap under it and its border. */
 const CHROME_H = 2 * PAD_Y + TITLE_H + BODY_GAP + 2;
 
+/** A framed widget's padding (widgets.js FRAME.pad): where the chrome sits over its title row. */
+const FRAMED_INSET = 12;
+
+/** The room the chrome takes at a framed widget's top right, which the title's click target leaves. */
+const CHROME_W = 110;
+
 /** How long the size badge flashes when a resize reaches the widget's limit. */
 const FLASH_MS = 350;
 
@@ -193,6 +199,17 @@ const KeepPress = (child) =>
  *   its rows, for a double-click on the resize corner. Null or missing: the double-click does
  *   nothing.
  * - `newId` (string, optional): a widget just added, which gets the purple ring.
+ * - `framed` (boolean, optional): `renderWidget` draws the whole cell, its frame and title
+ *   included (widgets.js does). The view then draws no title row or border of its own: in view
+ *   mode the widget alone, in edit mode the widget dimmed with the chrome (grip, size badge, gear,
+ *   ×) over its top right corner and the resize corner.
+ * - `contentRows(widget, { w, wide })` (optional): the grid rows a widget needs to show all its
+ *   rows, for the double-click on the resize corner; it wins over `contentHeight`.
+ * - `onTitleClick(id, cx)` (optional, framed): a click on a widget's title in edit mode (a press
+ *   that never moved), to rename it.
+ * - `renaming` (string, optional) and `renameField(widget)`: the widget being renamed, and the
+ *   field drawn over its title (presses on it don't start a drag, and the dashboard's keys leave
+ *   it alone).
  * - `undoNote` (string, optional): "Added Milestone" or "Removed Milestone"; the bar shows it with
  *   "· Undo", which calls `onUndo(cx)`.
  * - Callbacks, each with the event's context last:
@@ -345,9 +362,10 @@ export class DashboardView {
    * @param {{ left: number, top: number, width: number, height: number }} box Its box.
    * @param {object} event The mouse-down event.
    * @param {object} cx The context.
+   * @param {boolean} [title] Whether the press is on the widget's title, which a click renames.
    * @returns {void}
    */
-  press(kind, widget, box, event, cx) {
+  press(kind, widget, box, event, cx, title = false) {
     cx.stop_propagation();
     this.focus(cx, widget.id);
     this.confirmReset = false;
@@ -371,6 +389,7 @@ export class DashboardView {
       preview: from,
       offset: { x: 0, y: 0 },
       atLimit: false,
+      title,
     };
     cx.notify();
   }
@@ -419,7 +438,8 @@ export class DashboardView {
 
   /**
    * Ends a drag on release: the preview becomes the draft (narrow, only the new order or size
-   * carries over to the wide layout). A press that never moved changes nothing.
+   * carries over to the wide layout). A press that never moved changes nothing, except that one
+   * on a widget's title asks to rename it (`onTitleClick`).
    * @param {object} cx The context.
    * @returns {void}
    */
@@ -427,6 +447,7 @@ export class DashboardView {
     const drag = this.drag;
     this.drag = null;
     if (!drag?.moved) {
+      if (drag?.title) this.props.onTitleClick?.(drag.id, cx);
       cx.notify();
       return;
     }
@@ -464,13 +485,15 @@ export class DashboardView {
    */
   fit(widget, cx) {
     const wide = this.isWide();
-    const body = this.props.contentHeight?.(widget, { w: widget.w, wide });
-    if (!Number.isFinite(body)) {
+    const rows = this.props.contentRows
+      ? this.props.contentRows(widget, { w: widget.w, wide })
+      : rowsForHeight(this.props.contentHeight?.(widget, { w: widget.w, wide }) + CHROME_H);
+    if (!Number.isFinite(rows)) {
       cx.notify();
       return;
     }
     const limits = limitsOf(widget);
-    const h = fitHeight(rowsForHeight(body + CHROME_H), limits);
+    const h = fitHeight(rows, limits);
     const layout = this.wideLayout();
     this.commit(
       wide
@@ -511,6 +534,8 @@ export class DashboardView {
    * @returns {void}
    */
   key(event, cx, id) {
+    // The rename field over a title has the keys while it shows.
+    if (this.props.renaming) return;
     const { key, modifiers } = event;
     if (key === "escape") {
       if (this.drag) {
@@ -819,6 +844,7 @@ export class DashboardView {
    * @returns {object} The widget, absolutely placed.
    */
   cell(t, id, widget, box, { wide, editing = false, lifted = false }) {
+    if (this.props.framed) return this.framedCell(t, id, widget, box, { wide, editing, lifted });
     const props = this.props;
     const resizing = this.drag?.moved && this.drag.kind === "resize" && this.drag.id === widget.id;
     const lit = resizing || this.flash === widget.id;
@@ -951,5 +977,158 @@ export class DashboardView {
       .h(box.height + 2)
       .child(frame)
       .when(ringed, (el) => el.child(div().absolute().inset_0().rounded(10).border_1().border_color(t.accent)));
+  }
+
+  /**
+   * One widget at its box when the renderer draws the whole cell (`framed`): in view mode the
+   * widget alone; in edit mode the widget dimmed and inert, the chrome over its top right corner
+   * (grip, size badge, gear, ×), its title as a rename target, the resize corner, and the purple
+   * ring when it's focused, new, lifted or being resized. In edit mode it is a Tab stop with the
+   * keyboard's handler.
+   * @param {object} t The theme.
+   * @param {string} id The ids' prefix.
+   * @param {object} widget The widget, at its shown cells.
+   * @param {{ left: number, top: number, width: number, height: number }} box Where it's drawn.
+   * @param {{ wide: boolean, editing?: boolean, lifted?: boolean }} options
+   * @returns {object} The widget, absolutely placed.
+   */
+  framedCell(t, id, widget, box, { wide, editing = false, lifted = false }) {
+    const props = this.props;
+    const size = { w: widget.w, h: widget.h, wide, editing };
+    const drawn = props.renderWidget ? props.renderWidget(widget, size) : PlaceholderBody(widget, size);
+    const body = drawn && typeof drawn === "object" && "body" in drawn ? drawn.body : drawn;
+    if (!editing) {
+      return div().absolute().left(box.left).top(box.top).w(box.width).h(box.height).child(body);
+    }
+    const resizing = this.drag?.moved && this.drag.kind === "resize" && this.drag.id === widget.id;
+    const lit = resizing || this.flash === widget.id;
+    const ringed = lifted || resizing || this.focused === widget.id || props.newId === widget.id;
+    const key = `${id}-w-${widget.id}`;
+    const press =
+      (kind, title = false) =>
+      (event, cx) =>
+        this.press(kind, widget, box, event, cx, title);
+    const handle = this.handles.get(widget.id);
+    const renaming = !lifted && props.renaming === widget.id ? (props.renameField?.(widget) ?? null) : null;
+    const chrome = h_flex()
+      .absolute()
+      .top(FRAMED_INSET)
+      .right(FRAMED_INSET)
+      .h(TITLE_H)
+      .gap(4)
+      .pl(6)
+      .items_center()
+      .rounded(6)
+      .bg(t.background)
+      .child(div().flex_none().text_size(12).text_color(t.dim).child("⠿"))
+      .child(
+        div()
+          .flex_none()
+          .px(5)
+          .rounded(4)
+          .text_size(10.5)
+          .font_semibold()
+          .bg(lit ? t.accent : t.hover)
+          .text_color(lit ? (t.accent_foreground ?? t.background) : t.muted)
+          .child(`${widget.w}×${widget.h}`),
+      )
+      .when(!lifted && props.hasSettings?.(widget) !== false, (el) =>
+        el.child(
+          KeepPress(
+            IconButton(`${key}-gear`, ICONS.settings, (cx) => this.props.onOpenSettings?.(widget.id, cx), {
+              tooltip: "Widget settings",
+            }),
+          ),
+        ),
+      )
+      .when(!lifted, (el) =>
+        el.child(
+          KeepPress(
+            IconButton(`${key}-remove`, ICONS.close, (cx) => this.removeWidget(widget.id, cx), {
+              tooltip: "Remove from this dashboard",
+            }),
+          ),
+        ),
+      );
+    const frame = div()
+      .id(key)
+      .absolute()
+      .left(1)
+      .top(1)
+      .w(box.width)
+      .h(box.height)
+      .rounded(10)
+      .overflow_hidden()
+      // Opaque under the dimmed widget, so the grid's guides don't show through it.
+      .bg(t.background)
+      .when(lifted, (el) => el.shadow_lg().cursor_grabbing())
+      .when(!lifted, (el) =>
+        el
+          .cursor_grab()
+          .tab_index(0)
+          .when(Boolean(handle), (el) => el.track_focus(handle))
+          .on_key_down((event, cx) => this.key(event, cx, widget.id))
+          .on_mouse_down("left", press("move")),
+      )
+      .child(div().size_full().opacity(0.5).child(body))
+      // The body is inert: a press on it starts the drag and goes no further.
+      .child(div().absolute().inset_0().on_mouse_down("left", press("move")))
+      // A click on the title (a press that never moves) renames the widget.
+      .when(!lifted && Boolean(props.onTitleClick), (el) =>
+        el.child(
+          div()
+            .id(`${key}-title`)
+            .absolute()
+            .left(0)
+            .top(0)
+            .w(Math.max(40, box.width - CHROME_W))
+            .h(FRAMED_INSET * 2 + TITLE_H)
+            .tooltip("Drag to move · click to rename")
+            .on_mouse_down("left", press("move", true)),
+        ),
+      )
+      .child(chrome)
+      .when(Boolean(renaming), (el) =>
+        el.child(
+          div()
+            .absolute()
+            .left(FRAMED_INSET - 4)
+            .top(FRAMED_INSET - 3)
+            .w(Math.max(80, box.width - CHROME_W - FRAMED_INSET))
+            .on_mouse_down("left", (_event, cx) => cx.stop_propagation())
+            .child(renaming),
+        ),
+      )
+      .when(!lifted, (el) =>
+        el.child(
+          div()
+            .id(`${key}-corner`)
+            .absolute()
+            .right(0)
+            .bottom(0)
+            .size(16)
+            .flex()
+            .items_end()
+            .justify_end()
+            .pr(3)
+            .pb(1)
+            .text_size(10)
+            .text_color(resizing ? t.accent : t.dim)
+            .bg(t.background)
+            .rounded(4)
+            .cursor_nwse_resize()
+            .tooltip("Drag to resize · double-click to fit its rows")
+            .on_mouse_down("left", press("resize"))
+            .child("◢"),
+        ),
+      );
+    return div()
+      .absolute()
+      .left(box.left - 1)
+      .top(box.top - 1)
+      .w(box.width + 2)
+      .h(box.height + 2)
+      .child(frame)
+      .when(ringed, (el) => el.child(div().absolute().inset_0().rounded(11).border_2().border_color(t.accent)));
   }
 }
