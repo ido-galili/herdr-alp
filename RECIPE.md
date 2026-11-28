@@ -129,18 +129,32 @@ in `alp-view`, shown from the pinned tab; it also opens as a tab with
     columns (2 when the tab is under 1000px), rows 66px and gaps 10px, each widget drawn by
     `widgets.js` at its size in cells. Narrow is worked out from the wide layout (reading
     order, widths capped at 2, packed upward), never stored. Lists have a fixed height: their
-    rows scroll inside and a footer says "5 more ↓". A widget that can't be fetched says why
+    rows scroll inside and a footer says "5 more ↓". A number widget (Count, Statistics, Action)
+    is 1 or 2 columns wide and 1 to 6 rows tall (`tile-layout.js` says how many 16px lines fit
+    under its label, number and line: 3 at 2 rows, 8 at 3, 20 at 6). At 1×1 the number and a
+    line; at 2×1 two lines beside it. From 2 rows high, at any width: a Count lists its oldest or
+    newest items (its Show's `wide`), as many as fit, and fetches that many (`rows.first` in its
+    spec, at most 20; a 1×1 card, or `wide: "none"`, fetches the count alone, `search(first: 0)`);
+    a Statistics card draws a horizontal bar per value (name, bar against the largest, count) in
+    the field's order; an Action process fetches its last runs and draws them as a strip, then a
+    line per check, then "Earlier runs" with one line each (outcome, date and time; a click
+    opens the run) when two or more lines are left. A widget that can't be fetched says why
     in place ("Pick a workspace in its settings", "Set a search in its settings", or the
     workspace has no repository or board, with a way to Settings); a failed fetch shows
     GitHub's error over its last rows. When every widget on the layout failed, one note over
     the grid says so ("GitHub: … Try gh auth status.").
   - **Edit mode** (Edit): the edit bar takes the workspace row's place, an `accent`-tinted
     strip: "Editing Overview · <scope>", the undo note ("Added Milestone · Undo", "Removed
-    Milestone · Undo", until the next change), then "+ Add widget", Reset to default (quiet;
-    asks first in the bar: "Put back the layout Alp ships for this dashboard?", Keep editing |
-    Reset to default), Cancel and Done (`accent`). Narrow, it takes two lines: "Editing Overview
-    · <scope>" and the undo note, then "Widen the tab to arrange side by side" (which gives way
-    first) and the buttons, Reset to default as "Reset"; edit mode only reorders there. The grid
+    Milestone · Undo", "Tidied up · Undo", until the next change), then "+ Add widget", Tidy up
+    (quiet; packs the draft upward once with `pack()`, closing every gap), Reset to default
+    (quiet; asks first in the bar: "Put back the layout Alp ships for this dashboard?", Keep
+    editing | Reset to default), Cancel and Done (`accent`). Narrow, it takes two lines: "Editing
+    Overview · <scope>" and the undo note, then "Widen the tab to arrange side by side" (which
+    gives way first) and the buttons, without Tidy up and with Reset to default as "Reset"; edit
+    mode only reorders there. Wide, placement is free (`dashboard-grid.js` with `{ free: true }`):
+    a widget stays where it's dropped and gaps stay; a widget in its way is pushed down, and
+    whatever that one then hits; shrinking or removing a widget leaves its room empty. Saved
+    layouts show as stored. The grid
     shows dashed cell guides; each widget is dimmed and inert (a press anywhere on it starts a
     drag after 4px), with its grip, size badge ("2×3", `accent` while resizing or at a limit),
     gear and × at its top right, in room the widget leaves empty in edit mode (a number's label,
@@ -148,12 +162,14 @@ in `alp-view`, shown from the pinned tab; it also opens as a tab with
     bottom right. A click on its title opens the rename field over it.
     The focused, lifted or just-added widget has a 2px `accent` ring. Drag moves (the cell under
     its top-left corner is the target; a dashed `accent` cell shows where it lands; Esc puts it
-    back); the corner resizes within the type's limits and double-click fits a list's rows (up
-    to 6). Keys, on the focused widget: Tab/⇧Tab, arrows move a cell, ⇧+arrows resize, ⌫/Del
+    back); the corner resizes within the type's limits and double-click fits a widget's height
+    to what it shows (`contentRows`: a list's rows, a number's lines; up to 6). Keys, on the focused widget: Tab/⇧Tab, arrows move exactly a cell (into empty room
+    too; a same-size neighbour that way swaps with it), ⇧+arrows resize, ⌫/Del
     remove, ↵ opens its settings, Esc cancels a drag, else closes the rename field, the
     widget's settings, then Add widget. Add widget and a widget's settings open in a 300px
     column right of the grid (above it when narrow); Add widget stays open while you add. A new
-    widget lands with `place()` (the first free spot its size fits, else under everything), and
+    widget lands with `place()` (the first free spot its size fits, a gap included, else under
+    everything; nothing else moves), and
     the tab scrolls it into view; one that needs a workspace (on All repos) or a search opens
     its settings by itself. A
     widget's settings change the draft; they save with the layout on Done. Done writes the
@@ -418,10 +434,10 @@ in `alp-view`, shown from the pinned tab; it also opens as a tab with
   Settings), `data.js` (`gh api graphql`, `gh api` for workflow runs and jobs; the account and
   each workspace load apart, each failing on its own; the cache carries `version: 3`),
   `focus.js` (the focus file, written with `writeTextFile` over the last read version),
-  the Overview's dashboard: `dashboard-grid.js` (the grid's rules: pack, place, move, resize,
+  the Overview's dashboard: `dashboard-grid.js` (the grid's rules: free placement, pack, place, move, resize,
   narrow), `dashboard-view.js` and `dashboard-drag.js` (the grid and edit mode), `widget-schema.js`
   (the widget types, presets and default layouts), `sources.js` (each widget's source, resolved,
-  fetched once and in order), `widget-layout.js` and `widgets.js` (each widget at its size),
+  fetched once and in order), `widget-layout.js`, `tile-layout.js` and `widgets.js` (each widget at its size),
   `widget-panels.js` and `widget-edit.js` (Add widget, a widget's settings, rename),
   `spotlight.js` (the Milestone widget's parts and its dropdown), `in-flight.js` (Team in flight's
   filter), `my-day.js` (the filter chips, a PR's chips and the Claude button),

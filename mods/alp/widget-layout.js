@@ -6,6 +6,7 @@
 
 import { boardTerm } from "./board-terms.js";
 import { tokenize } from "./search-terms.js";
+import { TILE, TILE_ROWS_MAX, tileHeightFor } from "./tile-layout.js";
 import { TYPES, showOf } from "./widget-schema.js";
 
 /** A grid row's height and the gap between rows and columns, in pixels (DashRules). */
@@ -13,11 +14,11 @@ export const GRID = { rowPx: 66, gapPx: 10 };
 
 /**
  * A widget's frame: its padding, its header's height and the gap under the header, in pixels.
- * A number widget (1 row high) has its own, tighter padding. `chrome` is the width of the edit
- * chrome (grip, size badge, gear, ×) the grid draws `pad` in from a widget's top right corner in
- * edit mode; the widget leaves that room empty then (`editRoom`).
+ * A number widget (a tile, tile-layout.js) has its own, tighter padding. `chrome` is the width of
+ * the edit chrome (grip, size badge, gear, ×) the grid draws `pad` in from a widget's top right
+ * corner in edit mode; the widget leaves that room empty then (`editRoom`).
  */
-export const FRAME = { pad: 12, header: 22, headerGap: 8, tilePadX: 10, tilePadY: 6, chrome: 104 };
+export const FRAME = { pad: 12, header: 22, headerGap: 8, tilePadX: TILE.padX, tilePadY: TILE.padY, chrome: 104 };
 
 /**
  * The room a widget's content leaves on its right in edit mode, so the edit chrome covers none
@@ -35,7 +36,10 @@ export const editRoom = (padding) => FRAME.pad + FRAME.chrome + 6 - padding;
  */
 export const LINE = { row: 28, heading: 22, gap: 2, footer: 18, tallRow: 48 };
 
-/** The number types: one grid row high, drawn as a tile. */
+/**
+ * The number types, drawn as a tile: the number on top, and from 2 rows high as many lines
+ * under it as fit (tile-layout.js `tileRows`).
+ */
 const NUMBER_TYPES = new Set(["count", "statistics", "action"]);
 
 /** A column count from which a list spreads its groups side by side, and its rows gain chips. */
@@ -663,10 +667,53 @@ export function listLayout(widget, result, w, h, context = {}) {
 }
 
 /**
+ * The values a Statistics card draws, in its Show's order (the field's own, or the most first):
+ * those counted at least once.
+ * @param {{ counts?: Record<string, number>, order?: string[] } | null | undefined} data Its
+ *   source's breakdown.
+ * @param {{ order?: string }} show Its Show (`showOf`).
+ * @returns {string[]} The values.
+ */
+export function statValues(data, show) {
+  const counts = data?.counts ?? {};
+  const values = (data?.order ?? Object.keys(counts)).filter((value) => counts[value]);
+  if (show?.order !== "count") return values;
+  return [...values].sort((a, b) => (a === "Unset") - (b === "Unset") || counts[b] - counts[a]);
+}
+
+/**
+ * The lines a number widget lists under its number when it is tall enough for all of them: a
+ * Count card's rows (as many as it counts, up to 20; none with `wide: "none"`), a Statistics
+ * card's bars (one per value), an Action process's run strip and checks (the earlier runs come
+ * only with room to spare), or its red branches.
+ * @param {object} widget The widget, `count`, `statistics` or `action`.
+ * @param {any} data Its source's data.
+ * @returns {number} Lines, 0 or more.
+ */
+export function tileLines(widget, data) {
+  const show = showOf(widget);
+  switch (widget.type) {
+    case "count":
+      return show.wide === "none" ? 0 : Math.min(TILE_ROWS_MAX, Math.max(0, Number(data?.count) || 0));
+    case "statistics":
+      return statValues(data, show).length;
+    case "action": {
+      if (widget.source?.kind === "branches") {
+        return (data?.repos ?? []).filter((repo) => repo.checks === "FAILURE" || repo.checks === "ERROR").length;
+      }
+      return (data?.checks?.length ?? 0) + 1;
+    }
+    default:
+      return 0;
+  }
+}
+
+/**
  * How many grid rows a widget needs to show all its content at a width, for the grid's "fit
  * height" (`dashboard-grid.js` `fitHeight` clamps it to the type's limits). A number widget needs
- * its one row; a list as many as its lines (its tallest column, its band) take, never fewer than
- * its type's smallest height. While loading, or with nothing to show, it is the smallest height.
+ * as many as its lines under the number take (`tileLines`); a list as many as its lines (its
+ * tallest column, its band) take, never fewer than its type's smallest height. While loading, or
+ * with nothing to show, it is the smallest height.
  * @param {object} widget The widget.
  * @param {{ data?: any, error?: string } | undefined} result The source's result.
  * @param {number} [w] Columns; the widget's own by default.
@@ -676,7 +723,8 @@ export function listLayout(widget, result, w, h, context = {}) {
 export function contentRows(widget, result, w = widget.w, context = {}) {
   const limits = TYPES[widget.type]?.sizes;
   const min = limits?.min.h ?? 1;
-  if (isNumberType(widget.type) || !limits || !result?.data) return min;
+  if (!limits || !result?.data) return min;
+  if (isNumberType(widget.type)) return Math.max(min, tileHeightFor(tileLines(widget, result.data)));
   for (let h = min; h < 24; h += 1) {
     const { band, columns } = listLayout(widget, result, w, h, context);
     const need = (band ? band + LINE.gap * 4 : 0) + Math.max(0, ...columns.map(linesHeight));

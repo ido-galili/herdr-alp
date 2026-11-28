@@ -128,9 +128,8 @@ test("TYPES describes the eight WIDGET_TYPES, with their size limits", () => {
     const { min, max } = TYPES[type].sizes;
     return `${min.w}x${min.h}-${max.w}x${max.h}`;
   };
-  assert.equal(limits("count"), "1x1-2x1");
-  assert.equal(limits("action"), "1x1-2x2");
-  assert.equal(limits("statistics"), "1x1-2x1");
+  // The number types grow as tall as a list; their widths stay 1 or 2.
+  for (const type of ["count", "statistics", "action"]) assert.equal(limits(type), "1x1-2x6");
   for (const type of ["prList", "issueList", "repoList", "milestone"]) assert.equal(limits(type), "2x2-4x6");
   assert.equal(limits("today"), "2x2-4x4");
   assert.deepEqual(TYPES.today.sizes.default, { w: 4, h: 2 });
@@ -327,7 +326,8 @@ test("validateWidget keeps what a widget needs and leaves out what it can't use"
   };
   assert.deepEqual(validateWidget(full), { ...full, name: "Escalations" });
   // Sizes stay within the type's limits and the 4 columns.
-  assert.deepEqual(pick(validateWidget({ id: "a", type: "count", x: 3, y: 0, w: 3, h: 2 })), [2, 0, 2, 1]);
+  assert.deepEqual(pick(validateWidget({ id: "a", type: "count", x: 3, y: 0, w: 3, h: 2 })), [2, 0, 2, 2]);
+  assert.deepEqual(pick(validateWidget({ id: "a", type: "count", x: 0, y: 0, w: 1, h: 9 })), [0, 0, 1, 6]);
   assert.deepEqual(pick(validateWidget({ id: "a", type: "prList", x: 0, y: 0, w: 1, h: 9 })), [0, 0, 2, 6]);
   assert.deepEqual(pick(validateWidget({ id: "a", type: "prList", x: -1, y: -3, w: 2.4, h: 3 })), [0, 0, 2, 3]);
   // A source the type doesn't take, or one missing what its kind needs, leaves a Blank widget.

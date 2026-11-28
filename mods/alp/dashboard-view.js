@@ -16,7 +16,17 @@
 import { div } from "gpui-kit";
 import { h_flex } from "gpui-base";
 import { settings, theme } from "herdr";
-import { COLUMNS, clampToLimits, fitHeight, move, narrow, readingOrder, remove, resize } from "./dashboard-grid.js";
+import {
+  COLUMNS,
+  clampToLimits,
+  fitHeight,
+  move,
+  narrow,
+  pack,
+  readingOrder,
+  remove,
+  resize,
+} from "./dashboard-grid.js";
 import {
   DRAG_SLOP,
   WIDE_PX,
@@ -55,6 +65,12 @@ const CHROME_W = FRAME.chrome + CHROME_INSET;
 
 /** How long the size badge flashes when a resize reaches the widget's limit. */
 const FLASH_MS = 350;
+
+/**
+ * Edit mode places widgets freely (dashboard-grid.js): a widget stays where it's dropped, gaps
+ * stay, and what's in the way is pushed down. Only Tidy up packs the layout.
+ */
+const FREE = { free: true };
 
 /**
  * The window's zoom: event positions and `on_size_change` sizes come in window pixels, while an
@@ -179,14 +195,18 @@ const KeepPress = (child) =>
  * - `renaming` (string, optional) and `renameField(widget)`: the widget being renamed, and the
  *   field drawn over its title (presses on it don't start a drag, and the dashboard's keys leave
  *   it alone).
- * - `undoNote` (string, optional): "Added Milestone" or "Removed Milestone"; the bar shows it with
- *   "· Undo", which calls `onUndo(cx)`.
+ * - `undoNote` (string, optional): "Added Milestone", "Removed Milestone" or "Tidied up"; the bar
+ *   shows it with "· Undo", which calls `onUndo(cx)`.
  * - Callbacks, each with the event's context last:
- *   `onChange(layout, cx)` after every move, resize or removal (the new wide layout);
+ *   `onChange(layout, cx)` after every move, resize, removal or Tidy up (the new wide layout);
  *   `onOpenSettings(id, cx)` (gear, or ↵);
  *   `onRemove(id, cx)` after × or ⌫ took it off the draft (`onChange` came first), for the undo
- *   note; `onAddWidget(cx)`; `onReset(cx)` once the bar's confirm says yes; `onCancel(cx)`;
+ *   note; `onTidy(cx)` after Tidy up packed the draft (`onChange` came first), likewise;
+ *   `onAddWidget(cx)`; `onReset(cx)` once the bar's confirm says yes; `onCancel(cx)`;
  *   `onDone(layout, cx)` with the draft to save; `onUndo(cx)`.
+ *
+ * Edit mode places widgets freely: a widget stays where it's dropped and gaps stay (what's in its
+ * way is pushed down, and so on down), a removed widget leaves its hole, and only Tidy up packs.
  */
 export class DashboardView {
   /** A dashboard with nothing drawn yet. */
@@ -397,12 +417,15 @@ export class DashboardView {
     const colWidth = columnWidth(this.width / z, drag.columns);
     const widget = drag.from.find((one) => one.id === drag.id);
     if (!widget) return;
+    // Wide, the widget stays where it's dropped and gaps stay. Narrow only reorders: its preview
+    // stays packed, as the narrow layout always is.
+    const wideDrag = drag.columns === COLUMNS.wide;
     if (drag.kind === "move") {
       const left = drag.box.left + drag.offset.x;
       const cell = cellAt(left, drag.box.top + drag.offset.y, colWidth, drag.columns, widget.w);
       if (first || cell.x !== drag.cell.x || cell.y !== drag.cell.y) {
         drag.cell = cell;
-        drag.preview = move(drag.from, drag.id, cell.x, cell.y, drag.columns);
+        drag.preview = move(drag.from, drag.id, cell.x, cell.y, drag.columns, { free: wideDrag });
       }
     } else {
       const limits = limitsIn(limitsOf(widget), drag.columns);
@@ -413,7 +436,7 @@ export class DashboardView {
       drag.atLimit = atLimit;
       if (first || size.w !== drag.size.w || size.h !== drag.size.h) {
         drag.size = size;
-        drag.preview = resize(drag.from, drag.id, size.w, size.h, drag.columns, limits);
+        drag.preview = resize(drag.from, drag.id, size.w, size.h, drag.columns, limits, { free: wideDrag });
       }
     }
     cx.notify();
@@ -440,8 +463,8 @@ export class DashboardView {
       const widget = drag.preview.find((one) => one.id === drag.id);
       next =
         drag.kind === "move"
-          ? reorder(wide, drag.id, orderOf(drag.preview).indexOf(drag.id))
-          : applyNarrowSize(wide, drag.id, drag.narrowW, widget, limitsOf(widget));
+          ? reorder(wide, drag.id, orderOf(drag.preview).indexOf(drag.id), COLUMNS.wide, FREE)
+          : applyNarrowSize(wide, drag.id, drag.narrowW, widget, limitsOf(widget), FREE);
     }
     this.commit(next, cx);
   }
@@ -478,8 +501,8 @@ export class DashboardView {
     const layout = this.wideLayout();
     this.commit(
       wide
-        ? resize(layout, widget.id, widget.w, h, COLUMNS.wide, limits)
-        : applyNarrowSize(layout, widget.id, widget.w, { w: widget.w, h }, limits),
+        ? resize(layout, widget.id, widget.w, h, COLUMNS.wide, limits, FREE)
+        : applyNarrowSize(layout, widget.id, widget.w, { w: widget.w, h }, limits, FREE),
       cx,
     );
   }
@@ -494,12 +517,24 @@ export class DashboardView {
     const shown = this.shown();
     const after = tabTarget(shown, id, false) ?? tabTarget(shown, id, true);
     const wasFocused = this.focused === id;
-    this.commit(remove(this.wideLayout(), id, COLUMNS.wide), cx);
+    this.commit(remove(this.wideLayout(), id, COLUMNS.wide, FREE), cx);
     if (wasFocused) {
       this.focused = null;
       if (after) this.focus(cx, after);
     }
     this.props.onRemove?.(id, cx);
+  }
+
+  /**
+   * Tidy up: packs the draft upward once (`pack`), closing every gap, then tells the caller
+   * (`onTidy`, after `onChange`) so the bar's Undo can put the gaps back. An already tidy layout
+   * changes nothing and calls neither.
+   * @param {object} cx The context.
+   * @returns {void}
+   */
+  tidy(cx) {
+    this.confirmReset = false;
+    if (this.commit(pack(this.wideLayout(), COLUMNS.wide), cx)) this.props.onTidy?.(cx);
   }
 
   /**
@@ -562,24 +597,26 @@ export class DashboardView {
     const limits = limitsOf(widget);
     if (this.isWide()) {
       this.commit(
-        modifiers.shift ? keyGrow(layout, id, key, COLUMNS.wide, limits) : keyStep(layout, id, key, COLUMNS.wide),
+        modifiers.shift
+          ? keyGrow(layout, id, key, COLUMNS.wide, limits, FREE)
+          : keyStep(layout, id, key, COLUMNS.wide, FREE),
         cx,
       );
     } else if (modifiers.shift) {
       const grown = keyGrow(shown, id, key, COLUMNS.narrow, limits).find((one) => one.id === id);
-      this.commit(applyNarrowSize(layout, id, widget.w, grown, limits), cx);
+      this.commit(applyNarrowSize(layout, id, widget.w, grown, limits, FREE), cx);
     } else {
       // Narrow only reorders: ↑ and ← make it earlier, ↓ and → later.
       const at = orderOf(layout).indexOf(id);
-      this.commit(reorder(layout, id, key === "up" || key === "left" ? at - 1 : at + 1), cx);
+      this.commit(reorder(layout, id, key === "up" || key === "left" ? at - 1 : at + 1, COLUMNS.wide, FREE), cx);
     }
   }
 
   /**
    * The edit bar, in the workspace row's place while editing: "Editing <title> · <subtitle>", the
-   * undo note, then Add widget, Reset to default (which asks first), Cancel and Done. Narrow, it
-   * takes two lines, says that only the order changes here, and Reset to default is "Reset". Null
-   * in view mode.
+   * undo note, then Add widget, Tidy up, Reset to default (which asks first), Cancel and Done.
+   * Narrow, it takes two lines, says that only the order changes here, leaves out Tidy up (the
+   * narrow grid is always packed) and Reset to default is "Reset". Null in view mode.
    * @param {object} props The props (see the class); the same as `render`'s.
    * @returns {object | null} The bar.
    */
@@ -680,6 +717,19 @@ export class DashboardView {
           (cx) => this.props.onAddWidget?.(cx),
           "plain",
           "Add a widget to this dashboard",
+        ),
+      )
+      // Tidy up packs the wide layout, which the narrow grid doesn't show (it is always packed).
+      .when(wide, (el) =>
+        el.child(
+          BarButton(
+            t,
+            `${id}-tidy`,
+            "Tidy up",
+            (cx) => this.tidy(cx),
+            "quiet",
+            "Close the gaps: move every widget up as far as it goes (Undo puts them back)",
+          ),
         ),
       )
       .child(

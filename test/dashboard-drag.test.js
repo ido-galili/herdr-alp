@@ -23,7 +23,7 @@ import {
   tabTarget,
 } from "../mods/alp/dashboard-drag.js";
 
-const NUMBER = { min: { w: 1, h: 1 }, max: { w: 2, h: 1 } };
+const NUMBER = { min: { w: 1, h: 1 }, max: { w: 2, h: 6 } };
 const LIST = { min: { w: 2, h: 2 }, max: { w: 4, h: 6 } };
 
 /**
@@ -110,7 +110,7 @@ describe("limitsIn", () => {
   it("caps the width at 2 on the narrow grid", () => {
     assert.deepEqual(limitsIn(LIST, 2).max, { w: 2, h: 6 });
     assert.equal(limitsIn(LIST, 4), LIST);
-    assert.deepEqual(limitsIn(NUMBER, 2).max, { w: 2, h: 1 });
+    assert.deepEqual(limitsIn(NUMBER, 2).max, { w: 2, h: 6 });
   });
 });
 
@@ -156,11 +156,52 @@ describe("keyStep", () => {
   });
 });
 
+describe("keyStep, free", () => {
+  const FREE = { free: true };
+
+  it("moves exactly one cell, into empty room too", () => {
+    const layout = [at("a", 0, 0, 1, 1), at("b", 3, 4, 1, 1)];
+    assert.deepEqual(cells(keyStep(layout, "a", "down", 4, FREE)), ["a 0,1 1×1", "b 3,4 1×1"]);
+    const twice = keyStep(keyStep(layout, "a", "down", 4, FREE), "a", "down", 4, FREE);
+    assert.deepEqual(cells(twice), ["a 0,2 1×1", "b 3,4 1×1"]);
+    assert.deepEqual(cells(keyStep(twice, "a", "up", 4, FREE)), ["a 0,1 1×1", "b 3,4 1×1"]);
+  });
+
+  it("still swaps two same-size neighbours", () => {
+    const layout = [at("a", 0, 0, 2, 3), at("b", 2, 0, 2, 3)];
+    assert.deepEqual(cells(keyStep(layout, "a", "right", 4, FREE)), ["b 0,0 2×3", "a 2,0 2×3"]);
+  });
+
+  it("pushes what's in its way down, and leaves a gap where it was", () => {
+    const layout = [at("a", 0, 0, 4, 1), at("b", 0, 1, 4, 3)];
+    assert.deepEqual(cells(keyStep(layout, "a", "down", 4, FREE)), ["a 0,1 4×1", "b 0,2 4×3"]);
+  });
+
+  it("passes the widget above in one step going up: that one is pushed under it", () => {
+    const layout = [at("b", 0, 0, 4, 3), at("a", 0, 3, 4, 1)];
+    assert.deepEqual(cells(keyStep(layout, "a", "up", 4, FREE)), ["a 0,2 4×1", "b 0,3 4×3"]);
+  });
+
+  it("stays put at the grid's edges", () => {
+    assert.deepEqual(cells(keyStep([at("a", 0, 2, 2, 1)], "a", "left", 4, FREE)), ["a 0,2 2×1"]);
+    assert.deepEqual(cells(keyStep([at("a", 2, 2, 2, 1)], "a", "right", 4, FREE)), ["a 2,2 2×1"]);
+    assert.deepEqual(cells(keyStep([at("a", 0, 0, 2, 1)], "a", "up", 4, FREE)), ["a 0,0 2×1"]);
+  });
+});
+
+describe("keyGrow, free", () => {
+  it("shrinking leaves the room empty", () => {
+    const layout = [at("a", 0, 0, 2, 3), at("b", 0, 3, 2, 2)];
+    assert.deepEqual(cells(keyGrow(layout, "a", "up", 4, LIST, { free: true })), ["a 0,0 2×2", "b 0,3 2×2"]);
+  });
+});
+
 describe("keyGrow", () => {
   it("grows and shrinks one cell inside the limits", () => {
     const layout = [at("a", 0, 0, 1, 1)];
     assert.deepEqual(cells(keyGrow(layout, "a", "right", 4, NUMBER)), ["a 0,0 2×1"]);
-    assert.deepEqual(cells(keyGrow(layout, "a", "down", 4, NUMBER)), ["a 0,0 1×1"]);
+    assert.deepEqual(cells(keyGrow(layout, "a", "down", 4, NUMBER)), ["a 0,0 1×2"]);
+    assert.deepEqual(cells(keyGrow(layout, "a", "up", 4, NUMBER)), ["a 0,0 1×1"]);
     assert.deepEqual(cells(keyGrow(layout, "a", "left", 4, NUMBER)), ["a 0,0 1×1"]);
   });
 

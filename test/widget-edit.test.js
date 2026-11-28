@@ -189,10 +189,10 @@ test("Change type keeps the name and the source, resets Show and fits the size",
   assert.deepEqual(list.show, TYPES.issueList.showDefaults);
   assert.deepEqual([list.x, list.y, list.w, list.h], [2, 0, 2, 2]);
   assert.equal(widget.type, "count", "the widget given is not changed");
-  // Back down to a number: the size shrinks to fit.
+  // Back down to a number: the width shrinks to fit, the height stays (a number grows as tall as a list).
   assert.deepEqual(
     [changeType({ ...list, w: 4, h: 5 }, "count").w, changeType({ ...list, w: 4, h: 5 }, "count").h],
-    [2, 1],
+    [2, 5],
   );
   // A source the new type doesn't take is dropped.
   assert.equal(
@@ -224,7 +224,9 @@ test("the draft is saved cleaned, and only a real edit counts as a change", () =
   const edited = { ...original, name: "Reviews", show: { ...original.show, sort: "oldest" } };
   assert.equal(widgetChanged(original, edited), true);
   assert.deepEqual(changedParts(original, edited), ["name", "show"]);
-  assert.deepEqual(changedParts(original, changeType(original, "count")), ["type", "show", "size"]);
+  assert.deepEqual(changedParts(original, changeType(original, "count")), ["type", "show"]);
+  const wide = { ...original, w: 4 };
+  assert.deepEqual(changedParts(wide, changeType(wide, "count")), ["type", "show", "size"]);
   const workflow = cleanWidget({
     type: "action",
     source: {
