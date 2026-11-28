@@ -252,6 +252,21 @@ describe("resolveSource", () => {
     });
   });
 
+  it("asks a 2×2 Action process's last runs for its strip, in its spec and key", () => {
+    const config = settings();
+    const action = (w, h, show) => ({ type: "action", w, h, show, source: { kind: "workflow", workflow: "n.yml" } });
+    assert.equal(resolveSource(action(1, 1), CORE, config).runs, undefined);
+    assert.equal(resolveSource(action(2, 1), CORE, config).runs, undefined);
+    assert.equal(resolveSource(action(2, 2), CORE, config).runs, 10);
+    assert.equal(resolveSource(action(2, 2, { runs: 5 }), CORE, config).runs, 5);
+    assert.equal(resolveSource(action(2, 2, { runs: 0 }), CORE, config).runs, undefined);
+    const keys = [action(1, 1), action(2, 1), action(2, 2)].map((widget) =>
+      sourceKey(resolveSource(widget, CORE, config)),
+    );
+    assert.equal(keys[0], keys[1]);
+    assert.notEqual(keys[1], keys[2]);
+  });
+
   it("reads a statistics widget's breakdown from its Show options", () => {
     const config = settings();
     const widget = (show) => ({ ...searchWidget("statistics", "is:issue type:Bug"), show });
@@ -294,6 +309,21 @@ describe("sourceKey and collectSpecs", () => {
     const list = sourceKey(resolveSource(searchWidget("prList", "is:pr author:@me"), "*", config));
     const narrowed = sourceKey(resolveSource(searchWidget("prList", "is:pr author:@me"), CORE, config));
     assert.equal(new Set([count, list, narrowed]).size, 3);
+  });
+
+  it("asks a 2×1 Count card's first two rows, in its Show's order, in its spec and key", () => {
+    const config = settings();
+    const card = (w, show) => ({ ...searchWidget("count", "is:issue label:triage"), w, h: 1, show });
+    const small = resolveSource(card(1), CORE, config);
+    assert.equal(small.rows, undefined);
+    assert.deepEqual(resolveSource(card(2), CORE, config).rows, { first: 2, order: "oldest" });
+    assert.deepEqual(resolveSource(card(2, { wide: "newest" }), CORE, config).rows, { first: 2, order: "newest" });
+    assert.equal(resolveSource(card(2, { wide: "none" }), CORE, config).rows, undefined);
+    const keys = [card(1), card(2), card(2, { wide: "newest" }), card(2, { wide: "none" })].map((widget) =>
+      sourceKey(resolveSource(widget, CORE, config)),
+    );
+    assert.equal(new Set(keys).size, 3);
+    assert.equal(keys[0], keys[3]);
   });
 
   it("collects each distinct source once, leaving out what can't be fetched", () => {
@@ -508,6 +538,132 @@ describe("loadOne, through data.js with gh stubbed", () => {
     assert.match(data.url, /github\.com\/search/);
   });
 
+  it("counts a 2×1 card's search and fetches its first two rows in one search, sorted its way", async () => {
+    const node = (number, updatedAt) => ({
+      __typename: "Issue",
+      number,
+      title: `Issue ${number}`,
+      url: `https://github.com/acme/core/issues/${number}`,
+      updatedAt,
+      repository: { nameWithOwner: "acme/core" },
+    });
+    answerGraphql({
+      "first: $first": {
+        search: { issueCount: 9, nodes: [node(3, "2026-01-01T00:00:00Z"), node(5, "2026-02-01T00:00:00Z")] },
+      },
+    });
+    const widget = { ...searchWidget("count", "is:issue label:triage sort:created-desc"), w: 2, h: 1 };
+    const data = await loadOne(resolveSource(widget, CORE, settings()), settings());
+    assert.equal(data.count, 9);
+    assert.deepEqual(
+      data.rows.map((row) => [row.kind, row.repo, row.number, row.updatedAt]),
+      [
+        ["issue", "acme/core", 3, Date.parse("2026-01-01T00:00:00Z")],
+        ["issue", "acme/core", 5, Date.parse("2026-02-01T00:00:00Z")],
+      ],
+    );
+    assert.deepEqual(sent("searchQuery"), ["repo:acme/core is:issue label:triage sort:updated-asc"]);
+    assert.deepEqual(sent("first"), ["2"]);
+  });
+
+  it("reads a workflow's latest run, and at 2×2 its last runs, newest first", async () => {
+    const run = (id, event, status, conclusion, day) => ({
+      id,
+      event,
+      status,
+      conclusion,
+      created_at: `2026-11-${day}T06:00:00Z`,
+      html_url: `https://github.com/acme/core/actions/runs/${id}`,
+    });
+    const workflowRuns = [
+      run(9, "schedule", "in_progress", null, 28),
+      run(8, "push", "completed", "success", 27),
+      run(7, "schedule", "completed", "timed_out", 27),
+      run(6, "schedule", "completed", "success", 26),
+      run(5, "schedule", "completed", "cancelled", 25),
+    ];
+    globalThis.herdrStub.calls = [];
+    globalThis.herdrStub.exec = async (_cmd, args) => {
+      const path = args[1];
+      const body = path.includes("/jobs") ? { jobs: [] } : { workflow_runs: workflowRuns };
+      return { code: 0, stdout: JSON.stringify(body), stderr: "" };
+    };
+    const source = { kind: "workflow", workflow: "nightly.yml" };
+    const small = await loadOne(resolveSource({ type: "action", w: 1, h: 1, source }, CORE, settings()), settings());
+    assert.deepEqual(Object.keys(small).sort(), ["at", "checks", "overall", "url"]);
+    assert.equal(small.overall, "running");
+    assert.match(globalThis.herdrStub.calls[0][1][1], /per_page=20$/);
+    globalThis.herdrStub.calls = [];
+    const big = await loadOne(
+      resolveSource({ type: "action", w: 2, h: 2, source, show: { runs: 3 } }, CORE, settings()),
+      settings(),
+    );
+    assert.equal(big.overall, small.overall);
+    assert.equal(big.url, small.url);
+    assert.deepEqual(big.runs, [
+      {
+        conclusion: "running",
+        at: Date.parse("2026-11-28T06:00:00Z"),
+        url: "https://github.com/acme/core/actions/runs/9",
+      },
+      {
+        conclusion: "failure",
+        at: Date.parse("2026-11-27T06:00:00Z"),
+        url: "https://github.com/acme/core/actions/runs/7",
+      },
+      {
+        conclusion: "success",
+        at: Date.parse("2026-11-26T06:00:00Z"),
+        url: "https://github.com/acme/core/actions/runs/6",
+      },
+    ]);
+  });
+
+  it("gives each board item the time it entered its status, from the page it already reads", async () => {
+    const issue = (number) => ({
+      __typename: "Issue",
+      id: `I${number}`,
+      number,
+      title: `Issue ${number}`,
+      url: `https://github.com/acme/web/issues/${number}`,
+      state: "OPEN",
+      issueType: null,
+      milestone: null,
+      repository: { nameWithOwner: "acme/web" },
+      assignees: { nodes: [] },
+      closedByPullRequestsReferences: { nodes: [] },
+    });
+    answerGraphql({
+      "items(first: 100": {
+        owner: {
+          projectV2: {
+            id: "P",
+            statusMeta: null,
+            iterationMeta: null,
+            items: {
+              totalCount: 2,
+              pageInfo: { hasNextPage: false, endCursor: null },
+              nodes: [
+                { id: "a", status: { name: "In Progress", updatedAt: "2026-11-20T08:00:00Z" }, content: issue(1) },
+                { id: "b", status: null, content: issue(2) },
+              ],
+            },
+          },
+        },
+      },
+    });
+    const widget = { type: "issueList", source: { kind: "board", filter: "is:open" } };
+    const data = await loadOne(resolveSource(widget, WEB, settings()), settings());
+    assert.deepEqual(
+      data.items.map((item) => [item.number, item.status, item.since]),
+      [
+        [1, "In Progress", Date.parse("2026-11-20T08:00:00Z")],
+        [2, null, null],
+      ],
+    );
+    assert.equal(globalThis.herdrStub.calls.length, 1, "one page, no query per item");
+  });
+
   it("looks up the next milestone it doesn't know, once per run", async () => {
     answerGraphql({
       "milestones(states: OPEN": {
@@ -656,10 +812,40 @@ describe("demoFetcher", () => {
     assert.equal(typeof data[1].count, "number");
     assert.ok(data[2].total > 0);
     assert.ok(data[3].items.length > 0 && data[3].byStatus);
+    assert.ok(
+      data[3].items.some((item) => Number.isFinite(item.since)),
+      "in-flight items know their time in status",
+    );
     assert.equal(data[4].overall, "failure");
     assert.ok(data[5].list.length > 0);
     assert.ok(data[6].repos.length > 0);
     assert.ok(data[7].items.length > 0);
     assert.equal(globalThis.herdrStub.calls.length, 0);
+  });
+
+  it("gives a 2×2 Action process its last runs", async () => {
+    const { demoFetcher } = await import("../mods/alp/sources.js");
+    const { demoConfig } = await import("../mods/alp/demo-data.js");
+    const { config } = demoConfig();
+    const website = config.workspaces.find((ws) => ws.name === "Website");
+    const widget = { type: "action", w: 2, h: 2, source: { kind: "workflow", workflow: "nightly.yml" } };
+    const data = await demoFetcher(resolveSource(widget, website, config), config);
+    assert.equal(data.runs.length, 10);
+    assert.equal(data.runs[0].conclusion, data.overall);
+    assert.ok(data.runs[0].at > data.runs[1].at);
+    const small = await demoFetcher(resolveSource({ ...widget, h: 1 }, website, config), config);
+    assert.equal(small.runs, undefined);
+  });
+
+  it("gives a 2×1 Count card its first rows", async () => {
+    const { demoFetcher } = await import("../mods/alp/sources.js");
+    const { demoConfig } = await import("../mods/alp/demo-data.js");
+    const { config } = demoConfig();
+    const widget = { ...searchWidget("count", "is:pr is:open author:@me"), w: 2, h: 1, show: { wide: "newest" } };
+    const data = await demoFetcher(resolveSource(widget, "*", config), config);
+    assert.ok(data.rows.length > 0 && data.rows.length <= 2);
+    assert.ok(data.rows.length < 2 || data.rows[0].updatedAt >= data.rows[1].updatedAt);
+    const small = await demoFetcher(resolveSource({ ...widget, w: 1 }, "*", config), config);
+    assert.equal(small.rows, undefined);
   });
 });

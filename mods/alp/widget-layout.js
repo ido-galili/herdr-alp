@@ -4,6 +4,8 @@
 // grid rows a widget needs to show all of them (the grid's double-click "fit height"). No UI:
 // widgets.js draws what this works out, and `node --test` runs it.
 
+import { boardTerm } from "./board-terms.js";
+import { tokenize } from "./search-terms.js";
 import { TYPES, showOf } from "./widget-schema.js";
 
 /** A grid row's height and the gap between rows and columns, in pixels (DashRules). */
@@ -17,9 +19,10 @@ export const FRAME = { pad: 12, header: 22, headerGap: 8, tilePadX: 10, tilePadY
 
 /**
  * A list's lines, in pixels: a row (an issue, a PR, a repository), a group heading, the gap
- * between lines, and the "N more ↓" footer (with the gap over it).
+ * between lines, the "N more ↓" footer (with the gap over it), and a tall row: an issue row in a
+ * narrow column, its chips on a second line under its title.
  */
-export const LINE = { row: 28, heading: 22, gap: 2, footer: 18 };
+export const LINE = { row: 28, heading: 22, gap: 2, footer: 18, tallRow: 48 };
 
 /** The number types: one grid row high, drawn as a tile. */
 const NUMBER_TYPES = new Set(["count", "statistics", "action"]);
@@ -50,11 +53,12 @@ export const bodyHeight = (h) => Math.max(0, cellHeight(h) - 2 * FRAME.pad - FRA
 
 /**
  * One line's height.
- * @param {{ kind: "row" | "heading" | "band", px?: number }} line A row, a heading, or a band of
- *   its own height (a progress band, an error line).
+ * @param {{ kind: "row" | "heading" | "band", px?: number }} line A row (a tall one gives its
+ *   `px`), a heading, or a band of its own height (a progress band, an error line).
  * @returns {number} Pixels.
  */
-const lineHeight = (line) => (line.kind === "heading" ? LINE.heading : line.kind === "band" ? line.px : LINE.row);
+const lineHeight = (line) =>
+  line.kind === "heading" ? LINE.heading : line.kind === "band" ? line.px : (line.px ?? LINE.row);
 
 /**
  * The height lines take stacked, with the gaps between them.
@@ -198,6 +202,144 @@ export function sourceWorkspace(widget, context) {
 }
 
 /**
+ * Whether a search or board filter keeps a single milestone (`milestone:v2.4`, a filled
+ * `milestone:@next`), so a milestone chip on its rows would say what the header says.
+ * @param {string | null | undefined} text The search or filter, tokens filled.
+ * @returns {boolean}
+ */
+export function oneMilestone(text) {
+  return tokenize(text ?? "")
+    .map(boardTerm)
+    .some((term) => term.field === "milestone" && !term.negated && term.values.length === 1);
+}
+
+/**
+ * The repository a widget's rows leave their repository chip out for: the one they are all in when
+ * the scope says so (a search with one `repo:` term, or the account's one picked repository on All
+ * repos), else the workspace's own (a board's workspace, the one a search's Where names, or the
+ * shown one).
+ * @param {object} widget The widget.
+ * @param {object | undefined} data The source's data: `{ query }` or a board's `{ items, filter }`.
+ * @param {{ config?: object, workspace?: object | null }} [context] The settings and the shown workspace.
+ * @returns {string | null} The repository, `owner/name`, or null when the rows may be in several.
+ */
+export function scopeRepo(widget, data, context = {}) {
+  if (Array.isArray(data?.items) || widget.source?.kind === "board") {
+    return sourceWorkspace(widget, context)?.repo ?? null;
+  }
+  const repos = tokenize(data?.query ?? widget.source?.query ?? "")
+    .filter((token) => /^repo:[^,]+$/i.test(token))
+    .map((token) => token.slice("repo:".length));
+  if (repos.length) return repos.length === 1 ? repos[0] : null;
+  const where = widget.source?.where;
+  if (where && typeof where === "object") return sourceWorkspace(widget, context)?.repo ?? null;
+  if (context.workspace) return context.workspace.repo ?? null;
+  const account = context.config?.account;
+  const picked = Array.isArray(account?.repos)
+    ? account.repos.filter((repo) => !(account.exclude ?? []).includes(repo))
+    : [];
+  return picked.length === 1 ? picked[0] : null;
+}
+
+/**
+ * The chips an Issue list's rows show: under 3 columns its faces and first linked PR; from 3,
+ * every one of its Show `rows` and the repository, milestone and status (the one it groups by
+ * left out).
+ * @param {object} show The widget's Show options.
+ * @returns {{ compact: string[], spread: string[] }}
+ */
+export function issueFields(show) {
+  const rows = show.rows ?? [];
+  const compact = rows.filter((field) => field === "faces" || field === "pr");
+  const spread = [...rows, "repo", "milestone", "status"].filter((field) => field !== show.groupBy);
+  return { compact, spread };
+}
+
+/**
+ * What an Issue list's rows draw: their chips (`issueFields`), the repository they leave out
+ * (`scopeRepo`), and whether the filter keeps one milestone (`oneMilestone`).
+ * @param {object} widget The widget.
+ * @param {object | undefined} data The source's data.
+ * @param {{ config?: object, workspace?: object | null }} [context] The settings and the shown workspace.
+ * @returns {{ compact: string[], spread: string[], homeRepo: string | null, oneMilestone: boolean }}
+ */
+export function issueRowFields(widget, data, context = {}) {
+  return {
+    ...issueFields(showOf(widget)),
+    homeRepo: scopeRepo(widget, data, context),
+    oneMilestone: oneMilestone(data?.filter ?? data?.query ?? widget.source?.filter ?? widget.source?.query),
+  };
+}
+
+/**
+ * What a Milestone widget's rows draw: under 3 columns their priority; from 3 their type, an
+ * epic's progress, the board status (when the issues aren't in status columns) and faces.
+ * @param {object | null} ws The workspace, for its board.
+ * @param {boolean} columns Whether the issues stand in status columns.
+ * @returns {{ compact: string[], spread: string[], homeRepo: null, oneMilestone: boolean }}
+ */
+export function milestoneRowFields(ws, columns) {
+  return {
+    compact: ["priority"],
+    spread: ["type", "epic", ...(ws?.board && !columns ? ["status"] : []), "faces"],
+    homeRepo: null,
+    oneMilestone: true,
+  };
+}
+
+/** The chips an issue row draws after its title, in order. */
+const CHIP_ORDER = ["epic", "priority", "repo", "milestone", "status", "since", "pr"];
+
+/**
+ * The chips one issue row draws, by name. In one line: under 3 columns the `compact` ones, from 3
+ * the `spread` ones, faces and the type before the title and the rest after it. `stacked` (a
+ * narrow column, where a list's groups stand side by side) keeps the title its room: the faces
+ * stay before it, and every other chip of either set goes on a second line under it (`below`),
+ * less the ones the column doesn't need: the repository its scope is in and a milestone its
+ * filter keeps.
+ * @param {object} issue The issue: a search row, a board item or a milestone's issue.
+ * @param {{ compact: string[], spread: string[], homeRepo?: string | null, oneMilestone?: boolean }} fields
+ *   From `issueRowFields` or `milestoneRowFields`.
+ * @param {number} w The grid columns the row spans.
+ * @param {boolean} [stacked] Whether the row is in a narrow column.
+ * @returns {{ faces: number, lead: string[], chips: string[], below: boolean }} `faces`: how many
+ *   faces lead (an issue with nobody on it gets one empty face); `lead`: the chips before the
+ *   title; `chips`: those after it, or under it when `below`.
+ */
+export function rowChips(issue, fields, w, stacked = false) {
+  const wide = w >= SPREAD.chips;
+  const on = new Set(stacked ? [...fields.spread, ...fields.compact] : wide ? fields.spread : fields.compact);
+  const has = {
+    type: Boolean(issue.type),
+    epic: issue.type === "Epic" && issue.subIssues?.total > 0,
+    priority: Boolean(issue.priority),
+    repo: Boolean(issue.repo) && issue.repo !== (fields.homeRepo ?? null),
+    milestone: Boolean(milestoneOf(issue)) && !(stacked && fields.oneMilestone),
+    status: Boolean(issue.status),
+    since: Number.isFinite(issue.since),
+    pr: (issue.prs ?? []).length > 0,
+  };
+  const people = Math.max(1, loginsOf(issue).length);
+  const faces = on.has("faces") && Array.isArray(issue.assignees) ? Math.min(wide ? 3 : 1, people) : 0;
+  const after = CHIP_ORDER.filter((field) => on.has(field) && has[field]);
+  const typed = on.has("type") && has.type;
+  if (stacked) {
+    const chips = typed ? ["type", ...after] : after;
+    return { faces, lead: [], chips, below: chips.length > 0 };
+  }
+  return { faces, lead: typed ? ["type"] : [], chips: after, below: false };
+}
+
+/**
+ * A row's line in a narrow column: tall when its chips go under its title.
+ * @param {{ kind: string, item?: object }} line A line from `groupLines`.
+ * @param {object} fields From `issueRowFields` or `milestoneRowFields`.
+ * @returns {{ kind: string, item?: object, px?: number }} The line, with `px` when it is tall.
+ */
+const stackedLine = (line, fields) =>
+  line.kind === "row" && rowChips(line.item, fields, 1, true).below ? { ...line, px: LINE.tallRow } : line;
+
+/**
  * Values in a known order first, then the others as they come, then the "none" value last.
  * @param {string[]} known The order to keep.
  * @param {string[]} present The values the items hold, in their order.
@@ -212,16 +354,55 @@ function ordered(known, present, none) {
 }
 
 /**
+ * What an Issue list keeps by status and type, and its order, from its Show options: `statuses`
+ * (a list keeps only the open issues in those statuses, in that order), `excludeTypes` and
+ * `sort`. A Team in flight widget whose Show leaves them out (saved before the preset carried
+ * them) keeps the workspace's in-flight statuses and excluded types, the longest in their status
+ * first, as its card did.
+ * @param {object} widget The widget.
+ * @param {object | null} ws The workspace its board is, for a Team in flight without its own.
+ * @returns {{ statuses: string[] | null, excludeTypes: string[], sort: string | null }}
+ *   `statuses` null for every one; `sort` "inStatus" or null for the source's order.
+ */
+export function issueKeeps(widget, ws) {
+  const own = widget.show ?? {};
+  const show = showOf(widget);
+  const inFlight = widget.preset === "inFlight" ? (ws?.inFlight ?? null) : null;
+  const statuses = own.statuses === undefined && inFlight ? inFlight.statuses : show.statuses;
+  const excludeTypes = own.excludeTypes === undefined && inFlight ? inFlight.excludeTypes : show.excludeTypes;
+  const sort = own.sort === undefined && inFlight ? "inStatus" : show.sort;
+  return {
+    statuses: Array.isArray(statuses) ? statuses : null,
+    excludeTypes: Array.isArray(excludeTypes) ? excludeTypes : [],
+    sort: sort === "inStatus" ? sort : null,
+  };
+}
+
+/**
+ * Items the longest in their status first: the earliest `since` first, those without one after,
+ * each keeping its place among equals.
+ * @param {Array<{ since?: number | null }>} items The items.
+ * @returns {object[]} A sorted copy.
+ */
+export function longestInStatus(items) {
+  const at = (item) => (Number.isFinite(item.since) ? item.since : Infinity);
+  return [...items].sort((a, b) => (at(a) === at(b) ? 0 : at(a) < at(b) ? -1 : 1));
+}
+
+/**
  * An issue list's groups: its items (a search's rows, or a board's items) grouped by the widget's
  * `groupBy` in a stable order, with hidden statuses left out.
  *
  * - "status": board status. A search's rows go in the workspaces' status order, each hidden when
  *   its status is in its own workspace's `mineHidden` (as Your issues does); a board's items in
  *   their workspace's order, hiding its `mineHidden`. `hideGroups` (a list) hides those instead.
- *   Team in flight (the `inFlight` preset with the default `hideGroups`) keeps the board's open
- *   issues in its in-flight statuses, in their order, its excluded types left out, as its card did.
+ *   With Show `statuses` (`issueKeeps`; Team in flight's are its in-flight statuses) only the
+ *   open issues in those statuses are kept, in their order, and `mineHidden` doesn't apply.
  * - "milestone", "assignee", "label": one group per value, the items without one last.
  * - null: one group with no heading.
+ *
+ * Show `excludeTypes` leaves those issue types out, whatever the grouping, and `sort: "inStatus"`
+ * puts each group's longest in their status first.
  * @param {object} widget The widget.
  * @param {object | undefined} data The source's data: `{ rows }` or `{ items }`.
  * @param {{ config?: object, workspace?: object | null }} context The settings and the shown workspace.
@@ -240,28 +421,21 @@ export function issueGroups(widget, data, context = {}) {
     ? (ws?.statuses ?? [])
     : [...new Set(workspaces.flatMap((each) => (each.board ? each.statuses : [])))];
   const explicit = Array.isArray(show.hideGroups) ? show.hideGroups : null;
-  let hidden = 0;
-  if (board && widget.preset === "inFlight" && !explicit && ws?.inFlight) {
-    const kept = items.filter(
-      (item) =>
-        item.kind !== "pr" &&
-        item.state !== "CLOSED" &&
-        ws.inFlight.statuses.includes(item.status) &&
-        !(ws.inFlight.excludeTypes ?? []).includes(item.type),
-    );
-    hidden = items.length - kept.length;
-    items = kept;
-    order = ws.inFlight.statuses;
-  } else if (show.groupBy === "status" || explicit) {
-    const hides = (item) => {
-      if (explicit) return explicit.includes(item.status ?? NO_STATUS);
+  const keeps = issueKeeps(widget, board ? ws : (context.workspace ?? null));
+  const hides = (item) => {
+    if (keeps.excludeTypes.includes(item.type)) return true;
+    if (keeps.statuses) {
+      if (item.kind === "pr" || item.state === "CLOSED" || !keeps.statuses.includes(item.status)) return true;
+    } else if (show.groupBy === "status" && !explicit) {
       const own = board ? ws : workspaces.find((each) => each.name === item.workspace);
-      return Boolean(own?.mineHidden?.includes(item.status));
-    };
-    const kept = items.filter((item) => !hides(item));
-    hidden = items.length - kept.length;
-    items = kept;
-  }
+      if (own?.mineHidden?.includes(item.status)) return true;
+    }
+    return Boolean(explicit?.includes(item.status ?? NO_STATUS));
+  };
+  const kept = items.filter((item) => !hides(item));
+  const hidden = items.length - kept.length;
+  items = keeps.sort === "inStatus" ? longestInStatus(kept) : kept;
+  if (keeps.statuses) order = keeps.statuses;
   const keysOf = {
     status: (item) => [item.status ?? NO_STATUS],
     milestone: (item) => [milestoneOf(item) ?? "No milestone"],
@@ -440,9 +614,13 @@ export function listLayout(widget, result, w, h, context = {}) {
     case "issueList": {
       const { groups } = issueGroups(widget, data, context);
       if (spread && groups.length > 1 && groups.every((group) => group.title)) {
+        const fields = issueRowFields(widget, data, context);
         return {
           band: 0,
-          columns: groups.map((group, index) => [...(index ? [] : errorBand), ...groupLines([group])]),
+          columns: groups.map((group, index) => [
+            ...(index ? [] : errorBand),
+            ...groupLines([group]).map((line) => stackedLine(line, fields)),
+          ]),
         };
       }
       return column(groupLines(groups));
@@ -450,8 +628,12 @@ export function listLayout(widget, result, w, h, context = {}) {
     case "milestone": {
       const view = milestoneView(data, milestonePick(widget, context.pick), context.noMilestone);
       const band = view.shown ? (h >= 4 ? (view.shown.none ? BAND.none : BAND.full) : BAND.compact) : 0;
-      const groups = spread ? milestoneColumns(view, sourceWorkspace(widget, context), showOf(widget)) : view.groups;
-      if (spread && groups.length > 1) return { band, columns: groups.map((group) => groupLines([group])) };
+      const ws = sourceWorkspace(widget, context);
+      const groups = spread ? milestoneColumns(view, ws, showOf(widget)) : view.groups;
+      if (spread && groups.length > 1) {
+        const fields = milestoneRowFields(ws, true);
+        return { band, columns: groups.map((group) => groupLines([group]).map((line) => stackedLine(line, fields))) };
+      }
       return { band, columns: [groupLines(view.groups)] };
     }
     case "today": {
