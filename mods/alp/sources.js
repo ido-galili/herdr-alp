@@ -1,4 +1,4 @@
-// The custom dashboards' data, loaded by source (package 16, task 16.8). No UI.
+// The custom dashboards' data, loaded by source. No UI.
 //
 // A widget names a source (a search, a board filter, a workflow, ...). `resolveSource` turns it
 // into a concrete fetch spec for the scope on show: `{workspace}` and `{milestone}` filled, Where

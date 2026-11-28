@@ -136,13 +136,13 @@ the Overview starts on all your repositories, with a card that offers to add a w
     Tab between widgets, arrows move the focused one a cell, ⇧ and an arrow resize it, ⌫
     removes it and ↵ opens its settings. Add widget opens a panel beside the grid that stays
     open while you add: every type, each with its presets and a Blank one; a new widget lands
-    in the first free spot its size fits, with a purple ring. Any widget can be added twice,
+    in the first free spot its size fits, with a purple ring, and the tab scrolls to it. Any widget can be added twice,
     except Today, once per layout. A widget that reads one workspace (Milestone, say) opens its
     settings by itself on All repos, to pick it. "Added Milestone · Undo" or "Removed Milestone
     · Undo" in the bar undoes the last add or remove. Done writes the layout once; Cancel drops
     every change since Edit; Reset to default (it asks first) puts back the layout Alp ships.
     Leaving the tab keeps your edits for when you come back without saving them. On a narrow
-    tab edit mode only reorders.
+    tab edit mode only reorders, and the bar takes two lines.
   - **Saving:** an edited layout is saved in `~/.config/alp/settings.json` under `dashboards`,
     by view (`dashboard` is the Overview) and then by scope (`*` for All repos, else the
     workspace's name). Only edited layouts are written; a missing one is the default, so a
@@ -216,7 +216,8 @@ the Overview starts on all your repositories, with a card that offers to add a w
   layout you're looking at first, and each widget updates as its search returns ("Refreshing…"
   until they all have); then, in the background, the boards and every other layout (All repos
   and each workspace), a few at a time. Widgets with the same search share one request, and a
-  count asks GitHub for the number only. Switching workspace draws at once from the cache. Adding
+  count asks GitHub for the number only. A widget that reads the next milestone (Team in
+  flight) waits for it, so it is fetched once. Switching workspace draws at once from the cache. Adding
   a widget, or saving one widget's filter or settings, fetches only that widget; Done fetches
   nothing.
 - **Today** lives in Basecamp's Today tab (the `alp-daypack` mod), its open count on the tab: the
@@ -262,7 +263,7 @@ then a page per workspace and "+ Add workspace", then **Alp** › [Updates](#upd
 | Local folders | each repository's clone, where its Claude buttons open; clones found under `~/projects`, `~/code` and the like are offered |
 | Claude buttons | what they type into the new Claude tab. `{repo}` and `{number}` are filled in; a `/command` works too |
 | Card filters | the filters in one list, each with an Edit button that opens the same filter dialog the Overview's widgets open (its Save writes that one filter at once, not through the Save bar): Waiting for your review, Your open PRs and Your issues, then each workspace's Open bugs, Triage bugs and Open PRs (`queries.prs`, `is:pr is:open` by default; the repository and a sort are added). These are the searches the default layouts read; a widget on an edited layout keeps its own search in the layout |
-| Workspace: *name* | its name, repository and project board, then sections that fold, each with a line saying what it is set to: Board columns (per status: what it means and whether the Board shows it; "More per-status options" adds hidden from Your issues and on hold; the status and iteration fields), Nightly (the workflow, its branch and the runs that count), Bugs and triage, Milestone issues (what the Milestone card lists under Issues) and Customer issues |
+| Workspace: *name* | its name, repository and project board, then sections that fold, each with a line saying what it is set to: Board columns (per status: what it means and whether the Board shows it; "More per-status options" adds hidden from Your issues and on hold; the status and iteration fields), Nightly (the workflow, its branch and the runs that count), Bugs and triage, Milestone issues (what the Milestone widget lists under Issues) and Customer issues |
 
 Nightly checks (one row per job or step) are edited in the file: see
 `mods/alp/settings.example.json` for every key. A file in the earlier one-repo shape

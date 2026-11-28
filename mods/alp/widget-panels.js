@@ -1,8 +1,8 @@
-// The custom dashboards' edit-mode panels (package 16, task 16.9): the Add widget drawer, a
+// The custom dashboards' edit-mode panels: the Add widget drawer, a
 // widget's settings panel, and the rename field drawn in a widget's title row. widget-edit.js
 // works out what they show; this file draws it.
 //
-// Mounting them (part Y, in main.js): draw `AddWidgetPanel(...)` or a `WidgetSettings`'s
+// Mounting them (main.js does): draw `AddWidgetPanel(...)` or a `WidgetSettings`'s
 // `render(...)` at the dashboard's right edge while edit mode is on; both fill the height they
 // are given and are 340 px wide. `AddWidgetPanel` keeps nothing: which type is open and the search
 // text are the caller's props. A `WidgetSettings` keeps the draft it edits, so keep the one you

@@ -1,6 +1,6 @@
-// The custom dashboards' grid view (package 16, 16.4 and the edit bar of 16.5): a layout's widgets
+// The custom dashboards' grid view and its edit bar: a layout's widgets
 // placed absolutely on a grid, 4 columns wide and 2 narrow, rows 66 px and gaps 10 px. In edit
-// mode it adds the dashed cell guides, each widget's chrome (grip, name, size badge, gear, ×, the
+// mode it adds the dashed cell guides, each widget's chrome (grip, size badge, gear, ×, the
 // resize corner), drag to move, the corner to resize, and the keyboard. The widgets' bodies come
 // from the caller (`renderWidget`), so this file draws no widget's content.
 //
@@ -8,13 +8,13 @@
 // hands every change to `onChange`; Done, Cancel, Reset, Add widget, a widget's settings and Undo
 // are the caller's, through the callbacks. See `DashboardView` for the props.
 //
-// Mounting it (16.6): keep one `new DashboardView()` on the Alp view, like `this.herdsCanvas`, and
+// Mounting it: keep one `new DashboardView()` on the Alp view, like `this.herdsCanvas`, and
 // draw `view.editBar(props)` in the workspace row's place and `view.render(props)` under it, with
 // `EditButton(...)` on the workspace row in view mode. Call `view.focus(cx)` from the Edit button's
 // handler so the keyboard goes to the dashboard's first widget at once.
 
 import { div } from "gpui-kit";
-import { h_flex, v_flex } from "gpui-base";
+import { h_flex } from "gpui-base";
 import { settings, theme } from "herdr";
 import { COLUMNS, clampToLimits, fitHeight, move, narrow, readingOrder, remove, resize } from "./dashboard-grid.js";
 import {
@@ -32,33 +32,26 @@ import {
   orderOf,
   reorder,
   rowCount,
-  rowsForHeight,
   sameCells,
   sizeAt,
   tabTarget,
 } from "./dashboard-drag.js";
 import { FRAME } from "./widget-layout.js";
-import { TYPES, widgetName } from "./widget-schema.js";
+import { TYPES } from "./widget-schema.js";
 import { ICONS, IconButton, TextButton, pressOnKey } from "./ui.js";
 
-/** A widget's padding, its title row's height and the gap under it: what `contentHeight` leaves out. */
-const PAD_X = 11;
-const PAD_Y = 9;
-const TITLE_H = 22;
-const BODY_GAP = 5;
+/** The height of a widget's title row (widget-layout.js `FRAME.header`), where the chrome sits. */
+const TITLE_H = FRAME.header;
 
-/** A widget's chrome, in pixels: its padding, title row, the gap under it and its border. */
-const CHROME_H = 2 * PAD_Y + TITLE_H + BODY_GAP + 2;
-
-/** A framed widget's padding (widget-layout.js `FRAME.pad`): where the chrome sits over its title row. */
-const FRAMED_INSET = FRAME.pad;
+/** A widget's padding (widget-layout.js `FRAME.pad`): where the chrome sits over its title row. */
+const CHROME_INSET = FRAME.pad;
 
 /**
- * The room the chrome takes at a framed widget's top right: its own width (the widget leaves it
+ * The room the chrome takes at a widget's top right: its own width (the widget leaves it
  * empty in edit mode, widget-layout.js `editRoom`) and its inset, which the title's click target
  * leaves.
  */
-const CHROME_W = FRAME.chrome + FRAMED_INSET;
+const CHROME_W = FRAME.chrome + CHROME_INSET;
 
 /** How long the size badge flashes when a resize reaches the widget's limit. */
 const FLASH_MS = 350;
@@ -76,28 +69,6 @@ const zoom = () => Number(settings().zoom) || 1;
  * @returns {{ min?: object, max?: object }} The limits; none for an unknown type.
  */
 const limitsOf = (widget) => TYPES[widget?.type]?.sizes ?? {};
-
-/**
- * The body a widget shows until the widget renderers (16.2–16.3) exist: its type and size, dim.
- * @param {object} widget The widget.
- * @param {{ w: number, h: number }} size Its size, in cells.
- * @returns {object} The body.
- */
-export function PlaceholderBody(widget, { w, h }) {
-  const t = theme();
-  return v_flex()
-    .size_full()
-    .justify_center()
-    .gap(2)
-    .text_size(11.5)
-    .text_color(t.dim)
-    .child(
-      div()
-        .truncate()
-        .child(TYPES[widget.type]?.label ?? widget.type ?? "Widget"),
-    )
-    .child(div().text_size(10.5).child(`${w}×${h} cells`));
-}
 
 /**
  * The Edit button view mode shows on the workspace row: it turns the shown dashboard's edit mode
@@ -188,11 +159,11 @@ const KeepPress = (child) =>
  *   a new array here (Add widget, Undo, Reset, Cancel) replaces the view's draft; the same array
  *   back (the one `onChange` gave) changes nothing.
  * - `editing` (boolean): edit mode.
- * - `renderWidget(widget, { w, h, wide, editing })`: the widget's body at its size in cells
- *   (during a resize, the size being dragged to). It may return an element, or
- *   `{ body, extras }` where `extras` are elements for the right of the title row in view mode
- *   (a filter button, say). In edit mode the body is dimmed and its presses go to the drag, so a
- *   renderer needn't turn its buttons off. Missing: `PlaceholderBody`.
+ * - `renderWidget(widget, { w, h, wide, editing })`: the whole widget at its size in cells (during
+ *   a resize, the size being dragged to), its frame and title included, as widgets.js draws it.
+ *   The view draws no frame of its own: in view mode the widget alone, in edit mode the widget
+ *   dimmed with the chrome (grip, size badge, gear, ×) over its top right corner and the resize
+ *   corner. Its presses go to the drag then, so a renderer needn't turn its buttons off.
  * - `title` (string), `subtitle` (string, optional): "Editing <title>" and a dim "· <subtitle>"
  *   in the edit bar, e.g. "Overview" and "Herdr core".
  * - `wide` (boolean, optional): whether the tab is wide (4 columns). Missing: the grid's own width
@@ -200,17 +171,10 @@ const KeepPress = (child) =>
  * - `id` (string, optional): the element ids' prefix, unique per dashboard shown. Default "dash".
  * - `hasSettings(widget)` (optional): whether it shows the gear (and ↵ opens settings).
  *   Default: every widget.
- * - `contentHeight(widget, { w, wide })` (optional): the pixels the widget's body needs to show all
- *   its rows, for a double-click on the resize corner. Null or missing: the double-click does
- *   nothing.
  * - `newId` (string, optional): a widget just added, which gets the purple ring.
- * - `framed` (boolean, optional): `renderWidget` draws the whole cell, its frame and title
- *   included (widgets.js does). The view then draws no title row or border of its own: in view
- *   mode the widget alone, in edit mode the widget dimmed with the chrome (grip, size badge, gear,
- *   ×) over its top right corner and the resize corner.
  * - `contentRows(widget, { w, wide })` (optional): the grid rows a widget needs to show all its
- *   rows, for the double-click on the resize corner; it wins over `contentHeight`.
- * - `onTitleClick(id, cx)` (optional, framed): a click on a widget's title in edit mode (a press
+ *   rows, for the double-click on the resize corner. Missing: the double-click does nothing.
+ * - `onTitleClick(id, cx)` (optional): a click on a widget's title in edit mode (a press
  *   that never moved), to rename it.
  * - `renaming` (string, optional) and `renameField(widget)`: the widget being renamed, and the
  *   field drawn over its title (presses on it don't start a drag, and the dashboard's keys leave
@@ -504,9 +468,7 @@ export class DashboardView {
    */
   fit(widget, cx) {
     const wide = this.isWide();
-    const rows = this.props.contentRows
-      ? this.props.contentRows(widget, { w: widget.w, wide })
-      : rowsForHeight(this.props.contentHeight?.(widget, { w: widget.w, wide }) + CHROME_H);
+    const rows = this.props.contentRows?.(widget, { w: widget.w, wide });
     if (!Number.isFinite(rows)) {
       cx.notify();
       return;
@@ -874,155 +836,7 @@ export class DashboardView {
   }
 
   /**
-   * One widget at its box: its title row (in edit mode with grip, size badge, gear and ×), its
-   * body, and in edit mode the resize corner and the purple ring when it's focused, new, lifted
-   * or being resized. In edit mode it is a Tab stop with the keyboard's handler.
-   * @param {object} t The theme.
-   * @param {string} id The ids' prefix.
-   * @param {object} widget The widget, at its shown cells.
-   * @param {{ left: number, top: number, width: number, height: number }} box Where it's drawn.
-   * @param {{ wide: boolean, editing?: boolean, lifted?: boolean }} options
-   * @returns {object} The widget, absolutely placed.
-   */
-  cell(t, id, widget, box, { wide, editing = false, lifted = false }) {
-    if (this.props.framed) return this.framedCell(t, id, widget, box, { wide, editing, lifted });
-    const props = this.props;
-    const resizing = this.drag?.moved && this.drag.kind === "resize" && this.drag.id === widget.id;
-    const lit = resizing || this.flash === widget.id;
-    const ringed = editing && (lifted || resizing || this.focused === widget.id || props.newId === widget.id);
-    const size = { w: widget.w, h: widget.h, wide, editing };
-    const drawn = props.renderWidget ? props.renderWidget(widget, size) : PlaceholderBody(widget, size);
-    const isPart = drawn && typeof drawn === "object" && "body" in drawn;
-    const body = isPart ? drawn.body : drawn;
-    const extras = isPart ? (drawn.extras ?? []) : [];
-    const key = `${id}-w-${widget.id}`;
-    const press = (kind) => (event, cx) => this.press(kind, widget, box, event, cx);
-    const handle = this.handles.get(widget.id);
-    const title = h_flex()
-      .flex_none()
-      .h(TITLE_H)
-      .gap(6)
-      .items_center()
-      .min_w(0)
-      .when(editing, (el) => el.child(div().flex_none().text_size(12).text_color(t.dim).child("⠿")))
-      .child(
-        div()
-          .min_w(0)
-          .flex_shrink_1()
-          .truncate()
-          .text_size(12)
-          .font_semibold()
-          .text_color(t.foreground)
-          .child(widgetName(widget)),
-      )
-      .child(div().flex_1())
-      .when(!editing, (el) => el.children(extras))
-      .when(editing, (el) =>
-        el
-          .child(
-            div()
-              .flex_none()
-              .px(5)
-              .rounded(4)
-              .text_size(10.5)
-              .font_semibold()
-              .bg(lit ? t.accent : t.hover)
-              .text_color(lit ? (t.accent_foreground ?? t.background) : t.muted)
-              .child(`${widget.w}×${widget.h}`),
-          )
-          .when(props.hasSettings?.(widget) !== false, (el) =>
-            el.child(
-              KeepPress(
-                IconButton(`${key}-gear`, ICONS.settings, (cx) => this.props.onOpenSettings?.(widget.id, cx), {
-                  tooltip: "Widget settings",
-                }),
-              ),
-            ),
-          )
-          .child(
-            KeepPress(
-              IconButton(`${key}-remove`, ICONS.close, (cx) => this.removeWidget(widget.id, cx), {
-                tooltip: "Remove from this dashboard",
-              }),
-            ),
-          ),
-      );
-    const content = div()
-      .relative()
-      .flex_1()
-      .min_h(0)
-      .overflow_hidden()
-      .when(!editing, (el) => el.child(body))
-      // In edit mode the body is dimmed and inert: a press on it starts the drag and goes no
-      // further, so its links and buttons don't react until Done.
-      .when(editing, (el) =>
-        el
-          .child(div().size_full().opacity(0.5).child(body))
-          .child(div().absolute().inset_0().on_mouse_down("left", press("move"))),
-      );
-    const frame = v_flex()
-      .id(key)
-      .absolute()
-      .left(1)
-      .top(1)
-      .w(box.width)
-      .h(box.height)
-      .px(PAD_X)
-      .py(PAD_Y)
-      .gap(BODY_GAP)
-      .overflow_hidden()
-      .rounded(9)
-      .border_1()
-      .border_color(ringed ? t.accent : editing ? t.muted : t.border)
-      .bg(t.background)
-      .when(lifted, (el) => el.shadow_lg().cursor_grabbing())
-      .when(editing && !lifted, (el) =>
-        el
-          .cursor_grab()
-          .tab_index(0)
-          .when(Boolean(handle), (el) => el.track_focus(handle))
-          .focus((style) => style.border_color(t.accent))
-          .on_key_down((event, cx) => this.key(event, cx, widget.id))
-          .on_mouse_down("left", press("move")),
-      )
-      .child(title)
-      .child(content)
-      .when(editing && !lifted, (el) =>
-        el.child(
-          div()
-            .id(`${key}-corner`)
-            .absolute()
-            .right(0)
-            .bottom(0)
-            .size(16)
-            .flex()
-            .items_end()
-            .justify_end()
-            .pr(3)
-            .pb(1)
-            .text_size(10)
-            .text_color(resizing ? t.accent : t.dim)
-            .cursor_nwse_resize()
-            .tooltip("Drag to resize · double-click to fit its rows")
-            .on_mouse_down("left", press("resize"))
-            .child("◢"),
-        ),
-      );
-    // The ring sits a pixel outside the border, so the content doesn't move when it shows; the
-    // wrapper is always there, so the widget keeps its place in the tree (and its focus).
-    return div()
-      .absolute()
-      .left(box.left - 1)
-      .top(box.top - 1)
-      .w(box.width + 2)
-      .h(box.height + 2)
-      .child(frame)
-      .when(ringed, (el) => el.child(div().absolute().inset_0().rounded(10).border_1().border_color(t.accent)));
-  }
-
-  /**
-   * One widget at its box when the renderer draws the whole cell (`framed`): in view mode the
-   * widget alone; in edit mode the widget dimmed and inert, the chrome over its top right corner
+   * One widget at its box, as the renderer draws it: in view mode the widget alone; in edit mode the widget dimmed and inert, the chrome over its top right corner
    * (grip, size badge, gear, ×), its title as a rename target, the resize corner, and the purple
    * ring when it's focused, new, lifted or being resized. In edit mode it is a Tab stop with the
    * keyboard's handler.
@@ -1033,11 +847,10 @@ export class DashboardView {
    * @param {{ wide: boolean, editing?: boolean, lifted?: boolean }} options
    * @returns {object} The widget, absolutely placed.
    */
-  framedCell(t, id, widget, box, { wide, editing = false, lifted = false }) {
+  cell(t, id, widget, box, { wide, editing = false, lifted = false }) {
     const props = this.props;
     const size = { w: widget.w, h: widget.h, wide, editing };
-    const drawn = props.renderWidget ? props.renderWidget(widget, size) : PlaceholderBody(widget, size);
-    const body = drawn && typeof drawn === "object" && "body" in drawn ? drawn.body : drawn;
+    const body = props.renderWidget?.(widget, size) ?? div();
     if (!editing) {
       return div().absolute().left(box.left).top(box.top).w(box.width).h(box.height).child(body);
     }
@@ -1053,8 +866,8 @@ export class DashboardView {
     const renaming = !lifted && props.renaming === widget.id ? (props.renameField?.(widget) ?? null) : null;
     const chrome = h_flex()
       .absolute()
-      .top(FRAMED_INSET)
-      .right(FRAMED_INSET)
+      .top(CHROME_INSET)
+      .right(CHROME_INSET)
       .w(FRAME.chrome)
       .h(TITLE_H)
       .gap(4)
@@ -1125,7 +938,7 @@ export class DashboardView {
             .left(0)
             .top(0)
             .w(Math.max(40, box.width - CHROME_W))
-            .h(FRAMED_INSET * 2 + TITLE_H)
+            .h(CHROME_INSET * 2 + TITLE_H)
             .tooltip("Drag to move · click to rename")
             .on_mouse_down("left", press("move", true)),
         ),
@@ -1135,9 +948,9 @@ export class DashboardView {
         el.child(
           div()
             .absolute()
-            .left(FRAMED_INSET - 4)
-            .top(FRAMED_INSET - 3)
-            .w(Math.max(80, box.width - CHROME_W - FRAMED_INSET))
+            .left(CHROME_INSET - 4)
+            .top(CHROME_INSET - 3)
+            .w(Math.max(80, box.width - CHROME_W - CHROME_INSET))
             .on_mouse_down("left", (_event, cx) => cx.stop_propagation())
             .child(renaming),
         ),

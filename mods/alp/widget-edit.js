@@ -1,5 +1,5 @@
-// What the custom dashboards' Add widget drawer and widget settings panel work out, as data
-// (package 16, task 16.9): which types and presets the drawer lists for a search, how many of a
+// What the custom dashboards' Add widget drawer and widget settings panel work out, as data:
+// which types and presets the drawer lists for a search, how many of a
 // type a layout has ("N here"), which presets the shown scope can't take and why, a Blank widget,
 // which types Change type… offers, the draft a settings panel edits and whether it changed, the
 // chips a widget's search offers, and Settings › Card filters' rows for the saved layouts. No UI:

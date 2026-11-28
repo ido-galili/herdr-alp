@@ -192,7 +192,7 @@ export function normalizeFiles(raw) {
  * @returns {object} `{ account, workspaces }` as the file would hold them.
  */
 function upgradeOneRepo(raw) {
-  const { repo, project, launch = {}, queries = {}, files, dashboards: _dashboards, ...rest } = raw;
+  const { repo, project, launch = {}, queries = {}, files: _files, dashboards: _dashboards, ...rest } = raw;
   const { folder, ...prompts } = launch;
   const { triage, prs, review, mine, myPrs } = queries;
   const workspace = {

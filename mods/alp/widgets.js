@@ -1,4 +1,4 @@
-// The custom dashboards' widgets, drawn (package 16, tasks 16.2 and 16.3): one render function per
+// The custom dashboards' widgets, drawn: one render function per
 // widget type, all called the same way, each drawing well at every size its type allows.
 //
 //   renderWidget(widget, { w, h, wide, editing, result, missing, ctx })
@@ -134,7 +134,7 @@ function seeAll(count) {
  * @property {(cx: object, options?: { workspace?: string, section?: string }) => void} [openSettings]
  *   Opens Alp's Settings (on a workspace, for a missing repository or board).
  * @property {(widget: object, cx: object) => void} [openWidgetSettings] Opens the widget's own
- *   settings (16.9), for a missing source or workspace.
+ *   settings, for a missing source or workspace.
  * @property {(widget: object) => object | null} [filter] The widget's filter icon (`FilterIcon`).
  * @property {(login: string) => string | null} [avatarPath] Where a person's avatar file is.
  * @property {{ pick?(widget: object): string | null | undefined, menuOpen?(widget: object): boolean,

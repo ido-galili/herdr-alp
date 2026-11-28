@@ -2286,7 +2286,7 @@ export default class AlpView extends View {
     const key = board ? "board" : "overview";
     const shownName = board?.shown ?? this.shownWorkspace()?.name ?? ALL_REPOS;
     const shown = workspaces.find((ws) => ws.name === shownName) ?? null;
-    const options = [...(board ? [] : [{ name: ALL_REPOS, label: "All repos", ws: null }])];
+    const options = board ? [] : [{ name: ALL_REPOS, label: "All repos", ws: null }];
     for (const ws of workspaces) options.push({ name: ws.name, label: ws.name, ws });
     const open = this.pickerOpen === key;
     const trigger = h_flex()
@@ -2958,7 +2958,6 @@ export default class AlpView extends View {
       id: "dash",
       layout,
       editing: Boolean(edit),
-      framed: true,
       wide,
       title: "Overview",
       subtitle: ws ? ws.name : "All repos",
