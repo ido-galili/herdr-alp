@@ -305,24 +305,41 @@ function menuItems(p) {
   ].filter(Boolean);
 }
 
+/** What each status tile says on hover. */
+const STATUS_TIP = { working: "Working", blocked: "Needs you", done: "Done", idle: "Idle" };
+
 /**
- * The red "!" a tab that needs you carries (a colour alone doesn't say it).
- * @param {object} t The theme.
- * @returns {object}
+ * A status as a small still tile: the status's colour on a tint of it, with a ring (working),
+ * "!" (Needs you), a check (done) or a hollow ring (idle). Nothing in it moves, so a working
+ * agent costs no redraws. The same tile is drawn by alp, alp-agents and alp-pane-agent.
+ * @param {Record<string, string>} t The theme.
+ * @param {string | null} status working, blocked, done or idle.
+ * @param {number} [size] The tile's side, in pixels.
+ * @returns {object | null} The tile, or null for no status.
  */
-function needsYou(t) {
-  return div()
-    .h(16)
-    .px(5)
-    .rounded(4)
-    .flex_none()
-    .flex()
-    .items_center()
-    .bg(`${t.blocked}26`)
-    .text_color(t.blocked)
-    .text_size(11)
-    .font_bold()
-    .child("!");
+function statusTile(t, status, size = 16) {
+  const glyph = Math.round(size * 0.62);
+  const tile = (color, fill) =>
+    div().size(size).flex_none().rounded(4).bg(fill).flex().items_center().justify_center().text_color(color);
+  if (status === "working")
+    return tile(t.working, `${t.working}26`).child(svg("mods/workspace-chrome/spinner.svg").size(glyph));
+  if (status === "blocked")
+    return tile(t.blocked, `${t.blocked}26`)
+      .text_size(Math.round(size * 0.66))
+      .font_bold()
+      .child("!");
+  if (status === "done") return tile(t.done, `${t.done}26`).child(svg(DONE_ICON).size(glyph));
+  if (status === "idle") {
+    const idle = t.idle ?? t.dim;
+    return tile(idle, `${idle}33`).child(
+      div()
+        .size(Math.round(size / 2))
+        .rounded_full()
+        .border(1.5)
+        .border_color(t.muted ?? idle),
+    );
+  }
+  return null;
 }
 
 /**
@@ -627,12 +644,8 @@ export default class Tabs extends View {
             }),
           ),
         )
-        .when(c.status === "working", (el) =>
-          el.child(svg("mods/workspace-chrome/spinner.svg").size(12).flex_none().text_color(t.working).spin(900)),
-        )
-        .when(c.status === "blocked", (el) => el.child(part("status", needsYou(t), "Needs you")))
-        .when(c.status === "done", (el) =>
-          el.child(part("status", svg(DONE_ICON).size(12).flex_none().text_color(t.done), "Done")),
+        .when(Boolean(STATUS_TIP[c.status]), (el) =>
+          el.child(part("status", statusTile(t, c.status), STATUS_TIP[c.status])),
         )
         .when(on, (el) =>
           el
@@ -674,7 +687,7 @@ export default class Tabs extends View {
       .text_color(t.muted)
       .child(measure ? "+99" : `+${hidden.length}`)
       // The hidden copy always has the "!", so there's room for it.
-      .when(measure || blocked, (d) => d.child(needsYou(t)));
+      .when(measure || blocked, (d) => d.child(statusTile(t, "blocked")));
     if (measure)
       return el.on_size_change((size, cx) => {
         const w = size.width / zoom();
@@ -789,15 +802,7 @@ export default class Tabs extends View {
                           .child(it.tab ? label(it.tab, lead) : it.label),
                       )
                       .when(it.tab?.zoomed, (el) => el.child(svg(ZOOMED_ICON).size(12).flex_none().text_color(t.muted)))
-                      .when(it.tab?.status === "working", (el) =>
-                        el.child(
-                          svg("mods/workspace-chrome/spinner.svg").size(12).flex_none().text_color(t.working).spin(900),
-                        ),
-                      )
-                      .when(it.tab?.status === "blocked", (el) => el.child(needsYou(t)))
-                      .when(it.tab?.status === "done", (el) =>
-                        el.child(svg(DONE_ICON).size(12).flex_none().text_color(t.done)),
-                      )
+                      .when(Boolean(STATUS_TIP[it.tab?.status]), (el) => el.child(statusTile(t, it.tab.status)))
                       .when(!it.tab, (el) =>
                         el.child(div().text_size(11.5).text_color(t.dim).child(shortcut(it.command, it.args))),
                       ),
