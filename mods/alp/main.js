@@ -475,6 +475,14 @@ export default class AlpView extends View {
     this.scrollTo = null;
     this.scrollTask = null;
     this.scroll = ScrollHandle.new();
+    // A widget just added, `{ id, phase }`, to scroll into view once drawn (`revealAnchor`), and
+    // what is measured to find it: the header's height and what sits over the grid, in unzoomed
+    // pixels.
+    this.reveal = null;
+    this.revealTask = null;
+    this.headerHeight = 0;
+    this.aboveGridHeight = 0;
+    this.panelsAboveGrid = 0;
     // Which workspace picker is open: "overview", "board" or null, and when a press outside closed it.
     this.pickerOpen = null;
     this.pickerClosedAt = 0;
@@ -2494,8 +2502,9 @@ export default class AlpView extends View {
 
   /**
    * Adds a widget to the draft from Add widget, in the first free spot its size fits (else under
-   * everything), with the purple ring and "Added <name> · Undo". Its source fetches as it shows.
-   * A widget that needs a workspace picked (on All repos) or a search set opens its settings.
+   * everything), with the purple ring and "Added <name> · Undo", and scrolls it into view (it may
+   * land under everything, below the fold). Its source fetches as it shows. A widget that needs a
+   * workspace picked (on All repos) or a search set opens its settings.
    * @param {object} widget The widget, not placed yet and without an id.
    * @param {object} cx The context.
    * @returns {void}
@@ -2509,6 +2518,7 @@ export default class AlpView extends View {
     edit.prev = before;
     edit.newId = id;
     edit.undo = { note: `Added ${widgetName(widget)}`, layout: before };
+    this.reveal = { id, phase: "measure" };
     const added = edit.draft.find((each) => each.id === id);
     if (added && needsSettings(added, edit.scope, this.config)) this.openWidgetSettings(id, cx);
     cx.notify();
@@ -2930,26 +2940,37 @@ export default class AlpView extends View {
           cx.notify();
         }),
       );
-    content = content.child(edit ? this.dashView.editBar(props) : this.workspaceRow(t));
-    if (edit?.error) content = content.child(Note(`Not saved: ${edit.error}`, t.blocked));
-    if (this.layoutError) content = content.child(Note(`Not saved: ${this.layoutError}`, t.blocked));
+    // What sits over the grid, measured so a widget just added can be scrolled into view
+    // (`revealAnchor`).
+    let above = v_flex()
+      .id("dash-above")
+      .w_full()
+      .gap(14)
+      .on_size_change((size) => {
+        this.aboveGridHeight = size.height / (Number(settings().zoom) || 1);
+      })
+      .child(edit ? this.dashView.editBar(props) : this.workspaceRow(t));
+    if (edit?.error) above = above.child(Note(`Not saved: ${edit.error}`, t.blocked));
+    if (this.layoutError) above = above.child(Note(`Not saved: ${this.layoutError}`, t.blocked));
     if (!ws) {
       const firstRun = this.firstRunCard(t);
-      if (firstRun) content = content.child(firstRun);
+      if (firstRun) above = above.child(firstRun);
     } else {
       for (const [part, error] of Object.entries(this.model?.workspaces?.[ws.name]?.errors ?? {})) {
-        if (part === "github" || part === "board")
-          content = content.child(Note(`GitHub (${part}): ${error}`, t.blocked));
+        if (part === "github" || part === "board") above = above.child(Note(`GitHub (${part}): ${error}`, t.blocked));
       }
     }
     const note = this.githubNote(t, specs);
-    if (note) content = content.child(note);
+    if (note) above = above.child(note);
+    content = content.child(above);
     const grid = this.dashView.render(props);
     const panels = edit ? this.editPanels(t, layout) : [];
     // The panels fill the height they are given: beside the grid, the tab's height under the
     // header and the edit bar, shared between them; over a narrow grid, a fixed height each.
     const room = Math.max(PANEL_MIN_HEIGHT, this.height / (Number(settings().zoom) || 1) - PANEL_TOP);
     const holder = (panel, h) => v_flex().w_full().h(h).min_h(0).child(panel);
+    // Narrow, the panels sit between the bar and the grid.
+    this.panelsAboveGrid = !wide ? panels.length * (PANEL_MIN_HEIGHT + 14) : 0;
     if (!panels.length) content = content.child(grid);
     else if (wide) {
       content = content.child(
@@ -3078,6 +3099,51 @@ export default class AlpView extends View {
   }
 
   /**
+   * Where a widget just added is on the page, for the page to scroll to: the ScrollHandle only
+   * reveals the scroll area's direct children, and the grid's widgets sit deep inside it, so the
+   * page draws an empty box over the widget as its second child and asks the handle for it. The
+   * box's top is the page's padding, the header, what sits over the grid and the widget's place
+   * in it; its height is the widget's, up to a screenful, so its top shows. It waits a frame
+   * first, so what sits over the grid is measured with the add's "Added … · Undo" in it, and the
+   * box goes a frame after the scroll is asked for.
+   * @param {object} cx The render's context.
+   * @returns {{ top: number, height: number } | null} The box, or null when nothing is to be revealed now.
+   */
+  revealAnchor(cx) {
+    const reveal = this.reveal;
+    if (!reveal) return null;
+    if (!this.edit || this.tab !== TABS.dashboard || !this.edit.draft.some((widget) => widget.id === reveal.id)) {
+      this.reveal = null;
+      return null;
+    }
+    if (reveal.phase === "measure") {
+      // Kept on the view: a dropped task would not fire.
+      if (!this.revealTask) {
+        this.revealTask = cx.timer.after(40, (cx) => {
+          this.revealTask = null;
+          if (this.reveal === reveal) reveal.phase = "scroll";
+          cx.notify();
+        });
+      }
+      return null;
+    }
+    const box = this.dashView.boxOf(reveal.id);
+    if (!box || !this.headerHeight) return null;
+    if (reveal.phase === "scroll") {
+      reveal.phase = "shown";
+      this.scroll.scroll_to_item(1);
+      this.revealTask = cx.timer.after(60, (cx) => {
+        this.revealTask = null;
+        if (this.reveal === reveal) this.reveal = null;
+        cx.notify();
+      });
+    }
+    const top = 18 + this.headerHeight + 14 + this.aboveGridHeight + 14 + this.panelsAboveGrid + box.top;
+    const screen = this.height / (Number(settings().zoom) || 1);
+    return { top, height: Math.max(40, Math.min(box.height, screen - 80)) };
+  }
+
+  /**
    * Draws the header and the shown view, or Settings in place of it. Settings scrolls only its
    * page: the header, its side list and its save bar stay put. The Board's toast after a move
    * floats over the scroll area (`toastOverlay`).
@@ -3130,7 +3196,17 @@ export default class AlpView extends View {
       .w_full()
       .p(18)
       .gap(14)
-      .when(!fullCanvas, (el) => el.child(this.header(t)));
+      .when(!fullCanvas, (el) =>
+        el.child(
+          div()
+            .id("alp-header")
+            .w_full()
+            .on_size_change((size) => {
+              this.headerHeight = size.height / (Number(settings().zoom) || 1);
+            })
+            .child(this.header(t)),
+        ),
+      );
     if (this.tab === TABS.herds) {
       if (this.herdsFailure) content = content.child(Note(`Reading sessions failed: ${this.herdsFailure}`, t.blocked));
       content = content.child(
@@ -3179,6 +3255,14 @@ export default class AlpView extends View {
       }
     }
     const toast = this.toastOverlay(t);
-    return root.child(page.child(content)).when(Boolean(toast), (el) => el.child(toast));
+    const anchor = this.revealAnchor(cx);
+    return root
+      .child(
+        page
+          .child(content)
+          // The page's second child, which `revealAnchor` scrolls to: where the new widget is.
+          .when(Boolean(anchor), (el) => el.child(div().absolute().left(0).top(anchor.top).w(1).h(anchor.height))),
+      )
+      .when(Boolean(toast), (el) => el.child(toast));
   }
 }

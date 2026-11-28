@@ -300,6 +300,20 @@ export class DashboardView {
   }
 
   /**
+   * Where a widget is drawn now, from the grid's top-left corner, in the unzoomed pixels an
+   * element's sizes are written in: for the caller to scroll a widget into view.
+   * @param {string} id The widget's id.
+   * @returns {{ left: number, top: number, width: number, height: number } | null} Its box, or
+   *   null when it isn't shown or the grid hasn't been measured yet.
+   */
+  boxOf(id) {
+    const widget = this.shown().find((each) => each.id === id);
+    if (!widget || !this.width) return null;
+    const columns = this.isWide() ? COLUMNS.wide : COLUMNS.narrow;
+    return cellBox(widget, columnWidth(this.width / zoom(), columns));
+  }
+
+  /**
    * Makes a focus handle for every widget of the layout that has none, and lets go of the
    * handles of widgets that are gone. Only from an event handler: a handle can't be made while
    * rendering.
