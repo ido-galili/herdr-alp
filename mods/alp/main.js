@@ -112,6 +112,13 @@ const STALE_AFTER = 2 * 3600000;
 /** The pause after an agents folder changes before it is watched again: agents write often. */
 const AGENT_WATCH_PAUSE = 3000;
 const WIDE = 1000;
+/**
+ * The header's room, in unzoomed pixels, from which it shows "Updated 3m ago ·", Settings' label
+ * and the views' names (`header`); under each, that goes.
+ */
+const HEADER_FULL = 560;
+const HEADER_NO_WHEN = 440;
+const HEADER_ICONS = 380;
 const TABS = { dashboard: "dashboard", board: "board", herds: "herds", settings: "settings" };
 /**
  * Other names `props.tab` (and a remembered tab) takes for a tab: the Dashboard is shown as
@@ -2030,9 +2037,11 @@ export default class AlpView extends View {
   /**
    * The views as underlined tabs, each with its icon: Overview (a grid), Board (columns) and Herds.
    * @param {object} t The theme.
+   * @param {boolean} [names] Whether each tab shows its name; without, the icon alone and the
+   *   name as its tooltip (a narrow tab).
    * @returns {object} The row of tabs.
    */
-  tabs(t) {
+  tabs(t, names = true) {
     const tab = (name) => {
       const on = this.tab === name;
       return (
@@ -2052,10 +2061,17 @@ export default class AlpView extends View {
           .on_click((_event, cx) => this.selectTab(name, cx))
           // The icon takes the label's color, dim when the view isn't shown.
           .child(svg(VIEW_ICONS[name]).size(13).flex_none())
-          .child(VIEW_NAMES[name])
+          .when(names, (el) => el.child(VIEW_NAMES[name]))
+          .when(!names, (el) => el.tooltip(VIEW_NAMES[name]))
       );
     };
-    return h_flex().gap(14).items_center().child(tab(TABS.dashboard)).child(tab(TABS.board)).child(tab(TABS.herds));
+    return h_flex()
+      .flex_none()
+      .gap(14)
+      .items_center()
+      .child(tab(TABS.dashboard))
+      .child(tab(TABS.board))
+      .child(tab(TABS.herds));
   }
 
   /**
@@ -2064,9 +2080,11 @@ export default class AlpView extends View {
    * @param {number | null | undefined} fetchedAt When the shown view's data was read.
    * @param {boolean} busy Whether a read runs now.
    * @param {(cx: object) => void} onRefresh Reads again.
+   * @param {boolean} [showWhen] Whether "Updated 3h ago ·" shows; without (a narrow tab), it is
+   *   the tooltip.
    * @returns {object} The button.
    */
-  updated(t, fetchedAt, busy, onRefresh) {
+  updated(t, fetchedAt, busy, onRefresh, showWhen = true) {
     const age = fetchedAt ? Date.now() - fetchedAt : null;
     const stale = age != null && age > STALE_AFTER;
     const when = age == null ? null : age < 60000 ? "Updated just now" : `Updated ${ago(age)} ago`;
@@ -2084,7 +2102,7 @@ export default class AlpView extends View {
       .on_click((_event, cx) => {
         if (!busy) onRefresh(cx);
       })
-      .when(Boolean(when) && !busy, (el) =>
+      .when(Boolean(when) && !busy && showWhen, (el) =>
         el.child(
           div()
             .text_color(stale ? warningColor(t) : t.dim)
@@ -2094,19 +2112,25 @@ export default class AlpView extends View {
       .child(
         div()
           .font_medium()
-          .text_color(t.accent)
+          // Without "Updated 3h ago", Refresh itself turns orange when the data is old.
+          .text_color(stale && !busy && !showWhen ? warningColor(t) : t.accent)
           .child(busy ? "Refreshing…" : "Refresh"),
       )
-      .when(stale && !busy, (el) => el.tooltip("Over 2 hours old: Refresh fetches it again"));
+      .when(stale && !busy, (el) =>
+        el.tooltip(`${showWhen ? "" : `${when}. `}Over 2 hours old: Refresh fetches it again`),
+      )
+      .when(!stale && !busy && Boolean(when) && !showWhen, (el) => el.tooltip(when));
   }
 
   /**
    * The Settings button: "Settings", or "Settings · 2 unsaved" in orange while Settings holds
    * edits not saved yet.
    * @param {object} t The theme.
+   * @param {boolean} [label] Whether it shows its words; without (a narrow tab), the gear alone,
+   *   orange with edits not saved.
    * @returns {object} The button.
    */
-  settingsButton(t) {
+  settingsButton(t, label = true) {
     const changes = this.settings.changeCount();
     const warn = warningColor(t);
     return h_flex()
@@ -2124,16 +2148,21 @@ export default class AlpView extends View {
       .cursor_pointer()
       .hover((style) => style.bg(t.hover))
       .on_click((_event, cx) => this.openSettings({}, cx))
-      .child(svg(ICONS.settings).size(12).flex_none().text_color(t.muted))
-      .child("Settings")
-      .when(changes > 0, (el) => el.child(div().text_color(warn).child(`· ${changes} unsaved`)))
+      .child(
+        svg(ICONS.settings)
+          .size(12)
+          .flex_none()
+          .text_color(changes && !label ? warn : t.muted),
+      )
+      .when(label, (el) => el.child("Settings"))
+      .when(label && changes > 0, (el) => el.child(div().text_color(warn).child(`· ${changes} unsaved`)))
       .tooltip(changes ? "Settings, with your edits not saved yet" : "Alp settings");
   }
 
   /**
    * The header. In a view: "Alp", the views as underlined tabs, "Updated · Refresh" and
-   * Settings. On Herds, Refresh reads the
-   * sessions again; elsewhere it fetches from GitHub. With Settings in place: "Back to <view>"
+   * Settings; a narrow tab drops their words before it cuts off a button. On Herds, Refresh reads
+   * the sessions again; elsewhere it fetches from GitHub. With Settings in place: "Back to <view>"
    * and "Alp settings". The settings copy shows its title alone.
    * @param {object} t The theme.
    * @returns {object} The header row.
@@ -2182,20 +2211,25 @@ export default class AlpView extends View {
         ? this.model?.fetchedAt
         : (this.fetchedAt ?? this.model?.fetchedAt);
     const busy = herds ? this.herdsLoading : this.loading;
+    // A narrow tab drops words before it cuts off a button: first "Updated 3m ago ·" (its
+    // tooltip keeps it), then Settings' label, then the views' names.
+    const room = this.width / (Number(settings().zoom) || 1) - 36;
+    const fit = { when: room >= HEADER_FULL, settingsLabel: room >= HEADER_NO_WHEN, viewNames: room >= HEADER_ICONS };
     return h_flex()
       .items_center()
       .gap(18)
       .border_b_1()
       .border_color(t.border)
       .child(title("Alp"))
-      .child(this.tabs(t))
+      .child(this.tabs(t, fit.viewNames))
       .child(div().flex_1())
       .child(
         h_flex()
+          .min_w(0)
           .items_center()
           .gap(8)
-          .child(this.updated(t, fetchedAt, busy, (cx) => (herds ? this.reloadHerds(cx) : this.refresh(cx))))
-          .child(this.settingsButton(t)),
+          .child(this.updated(t, fetchedAt, busy, (cx) => (herds ? this.reloadHerds(cx) : this.refresh(cx)), fit.when))
+          .child(this.settingsButton(t, fit.settingsLabel)),
       );
   }
 

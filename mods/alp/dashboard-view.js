@@ -614,9 +614,10 @@ export class DashboardView {
   }
 
   /**
-   * The edit bar, in the workspace row's place while editing: "Editing <title>", the undo note,
-   * then Add widget, Reset to default (which asks first), Cancel and Done. Narrow, it says that
-   * only the order changes here. Null in view mode.
+   * The edit bar, in the workspace row's place while editing: "Editing <title> · <subtitle>", the
+   * undo note, then Add widget, Reset to default (which asks first), Cancel and Done. Narrow, it
+   * takes two lines, says that only the order changes here, and Reset to default is "Reset". Null
+   * in view mode.
    * @param {object} props The props (see the class); the same as `render`'s.
    * @returns {object | null} The bar.
    */
@@ -661,7 +662,12 @@ export class DashboardView {
         .child(BarButton(t, `${id}-reset-yes`, "Reset to default", reset, "primary"));
     }
     const undo = (cx) => this.props.onUndo?.(cx);
-    return bar
+    const wide = this.isWide();
+    // What is being edited, then the undo note.
+    const what = h_flex()
+      .min_w(0)
+      .items_center()
+      .gap(8)
       .child(
         div()
           .flex_none()
@@ -671,9 +677,6 @@ export class DashboardView {
       )
       .when(Boolean(props.subtitle), (el) =>
         el.child(div().min_w(0).truncate().text_color(t.dim).child(`· ${props.subtitle}`)),
-      )
-      .when(!this.isWide(), (el) =>
-        el.child(div().min_w(0).truncate().text_color(t.dim).child("· Widen the tab to arrange side by side")),
       )
       .when(Boolean(props.undoNote), (el) =>
         el.child(
@@ -702,8 +705,11 @@ export class DashboardView {
                 .child("Undo"),
             ),
         ),
-      )
-      .child(div().flex_1())
+      );
+    const buttons = h_flex()
+      .flex_none()
+      .items_center()
+      .gap(8)
       .child(
         BarButton(
           t,
@@ -718,7 +724,7 @@ export class DashboardView {
         BarButton(
           t,
           `${id}-reset`,
-          "Reset to default",
+          wide ? "Reset to default" : "Reset",
           (cx) => {
             this.confirmReset = true;
             cx.notify();
@@ -746,6 +752,22 @@ export class DashboardView {
           "primary",
           "Save this layout",
         ),
+      );
+    if (wide) return bar.child(what).child(div().flex_1()).child(buttons);
+    // Narrow, the bar takes two lines: what is being edited, then the hint and the buttons. The
+    // hint gives way first, so no button is ever cut off.
+    return bar
+      .flex_col()
+      .items_start()
+      .gap(6)
+      .child(what.w_full())
+      .child(
+        h_flex()
+          .w_full()
+          .items_center()
+          .gap(8)
+          .child(div().flex_1().min_w(0).truncate().text_color(t.dim).child("Widen the tab to arrange side by side"))
+          .child(buttons),
       );
   }
 
