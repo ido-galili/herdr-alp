@@ -1,0 +1,438 @@
+// Tests for mods/alp/widget-layout.js: the widgets' pixel sizes, the row budget, the "N more ↓"
+// maths, the lines each list draws from its source's data, and the rows "fit height" asks for.
+// Run with `node --test test/`.
+//
+// widget-layout.js reads widget-schema.js, whose config.js imports `home` and `readTextFile` from
+// "herdr", which only exists inside Herdr: a resolve hook answers "herdr" with a stub first.
+
+import assert from "node:assert/strict";
+import { registerHooks } from "node:module";
+import { describe, it } from "node:test";
+
+registerHooks({
+  resolve(specifier, context, nextResolve) {
+    if (specifier !== "herdr") return nextResolve(specifier, context);
+    const source = 'export const home = () => "/nonexistent-home"; export const readTextFile = async () => null;';
+    return { url: `data:text/javascript,${encodeURIComponent(source)}`, shortCircuit: true };
+  },
+});
+
+const {
+  LINE,
+  bodyHeight,
+  cellHeight,
+  contentRows,
+  fitColumns,
+  fitLines,
+  issueGroups,
+  linesHeight,
+  listLayout,
+  milestoneColumns,
+  milestonePick,
+  milestoneView,
+  moreWords,
+  prRows,
+  repoRows,
+  rowBudget,
+  rowsForBody,
+  todaySections,
+} = await import("../mods/alp/widget-layout.js");
+
+/**
+ * Plain rows, as a PR list's lines.
+ * @param {number} count How many.
+ * @returns {{ kind: string }[]}
+ */
+const rows = (count) => Array.from({ length: count }, () => ({ kind: "row" }));
+
+/**
+ * A workspace with what the lists read.
+ * @param {object} fields What differs.
+ * @returns {object} The workspace.
+ */
+const workspace = (fields) => ({
+  name: "Website",
+  repo: "acme/web",
+  board: { owner: "acme", number: 1 },
+  statuses: ["Todo", "In Progress", "In Review", "Done"],
+  mineHidden: ["Done"],
+  inFlight: { statuses: ["In Progress", "In Review"], excludeTypes: ["Epic"] },
+  ...fields,
+});
+
+const WEB = workspace({});
+const CORE = workspace({ name: "Core", repo: "acme/core", board: null, statuses: [], mineHidden: [] });
+const CONFIG = { workspaces: [WEB, CORE], account: { folders: {} } };
+
+describe("sizes", () => {
+  it("a cell is its rows and the gaps between them", () => {
+    assert.equal(cellHeight(1), 66);
+    assert.equal(cellHeight(2), 142);
+    assert.equal(cellHeight(6), 446);
+  });
+
+  it("a body is the cell less the frame and the header", () => {
+    assert.equal(bodyHeight(2), 88);
+    assert.equal(bodyHeight(3), 164);
+  });
+
+  it("rowsForBody is the fewest rows whose body holds a height", () => {
+    for (const h of [1, 2, 3, 4, 5, 6]) {
+      assert.equal(rowsForBody(bodyHeight(h)), h, `body of ${h}`);
+      if (h > 1) assert.equal(rowsForBody(bodyHeight(h - 1) + 1), h, `just over ${h - 1}`);
+    }
+  });
+});
+
+describe("the row budget", () => {
+  it("counts the rows that show above the footer, and without one", () => {
+    assert.deepEqual(
+      [2, 3, 4, 5, 6].map((h) => rowBudget(h)),
+      [2, 4, 7, 9, 12],
+    );
+    assert.deepEqual(
+      [2, 3, 4, 5, 6].map((h) => rowBudget(h, { footer: false })),
+      [3, 5, 8, 10, 13],
+    );
+  });
+
+  it("agrees with fitLines on plain rows", () => {
+    for (const h of [2, 3, 4, 5, 6]) {
+      const all = rowBudget(h, { footer: false });
+      assert.deepEqual(fitLines(rows(all), bodyHeight(h)), { shown: all, more: 0, footer: false });
+      const budget = rowBudget(h);
+      assert.deepEqual(fitLines(rows(all + 5), bodyHeight(h)), { shown: budget, more: all + 5 - budget, footer: true });
+    }
+  });
+});
+
+describe("N more", () => {
+  it("says how many rows are below", () => {
+    assert.equal(moreWords(5), "5 more ↓");
+    assert.equal(moreWords(0), "");
+  });
+
+  it("counts rows, not group headings, below the ones that show", () => {
+    const lines = [{ kind: "heading" }, ...rows(3), { kind: "heading" }, ...rows(4)];
+    const fit = fitLines(lines, bodyHeight(3));
+    assert.equal(fit.footer, true);
+    const hidden = lines.slice(fit.shown);
+    assert.equal(fit.more, hidden.filter((line) => line.kind === "row").length);
+    assert.ok(linesHeight(lines.slice(0, fit.shown)) <= bodyHeight(3) - LINE.footer - LINE.gap);
+  });
+
+  it("a band of its own height counts as a line, not a row", () => {
+    const lines = [{ kind: "band", px: 16 }, ...rows(2)];
+    assert.equal(linesHeight(lines), 16 + 2 * LINE.row + 2 * LINE.gap);
+    assert.deepEqual(fitLines(lines, 1000), { shown: 3, more: 0, footer: false });
+  });
+
+  it("columns share one footer that counts every column's hidden rows", () => {
+    const fit = fitColumns([rows(10), rows(2), rows(7)], bodyHeight(3));
+    const budget = rowBudget(3);
+    assert.deepEqual(fit.shown, [budget, 2, budget]);
+    assert.equal(fit.more, 10 - budget + 7 - budget);
+    assert.deepEqual(fitColumns([rows(3), rows(5)], bodyHeight(3)), { shown: [3, 5], more: 0, footer: false });
+  });
+});
+
+describe("PR lists", () => {
+  it("sort by the widget's sort", () => {
+    const data = {
+      rows: [
+        { number: 1, updatedAt: 2 },
+        { number: 2, updatedAt: 3 },
+        { number: 3, updatedAt: 1 },
+      ],
+    };
+    assert.deepEqual(
+      prRows(data, { sort: "updated" }).map((pr) => pr.number),
+      [2, 1, 3],
+    );
+    assert.deepEqual(
+      prRows(data, { sort: "oldest" }).map((pr) => pr.number),
+      [3, 1, 2],
+    );
+    assert.deepEqual(
+      prRows(data, { sort: "created" }).map((pr) => pr.number),
+      [1, 2, 3],
+    );
+  });
+});
+
+describe("issue lists", () => {
+  const search = {
+    rows: [
+      { kind: "issue", repo: "acme/web", number: 1, workspace: "Website", status: "In Progress" },
+      { kind: "issue", repo: "acme/web", number: 2, workspace: "Website", status: "Done" },
+      { kind: "issue", repo: "acme/web", number: 3, workspace: "Website", status: "Todo" },
+      { kind: "issue", repo: "acme/core", number: 4, workspace: null, status: null, milestone: "0.2" },
+    ],
+  };
+
+  it("group a search by status in the workspaces' order, each workspace's hidden statuses left out", () => {
+    const widget = { type: "issueList", show: { groupBy: "status" } };
+    const { groups, hidden, total } = issueGroups(widget, search, { config: CONFIG });
+    assert.deepEqual(
+      groups.map((group) => [group.title, group.items.map((item) => item.number)]),
+      [
+        ["Todo", [3]],
+        ["In Progress", [1]],
+        ["No status", [4]],
+      ],
+    );
+    assert.equal(hidden, 1);
+    assert.equal(total, 4);
+  });
+
+  it("hide the groups the widget names in place of mineHidden", () => {
+    const widget = { type: "issueList", show: { groupBy: "status", hideGroups: ["Todo"] } };
+    const { groups } = issueGroups(widget, search, { config: CONFIG });
+    assert.deepEqual(
+      groups.map((group) => group.title),
+      ["In Progress", "Done", "No status"],
+    );
+  });
+
+  it("group by milestone and leave one heading-less group for none", () => {
+    const byMilestone = issueGroups({ type: "issueList", show: { groupBy: "milestone" } }, search, { config: CONFIG });
+    assert.deepEqual(
+      byMilestone.groups.map((group) => group.title),
+      ["0.2", "No milestone"],
+    );
+    const flat = issueGroups({ type: "issueList", show: { groupBy: null } }, search, { config: CONFIG });
+    assert.equal(flat.groups.length, 1);
+    assert.equal(flat.groups[0].title, null);
+    assert.equal(flat.groups[0].items.length, 4);
+  });
+
+  it("Team in flight keeps a board's open issues in its in-flight statuses", () => {
+    const board = {
+      items: [
+        { kind: "issue", number: 1, status: "Todo", state: "OPEN", assignees: [] },
+        { kind: "issue", number: 2, status: "In Review", state: "OPEN", assignees: [{ login: "lena-k" }] },
+        { kind: "issue", number: 3, status: "In Progress", state: "OPEN", assignees: [] },
+        { kind: "issue", number: 4, status: "In Progress", state: "OPEN", type: "Epic", assignees: [] },
+        { kind: "issue", number: 5, status: "In Review", state: "CLOSED", assignees: [] },
+        { kind: "pr", number: 6, status: "In Review", state: "OPEN", assignees: [] },
+      ],
+    };
+    const widget = { type: "issueList", preset: "inFlight", source: { kind: "board", filter: "" }, show: {} };
+    const { groups, hidden, board: isBoard } = issueGroups(widget, board, { config: CONFIG, workspace: WEB });
+    assert.equal(isBoard, true);
+    assert.deepEqual(
+      groups.map((group) => [group.title, group.items.map((item) => item.number)]),
+      [
+        ["In Progress", [3]],
+        ["In Review", [2]],
+      ],
+    );
+    assert.equal(hidden, 4);
+  });
+
+  it("group a board's items by assignee, each under everyone on it", () => {
+    const board = {
+      items: [
+        { number: 1, assignees: [{ login: "mara" }, { login: "lena" }] },
+        { number: 2, assignees: [] },
+      ],
+    };
+    const widget = { type: "issueList", source: { kind: "board", filter: "" }, show: { groupBy: "assignee" } };
+    const { groups } = issueGroups(widget, board, { config: CONFIG, workspace: WEB });
+    assert.deepEqual(
+      groups.map((group) => [group.title, group.items.map((item) => item.number)]),
+      [
+        ["mara", [1]],
+        ["lena", [1]],
+        ["Unassigned", [2]],
+      ],
+    );
+  });
+
+  it("spread their groups as columns at 4 columns only", () => {
+    const widget = { type: "issueList", show: { groupBy: "status" } };
+    const result = { data: search };
+    assert.equal(listLayout(widget, result, 2, 3, { config: CONFIG }).columns.length, 1);
+    const wide = listLayout(widget, result, 4, 3, { config: CONFIG });
+    assert.equal(wide.columns.length, 3);
+    assert.deepEqual(
+      wide.columns.map((lines) => lines.map((line) => line.kind)),
+      [
+        ["heading", "row"],
+        ["heading", "row"],
+        ["heading", "row"],
+      ],
+    );
+  });
+
+  it("put the last error's line over the rows they kept", () => {
+    const widget = { type: "prList", show: {} };
+    const layout = listLayout(widget, { data: { rows: [{ number: 1 }] }, error: "Bad credentials" }, 2, 3);
+    assert.deepEqual(
+      layout.columns[0].map((line) => line.kind),
+      ["band", "row"],
+    );
+  });
+});
+
+describe("milestones", () => {
+  const issue = (number, status) => ({ number, status, assignees: [] });
+  const data = {
+    next: "v2.4",
+    noMilestone: { count: 3 },
+    list: [
+      { title: "v2.3", overdue: true, issues: [issue(1, "Todo")], onHold: [] },
+      { title: "v2.4", issues: [issue(2, "Todo"), issue(3, "In Progress")], onHold: [issue(4, "On Hold")] },
+    ],
+  };
+
+  it("read the source's pick: next, a title, or none", () => {
+    assert.equal(milestonePick({ source: { kind: "milestone" } }), null);
+    assert.equal(milestonePick({ source: { kind: "milestone", pick: "next" } }), null);
+    assert.equal(milestonePick({ source: { kind: "milestone", pick: "" } }), "");
+    assert.equal(milestonePick({ source: { kind: "milestone", pick: "v2.3" } }), "v2.3");
+    assert.equal(milestonePick({ source: { kind: "milestone", pick: "v2.3" } }, null), null);
+  });
+
+  it("show the next one, or the one picked, with its issues then those on hold", () => {
+    const next = milestoneView(data, null);
+    assert.equal(next.state, "shown");
+    assert.equal(next.shown.title, "v2.4");
+    assert.deepEqual(
+      next.groups.map((group) => [group.title, group.items.length]),
+      [
+        ["Issues", 2],
+        ["On hold", 1],
+      ],
+    );
+    assert.equal(next.total, 3);
+    assert.equal(milestoneView(data, "v2.3").shown.title, "v2.3");
+    assert.equal(milestoneView(data, "gone").shown.title, "v2.4");
+  });
+
+  it("show No milestone's parts, or wait for them", () => {
+    const parts = { openCount: 3, issues: [issue(5, null)], onHold: null, byStatus: {} };
+    const none = milestoneView(parts, "");
+    assert.equal(none.state, "shown");
+    assert.equal(none.shown.none, true);
+    assert.equal(milestoneView(data, "").state, "none-loading");
+    assert.equal(milestoneView(data, "", { parts }).shown.none, true);
+  });
+
+  it("say when there is nothing to show", () => {
+    assert.equal(milestoneView({ list: [], next: null, noMilestone: { count: 0 } }, null).state, "no-milestones");
+    assert.equal(milestoneView({ list: [data.list[0]], next: null, noMilestone: { count: 0 } }, null).state, "no-next");
+  });
+
+  it("go side by side by status at 4 columns when the workspace has a board", () => {
+    const view = milestoneView(data, null);
+    assert.deepEqual(
+      milestoneColumns(view, WEB, { groupBy: "status" }).map((group) => group.title),
+      ["Todo", "In Progress", "On hold"],
+    );
+    assert.deepEqual(
+      milestoneColumns(view, CORE, { groupBy: "status" }).map((group) => group.title),
+      ["Issues", "On hold"],
+    );
+  });
+});
+
+describe("Today and the Repository list", () => {
+  it("Today's sections keep the dock's order, and done items go with done: hide", () => {
+    const items = [
+      { id: "a", kind: "issue", done: false },
+      { id: "b", kind: "todo", done: true },
+      { id: "c", kind: "pr", done: false },
+      { id: "d", kind: "todo", done: false },
+    ];
+    assert.deepEqual(
+      todaySections(items, {}).map((section) => [section.title, section.items.map((item) => item.id)]),
+      [
+        ["Todos", ["b", "d"]],
+        ["PRs", ["c"]],
+        ["Issues", ["a"]],
+      ],
+    );
+    assert.deepEqual(
+      todaySections(items, { done: "hide", sections: ["todos", "issues"] }).map((section) => [
+        section.title,
+        section.items.length,
+      ]),
+      [
+        ["Todos", 1],
+        ["Issues", 1],
+      ],
+    );
+  });
+
+  it("repositories go most recently pushed first, optionally only those with open work", () => {
+    const data = {
+      repos: [
+        { repo: "a", pushedAt: 1, issues: 0, prs: 0 },
+        { repo: "b", pushedAt: 3, issues: 2, prs: 0 },
+        { repo: "c", pushedAt: 2, issues: 0, prs: 1 },
+      ],
+    };
+    assert.deepEqual(
+      repoRows(data, false).map((repo) => repo.repo),
+      ["b", "c", "a"],
+    );
+    assert.deepEqual(
+      repoRows(data, true).map((repo) => repo.repo),
+      ["b", "c"],
+    );
+  });
+
+  it("the table at 4 columns has a heading line over its rows", () => {
+    const widget = { type: "repoList", show: {} };
+    const result = { data: { repos: [{ repo: "a", issues: 1 }] } };
+    assert.deepEqual(
+      listLayout(widget, result, 4, 3).columns[0].map((line) => line.kind),
+      ["heading", "row"],
+    );
+    assert.deepEqual(
+      listLayout(widget, result, 2, 3).columns[0].map((line) => line.kind),
+      ["row"],
+    );
+  });
+});
+
+describe("contentRows (fit height)", () => {
+  it("is one row for a number widget", () => {
+    assert.equal(contentRows({ type: "count", w: 1, h: 1 }, { data: { count: 3 } }), 1);
+  });
+
+  it("is the smallest height while loading or failed", () => {
+    assert.equal(contentRows({ type: "prList", w: 2, h: 4 }, undefined), 2);
+    assert.equal(contentRows({ type: "prList", w: 2, h: 4 }, { error: "nope" }), 2);
+  });
+
+  it("is the rows a list's lines need, its smallest height at least", () => {
+    const widget = { type: "prList", w: 2, h: 2, show: {} };
+    const result = (count) => ({ data: { rows: Array.from({ length: count }, (_, number) => ({ number })) } });
+    assert.equal(contentRows(widget, result(1)), 2);
+    for (const h of [3, 4, 5, 6]) {
+      assert.equal(contentRows(widget, result(rowBudget(h, { footer: false }))), h, `${h} rows high`);
+    }
+    // More than 6 rows' worth: the grid's fitHeight clamps it.
+    assert.ok(contentRows(widget, result(40)) > 6);
+  });
+
+  it("is fewer at 4 columns, where groups stand side by side", () => {
+    const widget = { type: "issueList", w: 2, h: 2, show: { groupBy: "status" } };
+    const data = {
+      rows: ["Todo", "In Progress", "In Review"].flatMap((status, index) =>
+        Array.from({ length: 3 }, (_, n) => ({
+          kind: "issue",
+          repo: "acme/web",
+          number: index * 10 + n,
+          status,
+          workspace: "Website",
+        })),
+      ),
+    };
+    const narrow = contentRows(widget, { data }, 2, { config: CONFIG });
+    const wide = contentRows(widget, { data }, 4, { config: CONFIG });
+    assert.ok(wide < narrow, `${wide} < ${narrow}`);
+  });
+});

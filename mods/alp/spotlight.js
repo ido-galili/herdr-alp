@@ -259,7 +259,7 @@ export function progressColor(t, fraction) {
  * @param {object} shown The shown milestone, or "No milestone"'s parts with `none: true`.
  * @returns {object}
  */
-function ProgressBand(t, config, shown) {
+export function ProgressBand(t, config, shown) {
   const now = Date.now();
   const fraction = shown.total ? shown.closed / shown.total : 0;
   const span = shown.due != null && shown.start != null && shown.due > shown.start ? shown.due - shown.start : null;

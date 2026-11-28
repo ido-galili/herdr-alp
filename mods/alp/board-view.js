@@ -106,7 +106,7 @@ function columnWidth(event, count) {
  * @param {(login: string) => string | null} avatarPath Where the avatar file is, or null.
  * @returns {object} The avatar.
  */
-function Avatar(t, person, id, avatarPath, size = AVATAR_SIZE) {
+export function Avatar(t, person, id, avatarPath, size = AVATAR_SIZE) {
   const path = avatarPath(person.login);
   const frame = div()
     .id(id)
