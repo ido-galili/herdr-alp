@@ -433,7 +433,7 @@ test("normalizeConfig: dashboards default to {} and are carried, in either file 
   assert.equal(oneRepo.workspaces[0].dashboards, undefined, "not read as a workspace key");
   // The rest of the settings are as before.
   const { dashboards: _dashboards, ...rest } = normalizeConfig({ account: { repos: ["a/b"] } });
-  assert.deepEqual(Object.keys(rest), ["account", "workspaces", "files"]);
+  assert.deepEqual(Object.keys(rest), ["account", "workspaces", "files", "views", "viewsSaved", "toJSON"]);
 });
 
 test("withDashboardLayout writes a layout that layoutFor reads back, and null goes back to the default", () => {
