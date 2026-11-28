@@ -920,40 +920,6 @@ async function breakdown(data, spec, query, empty, rowsOf) {
   return { total: result.search.issueCount, read: rows.length, ...countRows(rows, rowValues(by)) };
 }
 
-/** The made-up outcomes of a demo workflow's earlier runs, newest first. */
-const DEMO_RUNS = ["success", "success", "failure", "success", "success", "cancelled", "success", "failure", "success"];
-
-/**
- * A demo workflow's last runs, for an Action process's strip: the latest as its run went, then
- * one a day before it, each made up.
- * @param {{ overall: string, at: number, url: string }} run The demo's latest run.
- * @param {number} count How many.
- * @returns {Array<{ conclusion: string, at: number, url: string }>} Newest first.
- */
-function demoRuns(run, count) {
-  return Array.from({ length: count }, (_, index) => ({
-    conclusion: index ? DEMO_RUNS[(index - 1) % DEMO_RUNS.length] : run.overall,
-    at: run.at - index * 86400000,
-    url: run.url,
-  }));
-}
-
-/**
- * A demo board's items with when each entered its status, as a real board's carry it: the demo's
- * board items have none, so each takes its Team in flight item's (`since`), else null.
- * @param {{ items: object[] }} board The demo board (`demoBoardView`).
- * @param {{ inFlight?: object[] } | undefined} wsModel The demo workspace's model.
- * @returns {object} The board, its items with `since`.
- */
-function withDemoSince(board, wsModel) {
-  const key = (item) => `${item.repo}#${item.number}`;
-  const since = new Map((wsModel?.inFlight ?? []).map((item) => [key(item), item.since]));
-  return {
-    ...board,
-    items: board.items.map((item) => ({ ...item, since: item.since ?? since.get(key(item)) ?? null })),
-  };
-}
-
 /**
  * Fetches one spec from demo-data.js's made-up data, for `props.demo`: the same shapes as
  * `loadOne`, and nothing is fetched or read. Searches match the made-up PRs and issues
@@ -1027,11 +993,11 @@ export async function demoFetcher(spec, config) {
       const { text: filter } = await fillAtFetch(spec, spec.filter, lookups);
       const board = demo.demoBoardView({ ...ws, boardView: { query: filter, statuses: [] } });
       if (!board) throw new Error(`The demo has no board for ${ws.name}.`);
-      return withByStatus(withDemoSince(board, model.workspaces[ws.name]), ws);
+      return withByStatus(demo.demoBoardSince(board, model.workspaces[ws.name]), ws);
     }
     case "workflow": {
       const run = model.workspaces[wsOfRepo(spec.repo)?.name]?.nightly ?? null;
-      return run && spec.runs ? { ...run, runs: demoRuns(run, spec.runs) } : run;
+      return run && spec.runs ? { ...run, runs: demo.demoRuns(run, spec.runs) } : run;
     }
     case "milestone": {
       const ws = workspaceNamed(config, spec.workspace);
