@@ -77,7 +77,7 @@ A mod, `mods/alp`, for a team lead's start of day, shown as **Alp**. The layout 
 in `alp-view`, shown from the pinned tab; it also opens as a tab with
 `tab.new {mod: "alp", name: "Alp"}`.
 
-- **Settings** live in `~/.config/alp/settings.json`, written by Settings, in four parts:
+- **Settings** live in `~/.config/alp/settings.json`, written by Settings, in five parts:
   - `account`: your GitHub as a whole. `repos` is `"all"` (every repository you own,
     collaborate on or reach through an organization, archived ones only with `archived`, less
     `exclude`) or a list of `owner/name`. Also the Claude prompts (`launch.issue`, `launch.pr`,
@@ -96,21 +96,66 @@ in `alp-view`, shown from the pinned tab; it also opens as a tab with
     searches above. A widget of a type Alp doesn't know is skipped and kept in the file. Edit
     mode's Done, Reset to default and a widget's filter write it, one layout at a time; renaming
     a workspace in Settings moves its layouts to the new name.
+  - `views`: Alp's tabs, in order (`views.js`), each `{ id, name, layout }` and its layout's
+    own settings: a `dashboard` its `switch` (true: a layout per workspace and the workspace
+    switch; false: one layout, `"*"`), a `board` its `workspace` (missing: the shown one) and
+    `boardView` (`query`, `statuses`, over the workspace's), a `table` its `source` (a widget's
+    `{ kind: "search", query }` or `{ kind: "board", workspace, filter }`), `columns` (ids, Title
+    first) and `sort` (`{ by, dir }` or null), a `herds` its `herds` (`mode`: `map` or `cards`;
+    `spaces`: `"all"` or space names). No key means the three starting views, Overview
+    (`dashboard`), Board (`board`) and Herds (`herds`), and nothing writes it until a view
+    changes (a save of other settings leaves it out). Ids are stable (new ones short and random,
+    `v7k2`); names are unique and never empty. Deleting a view removes `dashboards[<id>]` too;
+    renaming a workspace in Settings renames it in the views that name it.
   - No file means `account.repos: "all"` and no workspaces. A file in the earlier one-repo
     shape (top-level `repo` and `project`) reads as one workspace, its `launch.folder` as that
     repository's folder.
 
 - **What you see**, top to bottom on the `canvas` background, 18px padding, cards with 10px
   radius and a 1px `border`:
-  - A header over a 1px `border` line: "Alp" (18px semibold), then the views as underlined
-    tabs (12.5px, an `accent` underline on the shown one): Overview, Board and Herds (the open
-    Today count is on Basecamp's Today tab). On the right, "Updated 3h ago · Refresh" as
-    one button (`warning` once the data is over 2 hours old), a "Settings" button ("Settings · 2
-    unsaved" in `warning` while Settings holds unsaved edits; tooltip "Alp settings"). On Herds,
-    Refresh reads the sessions again. A narrow tab drops words before it cuts off a button:
-    "Updated 3h ago ·" first (its tooltip keeps it, and Refresh turns `warning` when it is old),
-    then Settings' word (the gear stays, `warning` with unsaved edits), then the views' names
-    (their icons stay, each named in its tooltip).
+  - A header over a 1px `border` line: "Alp" (18px semibold), then the view bar
+    (`view-bar.js`), then on the right "Updated 3h ago · Refresh" as one button (`warning` once
+    the data is over 2 hours old), a "Settings" button ("Settings · 2 unsaved" in `warning`
+    while Settings holds unsaved edits; tooltip "Alp settings"). On a Herds view, Refresh reads
+    the sessions again. A narrow tab drops words before it cuts off a button: "Updated 3h ago ·"
+    first (its tooltip keeps it, and Refresh turns `warning` when it is old) and New view's
+    word, then Settings' word (the gear stays, `warning` with unsaved edits). The open Today
+    count is on Basecamp's Today tab.
+  - **The view bar**: a tab per view, 34px, 12.5px medium: its layout's icon (13px:
+    `view-overview.svg` for a Dashboard, `view-board.svg`, `view-table.svg`, `view-herds.svg`)
+    and its name (cut with "…" past 180px), an `accent` underline on the open one, `muted` on
+    the others (`foreground` on hover). A Board or Table view whose draft differs from what is
+    saved has an orange (`warning`) dot after its name. The ▾ on the open view and on a hovered
+    one opens its menu (230px): Rename (double-click), Edit layout (a Dashboard) or Save and
+    Discard (a Board or a Table), View settings…, Duplicate view, Move left, Move right, Delete
+    view (disabled on the last view). New view sits after the last tab (only its + when narrow);
+    views that don't fit go into "⌄ N more", a menu of them in order (the open one always stays
+    in the bar). A tab dragged lifts after 4px and a 2px `accent` line shows where it drops.
+    Rename is in place: Enter saves, Esc or an empty name cancels, a clash gets " 2". Every
+    change (rename, move, duplicate, delete, New view, View settings, a draft's Save) writes
+    `views` (and `dashboards` when layouts go with it) at once through `withViewsAndDashboards`,
+    and sets `shared("alp.layoutStamp")`, so every other copy reads the settings again.
+    - Delete goes at once, with no dialog: the view next to it shows, with a strip under the
+      header, "Deleted "<name>" · Undo" (Undo in `accent`) and ×, until another view is shown.
+      Undo puts the view and its layouts back at its place.
+    - Duplicate puts "<name> copy" right after it, with its layouts (a copy of the Overview gets
+      the default layouts it shows written out; the Overview's own stay unsaved), and shows it.
+    - New view and View settings (`view-panel.js`): a card up to 720px, centred over the view
+      under the header on a dimmed `canvas`, in its own scroll area. Name; Layout, four cards
+      (Dashboard "Widgets on a grid", Board, Table NEW, Herds); Start from (Blank, or Copy of a
+      view ▾ of the same layout); then the layout's own: the workspace switch; a workspace and
+      its filter (Filter… opens the Board's filter dialog); Rows from (a GitHub search or a
+      workspace's board) and the search or filter (Filter… opens the widgets' dialog); Map or
+      Cards and the spaces. Cancel, ×, Esc; Create view adds it at the end, shows it with its
+      name in the rename field, and a Blank Dashboard opens in edit mode with Add widget open.
+      View settings is the same card without Layout and Start from, and Save.
+    - `props.tab` takes a view's id or its name (any case); `today` and `overview` open the
+      Overview (or the first Dashboard view, when the Overview was deleted), a view that is
+      gone opens the first view. Each copy remembers its view's id in `alp.tab`.
+  - A Board or Table view keeps its unsaved filter, columns or sort as a draft in memory, per
+    copy (lost when Alp reloads): the view shows the draft, the dot shows on its tab, and Save
+    writes it into the view; Discard drops it. A Dashboard view has no draft (edit mode's Done
+    saves it).
   - The Settings button shows Settings in place of the view: the header becomes "← Back to
     Overview" (or the view it came from) and "Alp settings". Its edits stay while Alp is open;
     after a Save, Back fetches again. `props.tab: "settings"` still opens a copy that shows only
@@ -119,10 +164,15 @@ in `alp-view`, shown from the pinned tab; it also opens as a tab with
     `props.workspace` open a copy on a given one
     (`tab.new {mod: "alp", props: {tab: "dashboard", workspace: "Team"}}`, `"overview"`
     works too, `""` for All repos; the old `"today"`, and a copy that last showed the Today
-    view, opens the Overview). `props.demo: true` fills every view with made-up data
-    (`props.firstRun` too: a first run; `props.herdsView` and `props.herdsFull` open Herds on a
-    view), for demos and screenshots.
-  - **Overview**: on top, "Workspace: <name> ▾", a dropdown of All repos (first) and every
+    view, opens the Overview). `props.demo: true` fills every view with made-up data and adds
+    three views, "Release week" (a Dashboard with its own layouts on All repos and Website),
+    "Bugs board" (Website's board, `type:Bug`) and "Bugs table" (open bugs by priority); its view
+    changes stay in that copy (`props.firstRun` too: a first run, with the starting views;
+    `props.herdsView` and `props.herdsFull` open Herds on a view), for demos and screenshots.
+  - **Overview** (the starting Dashboard view; another Dashboard view draws the same way, its
+    title its name, its layouts under its id, and without the switch one layout on All repos
+    and no Workspace dropdown; with no widgets yet, "No widgets here yet: Edit adds them."): on
+    top, "Workspace: <name> ▾", a dropdown of All repos (first) and every
     workspace, each row with a dim line saying what it covers ("repo … · board …"), and Edit
     (pencil, right-aligned; tooltip "Move, resize, add and remove this dashboard's widgets").
     Under it the shown scope's layout (`dashboard-view.js`): widgets placed on a grid of 4
@@ -255,7 +305,14 @@ in `alp-view`, shown from the pinned tab; it also opens as a tab with
       filter dialog with chips for Type, Columns and People and the board filter itself, with a
       count of the cards it shows. "Save for this board" writes `boardView.query` and
       `boardView.statuses`; a filter GitHub refuses shows its error in the dialog, unsaved, and
-      the last good board stays. People (each assignee's avatar with their item count, then
+      the last good board stays. That is the starting Board view (`board`, without a
+      `boardView` of its own). Any other Board view lays its own `boardView` over the
+      workspace's (`view-state.js` `boardFor`); its dialog's Save fetches the board with the
+      filter (a refused one stays in the dialog) and keeps it as the view's draft, and Discard
+      and Save (`accent`) show beside the filter while it differs. Its board is fetched apart
+      (`loadBoardView` with that filter, the last 8 kept), and moves on it work as on the
+      starting Board. A Board view with a `workspace` has no Workspace dropdown; one whose
+      workspace has no board says so and shows the shown one's. People (each assignee's avatar with their item count, then
       Unassigned) are kept in localStorage only; the same people show as an avatar row above
       the columns (avatars only; the count is in the tooltip), where a click picks or unpicks one (and "Everyone" clears them). "Choose columns ▾" opens the same dialog; a
       board the filter empties says "Nothing matches." with Clear filters.
@@ -318,7 +375,8 @@ in `alp-view`, shown from the pinned tab; it also opens as a tab with
   - **Settings** (in place of the view, or the settings copy): the settings file as a form. A
     side list picks the page and only the page scrolls: **You** (GitHub, Local folders, Claude
     buttons, Card filters, Files), then "Workspace: <name>" per workspace and "+ Add
-    workspace", with "Reload choices" (reads GitHub and your disk again) at its foot. A save bar
+    workspace", then **Alp** (Views, Updates), with "Reload choices" (reads GitHub and your disk
+    again) at its foot. A save bar
     stays at the bottom: "2 unsaved changes" in `warning`, Revert, Save. A save sets
     `shared("alp.settingsStamp")`, and every other copy fetches again. Nothing is written until
     Save, which writes over the version it read (or refuses, when the file changed on disk:
@@ -344,6 +402,15 @@ in `alp-view`, shown from the pinned tab; it also opens as a tab with
       that count; its checks read only, edited in the file), Bugs and triage, Milestone issues
       and Customer issues. Picking a board takes its statuses and guesses their roles from their
       names. "Remove workspace" asks for a second click.
+    - **Alp › Views**: the views in order, 32px rows (striped), each with its layout's icon, its
+      name and its layout's name, and **Restore default views** (the primary button), which puts
+      back any starting view missing from the draft (its default settings, at its old place:
+      `views.js` `restoreDefaultViews`) and leaves the others alone; a restored row says
+      "restored · not saved yet" in `warning`. It changes the draft, saved with the save bar like
+      the other pages; with all three starting views there it is off ("Overview, Board and Herds
+      are all here."). A line above the list says views are added, renamed, reordered and
+      deleted in the header. A view change written from the bar while Settings holds unsaved
+      edits goes into the draft too (`takeWritten`), so Save doesn't write the old views back.
     - **Alp › Updates** (no save bar: it edits no settings): "Check for updates", the only thing
       that reads GitHub here (no timer, nothing on start), and "checked today 10:42". A row for
       herdr-alp: the installed version and where it came from (`~/.config/alp/installed.json`,
@@ -375,9 +442,10 @@ in `alp-view`, shown from the pinned tab; it also opens as a tab with
   over 2 hours old, and on Refresh (D6): every widget's source becomes a fetch spec
   (`sources.js` `resolveSource`), equal specs share one key and one fetch, and the shown
   layout's specs go first, a few at a time, each widget updating as its spec lands (Refresh reads
-  "Refreshing…" until they have; the Board tab fetches the boards first). Then, in the
-  background: the boards (each workspace's board, iteration and Board items), every other
-  layout's specs (All repos and each workspace's Overview, saved or default), and any spec what
+  "Refreshing…" until they have; a Board view fetches the boards first, and its own filter's
+  board; a Table view its rows). Then, in the background: the boards (each workspace's board,
+  iteration and Board items), every other layout's specs (All repos and each workspace's, of
+  every Dashboard view, saved or default), the other Table views' rows, and any spec what
   landed changed (a board-only workspace's repositories). A spec that reads a workspace's next
   milestone (`{milestone}`, `milestone:@next`) waits for it, so it is fetched once under the key
   it keeps: that workspace's Milestone widget is fetched first, or with none, one small lookup
@@ -389,9 +457,22 @@ in `alp-view`, shown from the pinned tab; it also opens as a tab with
   added, its search or settings changed, a layout shown for the first time) is fetched as it
   shows, alone. `props.demo` fetches from made-up data (`demoFetcher`) and writes neither the
   cache nor the settings.
+  - **Table** (`table-view.js`, `table-model.js`): a Table view's rows, from its `source`
+    through the widgets' loader (`sources.js` `resolveSource` with `type: "table"`, the
+    `table: true` flavour: the first 100 issues and PRs with every field a table shows). A
+    toolbar: the search, read only, with "23 issues", Filter (the widgets' filter dialog on the
+    search or the board filter), Columns ▾ (a checklist: tick to show, drag to reorder, Title
+    fixed first; Status and Iteration only from a board) and Discard and Save while the draft
+    differs. 32px header, 34px rows: a header click sorts up, down, then the source's order;
+    widths fixed by kind, Title takes the rest; columns drop from the right until Title has
+    220px. A row opens on GitHub and shows Pin and Claude on hover. Footer: "23 issues · Open on
+    GitHub", or "Showing 100 of 240 · Open on GitHub". The shown table's rows are fetched first
+    (its draft's source when it has one), the other tables' in the background.
   - **Herds**: the Claude Code sessions on this machine and the links between them, one view at
     a time behind a Map | Cards switch (Cards in a tab, the Map in full tab, each choice
-    remembered). One toolbar for both: a red "N need you" pill (a click outlines those cards and
+    remembered; a Herds view with its own `herds.mode` opens on it, and the switch changes it
+    while that view shows, unremembered). A Herds view with `herds.spaces` shows only the
+    sessions whose tab is in one of those spaces (by name; a session with no tab is in none). One toolbar for both: a red "N need you" pill (a click outlines those cards and
     scrolls the Map to the first), "N working" and sessions pills (tooltip "N agents working"),
     the switch, then on the Map Fit, a zoom menu, Lines ▾ (Curved or Square corners) and Reset
     layout, and last full tab. A key row under it explains the marks, with Hide key. With no

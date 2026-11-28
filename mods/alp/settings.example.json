@@ -111,6 +111,41 @@
           "h": 3
         }
       ]
+    },
+    "vrel": {
+      "*": [
+        {
+          "id": "reviews",
+          "type": "prList",
+          "preset": "reviews",
+          "source": { "kind": "search", "query": "is:pr is:open review-requested:@me", "where": "all" },
+          "x": 0,
+          "y": 0,
+          "w": 4,
+          "h": 3
+        }
+      ]
     }
-  }
+  },
+  "views": [
+    { "id": "dashboard", "name": "Overview", "layout": "dashboard", "switch": true },
+    { "id": "board", "name": "Board", "layout": "board" },
+    { "id": "herds", "name": "Herds", "layout": "herds", "herds": { "mode": "map", "spaces": "all" } },
+    { "id": "vrel", "name": "Release week", "layout": "dashboard", "switch": false },
+    {
+      "id": "v7k2",
+      "name": "Bugs board",
+      "layout": "board",
+      "workspace": "Your team",
+      "boardView": { "query": "type:Bug", "statuses": [] }
+    },
+    {
+      "id": "t3m9",
+      "name": "Bugs table",
+      "layout": "table",
+      "source": { "kind": "search", "query": "is:issue is:open type:Bug" },
+      "columns": ["title", "repo", "priority", "assignees", "labels", "updated"],
+      "sort": { "by": "priority", "dir": "asc" }
+    }
+  ]
 }

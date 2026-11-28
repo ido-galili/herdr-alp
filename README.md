@@ -23,7 +23,7 @@ What's inside:
 | `mods/alp-chrome/` | sidebar brand row and footer: Herdr's `workspace-chrome`, with a 60px rail whose unfold button sits at the top |
 | `mods/alp-spaces/` | sidebar spaces list: Herdr's `spaces`, with each space's avatar on the folded rail |
 | `mods/alp-agents/` | sidebar agents list: grouped or priority views, sub-agents under their parent, each Space shown by its avatar |
-| `mods/alp/` | Alp, a team lead's start-of-day tab: an Overview of all your repos or one workspace, a dashboard of widgets you can move, resize, add and remove (bugs by priority, triage, customer issues, nightly, Waiting for your review, Your open PRs, Your issues, milestone, team in flight, Today, repositories), a Board, Herds (sessions and their agents) and Settings |
+| `mods/alp/` | Alp, a team lead's start-of-day tab, in views you can add, rename, reorder and delete, each a Dashboard, a Board, a Table or Herds: an Overview of all your repos or one workspace, a dashboard of widgets you can move, resize, add and remove (bugs by priority, triage, customer issues, nightly, Waiting for your review, Your open PRs, Your issues, milestone, team in flight, Today, repositories), a Board, Herds (sessions and their agents), plain tables of issues and PRs, and Settings |
 | `mods/alp-basecamp/` | Basecamp (Files, Changes, Today and Run): the one dock on the right, beside the terminals; its tab strip. Shown or hidden from its button at the end of the tab bar, and remembered per space |
 | `mods/alp-daypack/` | Today: Basecamp's tab with the Today list (the issues and PRs you Pin to Today in Alp, and the todos you type there), grouped or filtered by repo |
 | `mods/alp-runs/` | Runs: Basecamp's Run tab (the runs in Alp's config, `.herdr/alp.json` and your own, each with a play button, and an import from VS Code) and the bottom panel with each run's output and the Runs list |
@@ -101,11 +101,46 @@ Click it again, pick a tab, open one or switch spaces to get the terminals back.
 herdr-app do tab.new '{"mod":"alp","name":"Alp"}'
 ```
 
-It has three views: Overview, Board and Herds, as tabs after its name (each with its icon: a
-grid, columns, three linked dots), and a Settings button that shows its settings in place of
-the view. It works before you set anything:
+Its tabs are **views**, as in a GitHub project: each is a name and a layout, and you can add,
+rename, duplicate, reorder and delete them. Alp starts with three: Overview (a Dashboard),
+Board and Herds. They sit after its name, each with its layout's icon (a grid for a Dashboard,
+columns for a Board, a table for a Table, three linked dots for Herds), and a Settings button
+at the right shows its settings in place of the view. It works before you set anything:
 the Overview starts on all your repositories, with a card that offers to add a workspace
 ("Not now" hides it for good).
+
+- **Views:** the open view is underlined. Its ▾ (on the open view, and on a view you hover)
+  opens its menu: Rename (or double-click the name: Enter saves, Esc cancels), Edit layout (a
+  Dashboard's edit mode) or Save and Discard (a Board or a Table), View settings…, Duplicate
+  view, Move left, Move right and Delete view. Drag a view to reorder it: it lifts after 4 px and
+  a purple line shows where it goes. **New view**, after the last view, opens a panel: a name,
+  a layout and what it starts from (Blank, or a copy of a view with the same layout), then the
+  layout's own settings; Create adds it at the end and opens it with its name ready to rename.
+  View settings is the same panel without the layout. Names are unique (a second "Bugs" becomes
+  "Bugs 2") and never empty. Delete takes a view away at once, with "Deleted "Bugs" · Undo"
+  over the view until you open another; any view can go, the starting ones too, but not the
+  last. Every change to the views saves at once. When they don't fit, the views out of sight go
+  into "⌄ 3 more" (the open one always stays), and on a narrow tab New view shrinks to its +.
+  The four layouts:
+  - **Dashboard:** widgets on a grid, as the Overview below. With the workspace switch, it keeps
+    a layout per workspace and one for All repos, as the Overview does; without it, one layout.
+    A Blank one opens straight into edit mode with Add widget open; a copy of the Overview starts
+    from the layouts it shows.
+  - **Board:** a workspace's board (or the shown one), and its own filter, so "Bugs board" can be
+    a board filtered to `type:Bug`. The Board view Alp starts with keeps the workspace's own
+    filter, as the Board always has; any other Board view's filter is a preview until you Save
+    it in the view.
+  - **Table:** issues or PRs as rows, from a GitHub search or a workspace's board and its filter
+    (see Table below).
+  - **Herds:** your sessions, on the Map or as Cards, in every space or the ones you pick.
+
+  A Board or a Table you changed and didn't save shows an orange dot on its view, with Save and
+  Discard beside its filter and in its menu; a Dashboard has none (edit mode's Done saves it).
+  Views are kept in `~/.config/alp/settings.json` under `views`, in order (each with an id, its
+  name, its layout and the layout's settings); a Dashboard view's layouts under `dashboards`, by
+  its id. Without `views` Alp shows its three starting views, so nothing changes until you
+  change one. **Settings › Views** lists them and has **Restore default views**, which adds back
+  any starting view you deleted, at its old place.
 
 - **Overview:** your GitHub as a whole, or one workspace, picked from the Workspace dropdown on
   top (each row in its list says what that workspace covers). It is a dashboard: a grid of
@@ -194,7 +229,10 @@ the Overview starts on all your repositories, with a card that offers to add a w
   syntax, such as `type:Bug iteration:@current`, with a count of the cards it shows. The board
   keeps the saved filter until "Save for this board", which writes the filter and the columns
   (the Show on board ticks in Settings); a filter GitHub refuses shows its error in the dialog and
-  isn't saved. People are remembered on this computer only; an avatar row above the board picks them in one click too. A card names its iteration, unless the filter already asks for that one. Drag a card to
+  isn't saved. On a Board view you added (or one with a filter of its own), "Save for this
+  board" shows the board with that filter and the orange dot instead; Save, beside the filter,
+  writes it into the view (`boardView`), and Discard goes back. A Board view set to one
+  workspace has no workspace switch. People are remembered on this computer only; an avatar row above the board picks them in one click too. A card names its iteration, unless the filter already asks for that one. Drag a card to
   another column to move it to that status; its ⋯ (always shown; or a right click) opens a menu
   where you pressed that moves it or changes its iteration or milestone. Board cards have no
   Claude button. These write to GitHub at once, so `gh` needs the `project` scope; after
@@ -212,18 +250,30 @@ the Overview starts on all your repositories, with a card that offers to add a w
   a session's tab. A background session is shown in the tab titled with its name, or in the
   tab picked with Link a tab. It reads Claude Code's files (`~/.claude/sessions`, the
   sessions' transcripts and agent files) and redraws when a session starts, ends or changes
-  status, and every few seconds while its agents work. Open it
+  status, and every few seconds while its agents work. A Herds view can open on the Map or on
+  Cards (else it opens as you left it), and show only the sessions whose tab is in the spaces it
+  picks. Open it
   directly with `herdr-app do tab.new '{"mod":"alp","props":{"tab":"herds"}}'`.
+- **Table:** a plain table of a search's or a board's issues and PRs, like GitHub's table view
+  without its extras: no editing in cells, grouping, sums or dragging rows. The toolbar shows
+  the search and its count, Filter (the same dialog as the widgets), and Columns ▾, a checklist:
+  tick to show, drag to reorder; Title is always first, and Status and Iteration exist only for a
+  board's rows. Priority comes from the workspace's Bugs `priorityField`. Click a header to sort:
+  up, down, then back to the source's order. A row opens on GitHub, and shows Pin and Claude on
+  hover. The first 100 rows load ("Showing 100 of 240 · Open on GitHub"); on a narrow tab
+  columns drop from the right until Title has room. Filter, columns and sort are a preview with
+  the orange dot until Save writes them into the view.
 - **Settings:** everything below, as a form (see [Settings](#settings)), shown in place of the
-  view, with "Back to Overview" (or the view you came from). A side list picks the page, and the
+  view, with "Back to Overview" (or the view you came from). It isn't a view. A side list picks the page, and the
   save bar stays at the bottom: "2 unsaved changes · Revert · Save". Edits you haven't saved stay
   while Alp is open, and the button says so: "Settings · 2 unsaved". After a save, Back fetches
   again, and every other Alp tab fetches too.
 - **Refresh:** Alp fetches when the tab opens, when it shows data over 2 hours
   old, and from "Updated 3h ago · Refresh", which turns orange after 2 hours. It fetches the
-  layout you're looking at first, and each widget updates as its search returns ("Refreshing…"
-  until they all have); then, in the background, the boards and every other layout (All repos
-  and each workspace), a few at a time. Widgets with the same search share one request, and a
+  layout you're looking at first (or the table), and each widget updates as its search returns
+  ("Refreshing…" until they all have); then, in the background, the boards, every other layout
+  of every Dashboard view (All repos and each workspace) and the other tables, a few at a
+  time. Widgets with the same search share one request, and a
   count asks GitHub for the number only. A widget that reads the next milestone (Team in
   flight) waits for it, so it is fetched once. Switching workspace draws at once from the cache. Adding
   a widget, or saving one widget's filter or settings, fetches only that widget; Done fetches
@@ -237,14 +287,17 @@ the Overview starts on all your repositories, with a card that offers to add a w
   repository its own heading, the todos without one under "Todos"; both are remembered. A todo
   typed while the list shows one repository belongs to it. A refresh here keeps each pin's
   board status and PR review decision up to date there.
-- **Open on a tab or workspace:** `props.tab` (`dashboard` or `overview` for the Overview,
-  `board`, `herds`, `settings`; the old `today` opens the Overview) and
-  `props.workspace` (a workspace's name, `""` for All repos):
-  `herdr-app do tab.new '{"mod":"alp","props":{"tab":"dashboard","workspace":"Team"}}'`.
+- **Open on a view or workspace:** `props.tab` takes a view's id or its name (`dashboard` or
+  `overview` for the Overview, `board`, `herds`, `"Bugs table"`; the old `today` opens the
+  Overview, and `settings` opens Settings) and `props.workspace` (a workspace's name, `""` for
+  All repos): `herdr-app do tab.new '{"mod":"alp","props":{"tab":"dashboard","workspace":"Team"}}'`.
+  Each copy of Alp remembers the view it showed last.
 - **Demo:** `props.demo` fills every tab with made-up data, for demos and screenshots: an
   org with three workspaces (a repository and a board, a repository only, a board only), every
   bug priority, a failing nightly, cards in every status, PRs in every review state, pins
-  and a herd on Herds. It calls no GitHub and writes nothing: not the settings, the cache or the
+  and a herd on Herds, and three more views: "Release week" (a Dashboard with its own layouts),
+  "Bugs board" (Website's board filtered to bugs) and "Bugs table" (open bugs by priority).
+  Changing a view there changes it for that copy only. It calls no GitHub and writes nothing: not the settings, the cache or the
   Today list, and Board moves only change what it shows. Its Settings button shows demo settings whose Save
   writes nothing:
   `herdr-app do tab.new '{"mod":"alp","props":{"tab":"dashboard","workspace":"Website","demo":true}}'`.
@@ -263,7 +316,7 @@ rest of Alp only reads. Nothing is saved until Save, in the bar at the bottom, w
 previous file as `settings.json.bak`; Revert drops the unsaved changes.
 
 A side list picks the page: **You** (GitHub, Local folders, Claude buttons, Card filters, Files),
-then a page per workspace and "+ Add workspace", then **Alp** › [Updates](#updates).
+then a page per workspace and "+ Add workspace", then **Alp** › Views and [Updates](#updates).
 
 | Page | What you set |
 |---|---|
@@ -271,6 +324,7 @@ then a page per workspace and "+ Add workspace", then **Alp** › [Updates](#upd
 | Local folders | each repository's clone, where its Claude buttons open; clones found under `~/projects`, `~/code` and the like are offered |
 | Claude buttons | what they type into the new Claude tab. `{repo}` and `{number}` are filled in; a `/command` works too |
 | Card filters | the filters in one list, each with an Edit button that opens the same filter dialog the Overview's widgets open (its Save writes that one filter at once, not through the Save bar): Waiting for your review, Your open PRs and Your issues, then each workspace's Open bugs, Triage bugs and Open PRs (`queries.prs`, `is:pr is:open` by default; the repository and a sort are added). These are the searches the default layouts read; a widget on an edited layout keeps its own search in the layout |
+| Views | Alp's views in their order, each with its layout's icon, and Restore default views: it adds back any of Overview, Board and Herds you deleted (with its default settings, at its old place) and leaves your other views alone. It is off while all three are there, and saves with the Save bar. Adding, renaming, reordering and deleting views happens in the header |
 | Workspace: *name* | its name, repository and project board, then sections that fold, each with a line saying what it is set to: Board columns (per status: what it means and whether the Board shows it; "More per-status options" adds hidden from Your issues and on hold; the status and iteration fields), Nightly (the workflow, its branch and the runs that count), Bugs and triage, Milestone issues (what the Milestone widget lists under Issues) and Customer issues |
 
 Nightly checks (one row per job or step) are edited in the file: see
