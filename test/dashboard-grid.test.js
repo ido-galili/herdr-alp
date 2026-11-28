@@ -12,6 +12,7 @@ import {
   readingOrder,
   remove,
   resize,
+  settle,
 } from "../mods/alp/dashboard-grid.js";
 
 /** Sizes as widget-schema gives them: numbers, lists and Today. */
@@ -530,6 +531,180 @@ describe("every change", () => {
       const narrowed = narrow(layout);
       assertSound(narrowed, 2);
       assertPacked(narrowed);
+    }
+  });
+});
+
+/** Free placement, as edit mode changes a layout. */
+const FREE = { free: true };
+
+describe("settle", () => {
+  it("keeps the gaps of a sound layout", () => {
+    const layout = [widget("a", 0, 2, 2, 1), widget("b", 2, 5, 2, 2)];
+    assert.deepEqual(settle(layout), layout);
+  });
+
+  it("pushes overlapping widgets down, no further than they need", () => {
+    const settled = settle([widget("a", 0, 1, 2, 2), widget("b", 1, 2, 2, 1), widget("c", 3, 4, 1, 1)]);
+    assert.deepEqual(cells(settled), ["a 0,1 2×2", "b 1,3 2×1", "c 3,4 1×1"]);
+    assertSound(settled, 4);
+  });
+
+  it("brings a widget inside the columns, as pack does", () => {
+    assert.deepEqual(cells(settle([widget("a", 3, 4, 2, 1)])), ["a 2,4 2×1"]);
+    assert.deepEqual(cells(settle([widget("a", 0, 1, 6, 1)])), ["a 0,1 4×1"]);
+  });
+
+  it("leaves its input alone", () => {
+    const input = [widget("a", 0, 0, 2, 2), widget("b", 0, 1, 2, 2)];
+    const before = snapshot(input);
+    settle(input);
+    assert.deepEqual(input, before);
+  });
+});
+
+describe("move, free", () => {
+  it("stays where it's dropped, and the room it left stays empty", () => {
+    const moved = move(ALL_REPOS, "red", 2, 9, 4, FREE);
+    assert.deepEqual(cells(moved), [
+      "reviews 0,0 2×3",
+      "red 2,9 2×1",
+      "mine 2,1 2×5",
+      "myPrs 0,3 2×3",
+      "repos 0,6 4×3",
+    ]);
+    assertSound(moved, 4);
+  });
+
+  it("pushes a widget in the way down, and what it then hits", () => {
+    const layout = [widget("a", 0, 0, 2, 2), widget("b", 2, 0, 2, 2), widget("c", 2, 2, 2, 1), widget("d", 2, 4, 2, 1)];
+    const moved = move(layout, "a", 2, 1, 4, FREE);
+    assert.deepEqual(cells(moved), ["a 2,1 2×2", "b 2,3 2×2", "c 2,5 2×1", "d 2,6 2×1"]);
+    assertSound(moved, 4);
+  });
+
+  it("leaves a widget that isn't hit alone, gaps and all", () => {
+    const layout = [widget("a", 0, 0, 1, 1), widget("b", 3, 3, 1, 1)];
+    assert.deepEqual(cells(move(layout, "a", 1, 1, 4, FREE)), ["a 1,1 1×1", "b 3,3 1×1"]);
+  });
+
+  it("pushes down a widget that starts above the cell, rather than going under it", () => {
+    const layout = [widget("a", 0, 0, 4, 1), widget("b", 0, 1, 4, 3)];
+    assert.deepEqual(cells(move(layout, "a", 0, 2, 4, FREE)), ["a 0,2 4×1", "b 0,3 4×3"]);
+  });
+
+  it("goes over the widget above when that one is pushed down", () => {
+    const layout = [widget("b", 0, 0, 4, 3), widget("a", 0, 3, 4, 1)];
+    assert.deepEqual(cells(move(layout, "a", 0, 0, 4, FREE)), ["b 0,1 4×3", "a 0,0 4×1"]);
+  });
+
+  it("keeps the target inside the columns", () => {
+    assert.deepEqual(cells(move([widget("a", 0, 0, 2, 1)], "a", 3, 2, 4, FREE)), ["a 2,2 2×1"]);
+  });
+
+  it("gives the layout settled, not packed, for an unknown widget", () => {
+    assert.deepEqual(cells(move([widget("a", 0, 2, 1, 1)], "nope", 0, 0, 4, FREE)), ["a 0,2 1×1"]);
+  });
+});
+
+describe("resize, free", () => {
+  it("leaves the room it gives up empty when it shrinks", () => {
+    const layout = [widget("a", 0, 0, 2, 5), widget("b", 0, 5, 2, 2)];
+    assert.deepEqual(cells(resize(layout, "a", 2, 2, 4, LIST, FREE)), ["a 0,0 2×2", "b 0,5 2×2"]);
+  });
+
+  it("pushes the neighbours it grows into down, and what they then hit", () => {
+    const layout = [widget("a", 0, 0, 2, 2), widget("b", 0, 3, 2, 2), widget("c", 0, 5, 2, 1)];
+    const resized = resize(layout, "a", 2, 4, 4, LIST, FREE);
+    assert.deepEqual(cells(resized), ["a 0,0 2×4", "b 0,4 2×2", "c 0,6 2×1"]);
+    assertSound(resized, 4);
+  });
+
+  it("stops at the type's limits and the right edge, as packed does", () => {
+    assert.deepEqual(cells(resize([widget("a", 2, 1, 2, 2)], "a", 4, 9, 4, LIST, FREE)), ["a 2,1 2×6"]);
+  });
+});
+
+describe("remove, free", () => {
+  it("leaves its hole", () => {
+    assert.deepEqual(cells(remove(ALL_REPOS, "reviews", 4, FREE)), [
+      "red 2,0 2×1",
+      "mine 2,1 2×5",
+      "myPrs 0,3 2×3",
+      "repos 0,6 4×3",
+    ]);
+  });
+});
+
+describe("place, free", () => {
+  it("fills a gap the others leave, and moves none of them", () => {
+    const layout = remove(ALL_REPOS, "reviews", 4, FREE);
+    const placed = place(layout, widget("n", 0, 0, 2, 2), 4, FREE);
+    assert.deepEqual(cells(placed), [...cells(layout), "n 0,0 2×2"]);
+    assertSound(placed, 4);
+  });
+
+  it("goes under everything when no gap fits it", () => {
+    const layout = [widget("a", 0, 0, 4, 1), widget("b", 0, 3, 4, 1)];
+    assert.deepEqual(cells(place(layout, widget("n", 0, 0, 4, 3), 4, FREE)).at(-1), "n 0,4 4×3");
+    assert.deepEqual(cells(place(layout, widget("n", 0, 0, 4, 2), 4, FREE)).at(-1), "n 0,1 4×2");
+  });
+});
+
+describe("Tidy up", () => {
+  it("packs a free layout upward once, keeping the reading order", () => {
+    let layout = move(ALL_REPOS, "red", 0, 12, 4, FREE);
+    layout = remove(layout, "myPrs", 4, FREE);
+    const tidy = pack(layout);
+    assertPacked(tidy);
+    assertSound(tidy, 4);
+    assert.deepEqual(
+      readingOrder(tidy).map((one) => one.id),
+      ["reviews", "mine", "repos", "red"],
+    );
+  });
+});
+
+describe("every free change", () => {
+  it("leaves a sound layout after many random changes, and narrow stays packed", () => {
+    let seed = 11;
+    const random = (below) => {
+      seed = (seed * 1103515245 + 12345) % 2147483648;
+      return seed % below;
+    };
+    let layout = [];
+    for (let step = 0; step < 400; step += 1) {
+      const pick = layout.length > 0 ? layout[random(layout.length)].id : null;
+      const roll = random(5);
+      if (roll === 0 || !pick) {
+        layout = place(layout, widget(`w${step}`, 0, 0, 1 + random(4), 1 + random(4)), 4, FREE);
+      } else if (roll === 1) layout = move(layout, pick, random(5), random(12), 4, FREE);
+      else if (roll === 2) layout = resize(layout, pick, 1 + random(5), 1 + random(7), 4, LIST, FREE);
+      else if (roll === 3 && layout.length > 6) layout = remove(layout, pick, 4, FREE);
+      else layout = move(layout, pick, random(4), random(3), 4, FREE);
+      assertSound(layout, 4);
+      assert.deepEqual(settle(layout), layout, "a free change leaves nothing to settle");
+      const narrowed = narrow(layout);
+      assertSound(narrowed, 2);
+      assertPacked(narrowed);
+    }
+  });
+
+  it("keeps a widget where it's dropped whenever the cell is inside the grid", () => {
+    let seed = 3;
+    const random = (below) => {
+      seed = (seed * 1103515245 + 12345) % 2147483648;
+      return seed % below;
+    };
+    let layout = snapshot(ALL_REPOS);
+    for (let step = 0; step < 200; step += 1) {
+      const one = layout[random(layout.length)];
+      const x = random(4 - one.w + 1);
+      const y = random(10);
+      layout = move(layout, one.id, x, y, 4, FREE);
+      const landed = layout.find((each) => each.id === one.id);
+      assert.deepEqual([landed.x, landed.y], [x, y]);
+      assertSound(layout, 4);
     }
   });
 });

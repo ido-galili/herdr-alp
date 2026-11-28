@@ -1,9 +1,15 @@
 // The custom dashboards' layout model: where each widget sits on the grid, with no UI. A layout
 // is an array of widgets, each with `x, y` (0-based cells) and `w, h` (in cells), on a grid 4
-// columns wide, or 2 when the tab is narrow. Nothing overlaps, and every widget sits as high as
-// it can (no gaps above it). Every function returns new arrays and new widget objects and leaves
-// its inputs alone. A layout keeps its widgets in the order it was given, so a saved layout
-// doesn't churn: reading order (top to bottom, then left to right) is `readingOrder`'s job.
+// columns wide, or 2 when the tab is narrow. Nothing overlaps. Every function returns new arrays
+// and new widget objects and leaves its inputs alone. A layout keeps its widgets in the order it
+// was given, so a saved layout doesn't churn: reading order (top to bottom, then left to right) is
+// `readingOrder`'s job.
+//
+// Two ways to change a layout. Packed (the default, and what `pack` and `narrow` always give):
+// every widget sits as high as it can, so a gap closes upward. Free (`{ free: true }` on `place`,
+// `move`, `resize` and `remove`, as edit mode uses them): a widget stays where it's dropped and
+// gaps stay; a widget in the way is pushed down, and anything it then hits is pushed down too.
+// `pack` is then the one-off "Tidy up".
 
 /** How many columns the grid has: wide (tab ≥ 1000 px) and narrow. */
 export const COLUMNS = { wide: 4, narrow: 2 };
@@ -107,6 +113,34 @@ export function clampToLimits(size, limits = {}, columns = COLUMNS.wide) {
 }
 
 /**
+ * Every widget kept where it is, as far as the grid allows: a widget wider than the columns is
+ * narrowed to them, one past the right edge comes back inside, and widgets that overlap (a
+ * hand-edited file) are pushed down, in reading order, until they don't. Gaps stay: what free
+ * placement starts from.
+ * @param {object[]} widgets
+ * @param {number} [columns] The grid's columns.
+ * @returns {object[]} New widgets, in the order given; `widgets` is not changed.
+ */
+export function settle(widgets, columns = COLUMNS.wide) {
+  const items = widgets.map((widget) => fitted(widget, columns));
+  const placed = [];
+  for (const item of sorted(items)) {
+    while (hitsAny(item, placed)) item.y += 1;
+    placed.push(item);
+  }
+  return items;
+}
+
+/**
+ * The layout a change starts from and ends with: packed, or with `free` settled (gaps kept).
+ * @param {object[]} widgets
+ * @param {number} columns The grid's columns.
+ * @param {boolean} free Whether gaps stay.
+ * @returns {object[]} New widgets, in the order given.
+ */
+const tidied = (widgets, columns, free) => (free ? settle(widgets, columns) : pack(widgets, columns));
+
+/**
  * Every widget moved up as far as it can go, in reading order, so no widget has a gap above it.
  * A widget wider than the columns is narrowed to them, and one past the right edge comes back
  * inside. Widgets that overlap (a hand-edited file) are pushed down until they don't.
@@ -128,21 +162,24 @@ export function pack(widgets, columns = COLUMNS.wide) {
 /**
  * A layout with one widget added at the first free spot where its size fits, looking top to
  * bottom, then left to right; under everything when no spot fits. Its own `x, y` are ignored.
+ * With `free` the others stay where they are, so a new widget can fill a gap they leave.
  * @param {object[]} widgets The layout.
  * @param {object} widget The widget to add, with its `w, h`.
  * @param {number} [columns] The grid's columns.
- * @returns {object[]} The packed layout with the widget last; neither input is changed.
+ * @param {{ free?: boolean }} [options] `free`: keep the gaps (edit mode), else pack.
+ * @returns {object[]} The layout with the widget last, packed unless `free`; neither input is
+ *   changed.
  */
-export function place(widgets, widget, columns = COLUMNS.wide) {
-  const layout = pack(widgets, columns);
+export function place(widgets, widget, columns = COLUMNS.wide, { free = false } = {}) {
+  const layout = tidied(widgets, columns, free);
   const item = fitted({ ...widget, x: 0, y: 0 }, columns);
   for (let y = 0; y <= bottomOf(layout); y += 1) {
     for (let x = 0; x + item.w <= columns; x += 1) {
-      if (!hitsAny({ ...item, x, y }, layout)) return pack([...layout, { ...item, x, y }], columns);
+      if (!hitsAny({ ...item, x, y }, layout)) return tidied([...layout, { ...item, x, y }], columns, free);
     }
   }
   // Not reached: the row under everything is always free.
-  return pack([...layout, { ...item, y: bottomOf(layout) }], columns);
+  return tidied([...layout, { ...item, y: bottomOf(layout) }], columns, free);
 }
 
 /**
@@ -169,30 +206,41 @@ function settleAround(others, held, columns, shiftRight) {
 }
 
 /**
- * A layout with one widget dropped at a cell, as a drag or an arrow key ends. The others close
- * the gap it leaves, then the widget goes to the cell (kept inside the columns). Widgets in its
- * way move just right of it if there's room, otherwise down, and everything packs upward.
- * Moving down, the widget doesn't stop inside one that starts above the cell: it goes under it,
- * so one cell down always passes the widget below, however tall (a keyboard ↓ would otherwise
- * never get past it). Call it with the layout from before the drag each time the target cell
- * changes, so Esc can put that layout back.
+ * A layout with one widget dropped at a cell, as a drag or an arrow key ends. Call it with the
+ * layout from before the drag each time the target cell changes, so Esc can put that layout back.
+ *
+ * Packed (the default): the others close the gap it leaves, then the widget goes to the cell
+ * (kept inside the columns). Widgets in its way move just right of it if there's room, otherwise
+ * down, and everything packs upward. Moving down, the widget doesn't stop inside one that starts
+ * above the cell: it goes under it, so one cell down always passes the widget below.
+ *
+ * Free (`free`): the widget goes to the cell and stays there, the room it left stays empty, and
+ * nothing moves up. A widget in its way is pushed down, and anything that one then hits is
+ * pushed down too.
  * @param {object[]} widgets The layout.
  * @param {string} id The widget to move.
  * @param {number} x The target column, where the widget's top-left corner goes.
  * @param {number} y The target row.
  * @param {number} [columns] The grid's columns.
- * @returns {object[]} The packed layout, in the order given; `widgets` is not changed. An
- *   unknown `id` gives the layout packed.
+ * @param {{ free?: boolean }} [options] `free`: keep the gaps (edit mode), else pack.
+ * @returns {object[]} The new layout, in the order given, packed unless `free`; `widgets` is not
+ *   changed. An unknown `id` gives the layout packed (settled with `free`).
  */
-export function move(widgets, id, x, y, columns = COLUMNS.wide) {
+export function move(widgets, id, x, y, columns = COLUMNS.wide, { free = false } = {}) {
   const index = widgets.findIndex((widget) => widget.id === id);
-  if (index < 0) return pack(widgets, columns);
+  if (index < 0) return tidied(widgets, columns, free);
   const from = fitted(widgets[index], columns);
-  const others = pack(
+  const others = tidied(
     widgets.filter((_, at) => at !== index),
     columns,
+    free,
   );
   const item = fitted({ ...from, x, y }, columns);
+  if (free) {
+    settleAround(others, item, columns, false);
+    others.splice(index, 0, item);
+    return others;
+  }
   if (item.y > from.y) {
     let above = others.filter((other) => overlaps(item, other) && other.y < item.y);
     while (above.length > 0) {
@@ -208,8 +256,9 @@ export function move(widgets, id, x, y, columns = COLUMNS.wide) {
 /**
  * A layout with one widget resized from its bottom-right corner. The size is held inside the
  * type's limits and the columns; a widget that would pass the right edge stops at it (or, when
- * its minimum width doesn't fit there, moves left). Growing pushes the neighbours down; shrinking
- * lets them pack up.
+ * its minimum width doesn't fit there, moves left). Growing pushes the neighbours down, and
+ * anything they then hit; shrinking lets them pack up, or with `free` leaves the room it gave up
+ * empty.
  * @param {object[]} widgets The layout.
  * @param {string} id The widget to resize.
  * @param {number} w The width asked for, in cells.
@@ -217,13 +266,14 @@ export function move(widgets, id, x, y, columns = COLUMNS.wide) {
  * @param {number} [columns] The grid's columns.
  * @param {{ min?: { w?: number, h?: number }, max?: { w?: number, h?: number } }} [limits] The
  *   widget type's sizes.
- * @returns {object[]} The packed layout, in the order given; `widgets` is not changed. An
- *   unknown `id` gives the layout packed.
+ * @param {{ free?: boolean }} [options] `free`: keep the gaps (edit mode), else pack.
+ * @returns {object[]} The new layout, in the order given, packed unless `free`; `widgets` is not
+ *   changed. An unknown `id` gives the layout packed (settled with `free`).
  */
-export function resize(widgets, id, w, h, columns = COLUMNS.wide, limits = {}) {
+export function resize(widgets, id, w, h, columns = COLUMNS.wide, limits = {}, { free = false } = {}) {
   const index = widgets.findIndex((widget) => widget.id === id);
-  if (index < 0) return pack(widgets, columns);
-  const layout = pack(widgets, columns);
+  if (index < 0) return tidied(widgets, columns, free);
+  const layout = tidied(widgets, columns, free);
   const item = layout[index];
   const size = clampToLimits({ w, h }, limits, columns);
   const minW = clampToLimits({ w: 1, h: 1 }, limits, columns).w;
@@ -236,20 +286,24 @@ export function resize(widgets, id, w, h, columns = COLUMNS.wide, limits = {}) {
     columns,
     false,
   );
-  return pack(layout, columns);
+  return free ? layout : pack(layout, columns);
 }
 
 /**
- * A layout with one widget taken out, and the rest packed up into its room.
+ * A layout with one widget taken out, and the rest packed up into its room, or with `free` left
+ * where they are, its hole kept.
  * @param {object[]} widgets The layout.
  * @param {string} id The widget to remove.
  * @param {number} [columns] The grid's columns.
- * @returns {object[]} The packed layout, in the order given; `widgets` is not changed.
+ * @param {{ free?: boolean }} [options] `free`: keep the gaps (edit mode), else pack.
+ * @returns {object[]} The new layout, in the order given, packed unless `free`; `widgets` is not
+ *   changed.
  */
-export function remove(widgets, id, columns = COLUMNS.wide) {
-  return pack(
+export function remove(widgets, id, columns = COLUMNS.wide, { free = false } = {}) {
+  return tidied(
     widgets.filter((widget) => widget.id !== id),
     columns,
+    free,
   );
 }
 

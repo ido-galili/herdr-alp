@@ -136,11 +136,16 @@ in `alp-view`, shown from the pinned tab; it also opens as a tab with
     the grid says so ("GitHub: … Try gh auth status.").
   - **Edit mode** (Edit): the edit bar takes the workspace row's place, an `accent`-tinted
     strip: "Editing Overview · <scope>", the undo note ("Added Milestone · Undo", "Removed
-    Milestone · Undo", until the next change), then "+ Add widget", Reset to default (quiet;
-    asks first in the bar: "Put back the layout Alp ships for this dashboard?", Keep editing |
-    Reset to default), Cancel and Done (`accent`). Narrow, it takes two lines: "Editing Overview
-    · <scope>" and the undo note, then "Widen the tab to arrange side by side" (which gives way
-    first) and the buttons, Reset to default as "Reset"; edit mode only reorders there. The grid
+    Milestone · Undo", "Tidied up · Undo", until the next change), then "+ Add widget", Tidy up
+    (quiet; packs the draft upward once with `pack()`, closing every gap), Reset to default
+    (quiet; asks first in the bar: "Put back the layout Alp ships for this dashboard?", Keep
+    editing | Reset to default), Cancel and Done (`accent`). Narrow, it takes two lines: "Editing
+    Overview · <scope>" and the undo note, then "Widen the tab to arrange side by side" (which
+    gives way first) and the buttons, without Tidy up and with Reset to default as "Reset"; edit
+    mode only reorders there. Wide, placement is free (`dashboard-grid.js` with `{ free: true }`):
+    a widget stays where it's dropped and gaps stay; a widget in its way is pushed down, and
+    whatever that one then hits; shrinking or removing a widget leaves its room empty. Saved
+    layouts show as stored. The grid
     shows dashed cell guides; each widget is dimmed and inert (a press anywhere on it starts a
     drag after 4px), with its grip, size badge ("2×3", `accent` while resizing or at a limit),
     gear and × at its top right, in room the widget leaves empty in edit mode (a number's label,
@@ -149,11 +154,13 @@ in `alp-view`, shown from the pinned tab; it also opens as a tab with
     The focused, lifted or just-added widget has a 2px `accent` ring. Drag moves (the cell under
     its top-left corner is the target; a dashed `accent` cell shows where it lands; Esc puts it
     back); the corner resizes within the type's limits and double-click fits a list's rows (up
-    to 6). Keys, on the focused widget: Tab/⇧Tab, arrows move a cell, ⇧+arrows resize, ⌫/Del
+    to 6). Keys, on the focused widget: Tab/⇧Tab, arrows move exactly a cell (into empty room
+    too; a same-size neighbour that way swaps with it), ⇧+arrows resize, ⌫/Del
     remove, ↵ opens its settings, Esc cancels a drag, else closes the rename field, the
     widget's settings, then Add widget. Add widget and a widget's settings open in a 300px
     column right of the grid (above it when narrow); Add widget stays open while you add. A new
-    widget lands with `place()` (the first free spot its size fits, else under everything), and
+    widget lands with `place()` (the first free spot its size fits, a gap included, else under
+    everything; nothing else moves), and
     the tab scrolls it into view; one that needs a workspace (on All repos) or a search opens
     its settings by itself. A
     widget's settings change the draft; they save with the layout on Done. Done writes the
@@ -418,7 +425,7 @@ in `alp-view`, shown from the pinned tab; it also opens as a tab with
   Settings), `data.js` (`gh api graphql`, `gh api` for workflow runs and jobs; the account and
   each workspace load apart, each failing on its own; the cache carries `version: 3`),
   `focus.js` (the focus file, written with `writeTextFile` over the last read version),
-  the Overview's dashboard: `dashboard-grid.js` (the grid's rules: pack, place, move, resize,
+  the Overview's dashboard: `dashboard-grid.js` (the grid's rules: free placement, pack, place, move, resize,
   narrow), `dashboard-view.js` and `dashboard-drag.js` (the grid and edit mode), `widget-schema.js`
   (the widget types, presets and default layouts), `sources.js` (each widget's source, resolved,
   fetched once and in order), `widget-layout.js` and `widgets.js` (each widget at its size),

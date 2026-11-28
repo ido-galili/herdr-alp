@@ -4,7 +4,7 @@
 // are the ones an element is written in (`.left(..)`, `.w(..)`): divide window pixels (event
 // positions, `on_size_change`) by the app's zoom before passing them in.
 
-import { COLUMNS, move, pack, readingOrder, resize } from "./dashboard-grid.js";
+import { COLUMNS, move, pack, readingOrder, resize, settle } from "./dashboard-grid.js";
 
 /** A grid row's height and the gap between cells, in pixels. */
 export const ROW = 66;
@@ -164,17 +164,24 @@ export const isArrow = (key) => Object.hasOwn(STEPS, key);
 /**
  * A layout with one widget moved a cell by an arrow key. When the widget beside it that way is
  * the same size and lines up with it, the two swap; otherwise the widget moves one cell as a
- * drag would (`move`: what's in the way shifts right if there's room, else down).
+ * drag would (`move`).
+ *
+ * Packed (the default): what's in the way shifts right if there's room, else down, and one cell
+ * that changes nothing (the widget packs back up) goes on to the first cell that does.
+ * Free (`free`): the widget moves exactly one cell, into empty room too, and what's in its way is
+ * pushed down. To get under the widget below, move that one up: the widget moved always wins.
  * @param {object[]} widgets The layout.
  * @param {string} id The widget to move.
  * @param {"left" | "right" | "up" | "down"} key The arrow.
  * @param {number} [columns] The grid's columns.
- * @returns {object[]} The packed layout; the input is not changed.
+ * @param {{ free?: boolean }} [options] `free`: keep the gaps (edit mode), else pack.
+ * @returns {object[]} The new layout, packed unless `free`; the input is not changed.
  */
-export function keyStep(widgets, id, key, columns = COLUMNS.wide) {
+export function keyStep(widgets, id, key, columns = COLUMNS.wide, { free = false } = {}) {
   const me = widgets.find((widget) => widget.id === id);
   const step = STEPS[key];
-  if (!me || !step) return pack(widgets, columns);
+  const tidy = (layout) => (free ? settle(layout, columns) : pack(layout, columns));
+  if (!me || !step) return tidy(widgets);
   const [dx, dy] = step;
   const twin = widgets.find(
     (other) =>
@@ -184,7 +191,7 @@ export function keyStep(widgets, id, key, columns = COLUMNS.wide) {
       (dx !== 0 ? other.y === me.y && other.x === me.x + dx * me.w : other.x === me.x && other.y === me.y + dy * me.h),
   );
   if (twin) {
-    return pack(
+    return tidy(
       widgets.map((widget) =>
         widget.id === id
           ? { ...widget, x: twin.x, y: twin.y }
@@ -192,8 +199,13 @@ export function keyStep(widgets, id, key, columns = COLUMNS.wide) {
             ? { ...widget, x: me.x, y: me.y }
             : { ...widget },
       ),
-      columns,
     );
+  }
+  if (free) {
+    const x = me.x + dx;
+    const y = me.y + dy;
+    if (x < 0 || x + me.w > columns || y < 0) return tidy(widgets);
+    return move(widgets, id, x, y, columns, { free });
   }
   // One cell can leave the layout as it was: the widget packs back up into the room it left (one
   // cell down past a widget beside it). Then it goes on, a cell at a time, to the first cell that
@@ -217,13 +229,14 @@ export function keyStep(widgets, id, key, columns = COLUMNS.wide) {
  * @param {"left" | "right" | "up" | "down"} key The arrow.
  * @param {number} [columns] The grid's columns.
  * @param {{ min?: object, max?: object }} [limits] The widget type's sizes.
- * @returns {object[]} The packed layout; the input is not changed.
+ * @param {{ free?: boolean }} [options] `free`: keep the gaps (edit mode), else pack.
+ * @returns {object[]} The new layout, packed unless `free`; the input is not changed.
  */
-export function keyGrow(widgets, id, key, columns = COLUMNS.wide, limits = {}) {
+export function keyGrow(widgets, id, key, columns = COLUMNS.wide, limits = {}, { free = false } = {}) {
   const me = widgets.find((widget) => widget.id === id);
   const step = STEPS[key];
-  if (!me || !step) return pack(widgets, columns);
-  return resize(widgets, id, me.w + step[0], me.h + step[1], columns, limitsIn(limits, columns));
+  if (!me || !step) return free ? settle(widgets, columns) : pack(widgets, columns);
+  return resize(widgets, id, me.w + step[0], me.h + step[1], columns, limitsIn(limits, columns), { free });
 }
 
 /**
@@ -268,23 +281,28 @@ export function flow(widgets, order, columns = COLUMNS.wide) {
  * The wide layout with one widget put at a new place in the reading order, as dragging or an
  * arrow key does while the tab is narrow (narrow only reorders). It first moves the widget to the
  * cell of the one it now comes before, which keeps the rest of the wide arrangement; when that
- * doesn't give the order asked for, every widget is flowed in that order (`flow`).
+ * doesn't give the order asked for, every widget is flowed in that order (`flow`, packed).
  * @param {object[]} widgets The wide layout.
  * @param {string} id The widget to move.
  * @param {number} index Its place in the new reading order, from 0.
  * @param {number} [columns] The wide grid's columns.
+ * @param {{ free?: boolean }} [options] `free`: the move keeps the wide layout's gaps (edit
+ *   mode), else it packs.
  * @returns {object[]} The new wide layout; the input is not changed.
  */
-export function reorder(widgets, id, index, columns = COLUMNS.wide) {
+export function reorder(widgets, id, index, columns = COLUMNS.wide, { free = false } = {}) {
+  const tidy = (layout) => (free ? settle(layout, columns) : pack(layout, columns));
   const before = orderOf(widgets);
-  if (!before.includes(id)) return pack(widgets, columns);
+  if (!before.includes(id)) return tidy(widgets);
   const rest = before.filter((other) => other !== id);
   const at = clamp(Math.round(index), 0, rest.length);
   const wanted = [...rest.slice(0, at), id, ...rest.slice(at)];
-  if (wanted.every((other, i) => other === before[i])) return pack(widgets, columns);
+  if (wanted.every((other, i) => other === before[i])) return tidy(widgets);
   const next = widgets.find((widget) => widget.id === wanted[at + 1]);
   const others = widgets.filter((widget) => widget.id !== id);
-  const tried = next ? move(widgets, id, next.x, next.y, columns) : move(widgets, id, 0, bottomOf(others), columns);
+  const tried = next
+    ? move(widgets, id, next.x, next.y, columns, { free })
+    : move(widgets, id, 0, bottomOf(others), columns, { free });
   const got = orderOf(tried);
   if (got.every((other, i) => other === wanted[i])) return tried;
   return flow(widgets, wanted, columns);
@@ -299,13 +317,14 @@ export function reorder(widgets, id, index, columns = COLUMNS.wide) {
  * @param {number} narrowW Its width on the narrow grid before the resize.
  * @param {{ w: number, h: number }} size Its size on the narrow grid after it.
  * @param {{ min?: object, max?: object }} [limits] The widget type's sizes.
+ * @param {{ free?: boolean }} [options] `free`: keep the wide layout's gaps (edit mode), else pack.
  * @returns {object[]} The new wide layout; the input is not changed.
  */
-export function applyNarrowSize(widgets, id, narrowW, size, limits = {}) {
+export function applyNarrowSize(widgets, id, narrowW, size, limits = {}, { free = false } = {}) {
   const me = widgets.find((widget) => widget.id === id);
-  if (!me) return pack(widgets, COLUMNS.wide);
+  if (!me) return free ? settle(widgets, COLUMNS.wide) : pack(widgets, COLUMNS.wide);
   const w = size.w === narrowW ? me.w : size.w;
-  return resize(widgets, id, w, size.h, COLUMNS.wide, limits);
+  return resize(widgets, id, w, size.h, COLUMNS.wide, limits, { free });
 }
 
 /**

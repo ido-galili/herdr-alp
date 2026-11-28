@@ -126,23 +126,28 @@ the Overview starts on all your repositories, with a card that offers to add a w
   workspace in its settings", or GitHub's error over its last rows), and the others aren't held
   up.
   - **Edit**, on the workspace row, turns edit mode on for the layout you're looking at. An edit
-    bar takes the row's place ("Editing Overview · Herdr core"), with Add widget, Reset to
-    default, Cancel and Done. Each widget shows its size in cells, a gear for its settings and
+    bar takes the row's place ("Editing Overview · Herdr core"), with Add widget, Tidy up, Reset
+    to default, Cancel and Done. Each widget shows its size in cells, a gear for its settings and
     × to remove it; its content dims and stops reacting, so pressing anywhere on it drags it
-    (nothing moves until the pointer has gone 4 px). Drag a widget to move it (the others make
-    room and everything packs upward), drag its bottom-right corner to resize it within its
-    limits (a number from 1×1 to 2×1, a list from 2×2 to 4×6), or double-click the corner to fit
-    a list's height to its rows. Click a widget's title to rename it. The keyboard works too:
-    Tab between widgets, arrows move the focused one a cell, ⇧ and an arrow resize it, ⌫
-    removes it and ↵ opens its settings. Add widget opens a panel beside the grid that stays
-    open while you add: every type, each with its presets and a Blank one; a new widget lands
-    in the first free spot its size fits, with a purple ring, and the tab scrolls to it. Any widget can be added twice,
+    (nothing moves until the pointer has gone 4 px). Drag a widget to move it: it stays where
+    you drop it, gaps and all, and a widget in its way moves down (and whatever that one then
+    meets). Drag its bottom-right corner to resize it within its limits (a number from 1×1 to
+    2×1, a list from 2×2 to 4×6), or double-click the corner to fit a list's height to its rows.
+    Removing a widget leaves its
+    hole; Tidy up moves every widget up as far as it goes, closing the gaps. Click a widget's
+    title to rename it. The keyboard works too: Tab between widgets, arrows move the focused one
+    a cell (into empty room too), ⇧ and an arrow resize it, ⌫ removes it and ↵ opens its
+    settings. To put a widget under the one below it, move that one up. Add widget opens a panel
+    beside the grid that stays open while you add: every type, each with its presets and a Blank
+    one; a new widget lands in the first free spot its size fits (a gap counts), with a purple
+    ring, and the tab scrolls to it. Any widget can be added twice,
     except Today, once per layout. A widget that reads one workspace (Milestone, say) opens its
-    settings by itself on All repos, to pick it. "Added Milestone · Undo" or "Removed Milestone
-    · Undo" in the bar undoes the last add or remove. Done writes the layout once; Cancel drops
+    settings by itself on All repos, to pick it. "Added Milestone · Undo", "Removed Milestone ·
+    Undo" or "Tidied up · Undo" in the bar undoes the last add, remove or Tidy up. Done writes the layout once; Cancel drops
     every change since Edit; Reset to default (it asks first) puts back the layout Alp ships.
     Leaving the tab keeps your edits for when you come back without saving them. On a narrow
-    tab edit mode only reorders, and the bar takes two lines.
+    tab edit mode only reorders, the bar takes two lines and leaves out Tidy up (narrow is
+    always packed).
   - **Saving:** an edited layout is saved in `~/.config/alp/settings.json` under `dashboards`,
     by view (`dashboard` is the Overview) and then by scope (`*` for All repos, else the
     workspace's name). Only edited layouts are written; a missing one is the default, so a

@@ -2574,8 +2574,20 @@ export default class AlpView extends View {
   }
 
   /**
+   * After Tidy up packed the draft: "Tidied up · Undo" puts the gaps back.
+   * @param {object} cx The context.
+   * @returns {void}
+   */
+  layoutTidied(cx) {
+    const edit = this.edit;
+    if (!edit?.prev) return;
+    edit.undo = { note: "Tidied up", layout: edit.prev };
+    cx.notify();
+  }
+
+  /**
    * Adds a widget to the draft from Add widget, in the first free spot its size fits (else under
-   * everything), with the purple ring and "Added <name> · Undo", and scrolls it into view (it may
+   * everything; a gap the others leave counts), with the purple ring and "Added <name> · Undo", and scrolls it into view (it may
    * land under everything, below the fold). Its source fetches as it shows. A widget that needs a
    * workspace picked (on All repos) or a search set opens its settings.
    * @param {object} widget The widget, not placed yet and without an id.
@@ -2587,7 +2599,7 @@ export default class AlpView extends View {
     if (!edit) return;
     const id = newWidgetId(edit.draft);
     const before = edit.draft;
-    edit.draft = place(before, { ...widget, id }, COLUMNS.wide);
+    edit.draft = place(before, { ...widget, id }, COLUMNS.wide, { free: true });
     edit.prev = before;
     edit.newId = id;
     edit.undo = { note: `Added ${widgetName(widget)}`, layout: before };
@@ -2598,7 +2610,7 @@ export default class AlpView extends View {
   }
 
   /**
-   * Undoes the last add or removal.
+   * Undoes the last add, removal or Tidy up.
    * @param {object} cx The context.
    * @returns {void}
    */
@@ -2749,7 +2761,7 @@ export default class AlpView extends View {
     if (!old) return;
     let next = before.map((each) => (each.id === widget.id ? { ...widget, x: old.x, y: old.y } : each));
     const limits = TYPES[widget.type]?.sizes;
-    if (limits) next = resize(next, widget.id, widget.w, widget.h, COLUMNS.wide, limits);
+    if (limits) next = resize(next, widget.id, widget.w, widget.h, COLUMNS.wide, limits, { free: true });
     edit.prev = before;
     edit.draft = next;
     edit.settings = null;
@@ -2985,6 +2997,7 @@ export default class AlpView extends View {
       onChange: (next, cx) => this.editChanged(next, cx),
       onOpenSettings: (id, cx) => this.openWidgetSettings(id, cx),
       onRemove: (id, cx) => this.widgetRemoved(id, cx),
+      onTidy: (cx) => this.layoutTidied(cx),
       onAddWidget: (cx) => {
         if (!this.edit) return;
         this.edit.add = this.edit.add ? null : { open: null, query: "" };
