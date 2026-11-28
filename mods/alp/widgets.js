@@ -52,15 +52,18 @@ import {
   fitColumns,
   fitLines,
   issueGroups,
+  issueRowFields,
   listLayout,
   loginsOf,
   milestoneColumns,
   milestoneOf,
   milestonePick,
+  milestoneRowFields,
   milestoneView,
   moreWords,
   prRows,
   repoRows,
+  rowChips,
   sourceWorkspace,
   todaySections,
   contentRows as layoutContentRows,
@@ -226,38 +229,36 @@ function rowButtons(opts, item, claude) {
   return [pin, go].filter(Boolean);
 }
 
+/** The number's width in a list row, and the gap after it, in pixels. */
+const NUMBER_W = 40;
+
+/** The gap between the parts of a list row, in pixels. */
+const ROW_GAP = 8;
+
 /**
  * One list row, a fixed 28 px high so the widget knows how many fit: the number, `lead` (a type
- * chip, faces), the title, then chips and buttons. A click opens `url`, when it has one.
+ * chip, faces), the title, then chips and buttons. With `below`, the row is `LINE.tallRow` high
+ * and those chips go on a second line under the title, so the title keeps its room in a narrow
+ * column. A click opens `url`, when it has one.
  * @param {string} id A unique element id.
  * @param {{ number?: number | null, lead?: object[], title: string, url?: string | null,
- *   chips?: object[], buttons?: object[], dim?: boolean, tooltip?: string }} row The row.
+ *   chips?: object[], buttons?: object[], dim?: boolean, tooltip?: string, below?: object[],
+ *   indent?: number }} row The row. `indent`: how far the second line starts in, to stand under
+ *   the title (the number's width by default).
  * @returns {object} The row.
  */
 export function WidgetRow(
   id,
-  { number = null, lead = [], title, url = null, chips = [], buttons = [], dim = false, tooltip },
+  { number = null, lead = [], title, url = null, chips = [], buttons = [], dim = false, tooltip, below = [], indent },
 ) {
   const t = theme();
-  return h_flex()
-    .id(id)
-    .flex_none()
+  const under = below.filter(Boolean);
+  const line = h_flex()
     .w_full()
     .min_w(0)
-    .h(LINE.row)
-    .gap(8)
-    .px(6)
+    .gap(ROW_GAP)
     .items_center()
-    .rounded(6)
-    .text_size(12)
-    .when(Boolean(url), (el) =>
-      el
-        .cursor_pointer()
-        .hover((style) => style.bg(t.hover))
-        .on_click(() => openUrl(url)),
-    )
-    .when(Boolean(tooltip), (el) => el.tooltip(tooltip))
-    .when(number != null, (el) => el.child(div().flex_none().w(40).text_color(t.dim).child(`#${number}`)))
+    .when(number != null, (el) => el.child(div().flex_none().w(NUMBER_W).text_color(t.dim).child(`#${number}`)))
     .children(lead.filter(Boolean))
     .child(
       div()
@@ -269,6 +270,32 @@ export function WidgetRow(
     )
     .children(chips.filter(Boolean))
     .children(buttons.filter(Boolean));
+  const row = (under.length ? v_flex().h(LINE.tallRow).py(2) : h_flex().h(LINE.row).items_center())
+    .id(id)
+    .flex_none()
+    .w_full()
+    .min_w(0)
+    .px(6)
+    .rounded(6)
+    .text_size(12)
+    .when(Boolean(url), (el) =>
+      el
+        .cursor_pointer()
+        .hover((style) => style.bg(t.hover))
+        .on_click(() => openUrl(url)),
+    )
+    .when(Boolean(tooltip), (el) => el.tooltip(tooltip));
+  if (!under.length) return row.child(line);
+  return row.child(line.h(24)).child(
+    h_flex()
+      .h(20)
+      .min_w(0)
+      .gap(6)
+      .items_center()
+      .overflow_hidden()
+      .pl(indent ?? (number != null ? NUMBER_W + ROW_GAP : 0))
+      .children(under),
+  );
 }
 
 /**
@@ -355,47 +382,52 @@ function Face(opts, login, id) {
  * One issue row, the same in every issue list (Your issues, Team in flight, Milestone, …).
  * `fields` names its chips: under 3 columns the `compact` ones, from 3 the `spread` ones:
  * "faces" (before the title), "type" (before the title), "pr" (linked PRs; the first one only
- * when compact), "repo" (left out for the workspace's own), "milestone", "status", "priority",
- * "epic" (an epic's sub-issues done). Then Pin and, with `claude`, the Claude button.
+ * when compact), "repo" (left out for `homeRepo`), "milestone", "status", "priority", "epic" (an
+ * epic's sub-issues done). Then Pin and, with `claude`, the Claude button. `stacked` (a narrow
+ * column) puts every chip but the faces on a second line under the title (`rowChips`).
  * @param {object} opts The widget's filled options.
  * @param {object} issue The issue: a search row, a board item or a milestone's issue.
  * @param {{ compact: string[], spread: string[], claude?: boolean, homeRepo?: string | null,
- *   number?: boolean }} fields Its chips, whether it has a Claude button, the workspace's
- *   repository, and whether the number shows (a board's rows lead with faces instead when compact).
+ *   number?: boolean, stacked?: boolean, oneMilestone?: boolean }} fields Its chips, whether it
+ *   has a Claude button, the repository its scope is in, whether the number shows (a board's rows
+ *   lead with faces instead when compact), whether it is in a narrow column, and whether its
+ *   filter keeps one milestone (`issueRowFields`).
  * @returns {object} The row.
  */
-export function IssueRow(opts, issue, { compact, spread, claude = false, homeRepo = null, number = true }) {
+export function IssueRow(opts, issue, fields) {
   const { t, w, prefix } = opts;
+  const { claude = false, number = true, stacked = false } = fields;
   const id = `${prefix}-is-${itemKey(issue)}`;
-  const on = new Set(w >= SPREAD.chips ? spread : compact);
+  const wide = w >= SPREAD.chips;
+  const drawn = rowChips(issue, fields, w, stacked);
   const lead = [];
-  if (on.has("faces") && Array.isArray(issue.assignees)) {
+  if (drawn.faces) {
     const logins = loginsOf(issue);
-    const faces = logins.length ? logins.slice(0, w >= SPREAD.chips ? 3 : 1) : [null];
+    const faces = logins.length ? logins.slice(0, drawn.faces) : [null];
     faces.forEach((login, index) => lead.push(Face(opts, login, `${id}-face-${index}`)));
   }
-  if (on.has("type") && issue.type) lead.push(Chip(issue.type, { color: typeColor(t, issue.type) }));
-  const chips = [];
-  if (on.has("epic") && issue.type === "Epic" && issue.subIssues?.total) {
-    chips.push(Chip(`${issue.subIssues.completed} of ${issue.subIssues.total}`, { color: t.muted }));
-  }
-  if (on.has("priority") && issue.priority) chips.push(Chip(issue.priority, { color: t.muted }));
-  if (on.has("repo") && issue.repo && issue.repo !== homeRepo) {
-    chips.push(Chip(shortRepo(issue.repo), { color: t.dim, id: `${id}-repo`, tooltip: issue.repo }));
-  }
-  if (on.has("milestone") && milestoneOf(issue)) chips.push(Chip(milestoneOf(issue), { color: t.dim }));
-  if (on.has("status") && issue.status) chips.push(Chip(issue.status, { color: statusColor(t, issue.status) }));
-  if (on.has("pr")) {
-    const prs = issue.prs ?? [];
-    for (const pr of w >= SPREAD.chips ? prs : prs.slice(0, 1)) chips.push(prChip(t, issue, pr, prefix));
-  }
+  const chip = {
+    type: () => [Chip(issue.type, { color: typeColor(t, issue.type) })],
+    epic: () => [Chip(`${issue.subIssues.completed} of ${issue.subIssues.total}`, { color: t.muted })],
+    priority: () => [Chip(issue.priority, { color: t.muted })],
+    repo: () => [Chip(shortRepo(issue.repo), { color: t.dim, id: `${id}-repo`, tooltip: issue.repo })],
+    milestone: () => [Chip(milestoneOf(issue), { color: t.dim })],
+    status: () => [Chip(issue.status, { color: statusColor(t, issue.status) })],
+    pr: () => (wide || stacked ? issue.prs : issue.prs.slice(0, 1)).map((pr) => prChip(t, issue, pr, prefix)),
+  };
+  const draw = (names) => names.flatMap((name) => chip[name]?.() ?? []);
+  lead.push(...draw(drawn.lead));
+  const chips = draw(drawn.chips);
   const kind = issue.kind ?? "issue";
+  const shownNumber = number ? issue.number : null;
   return WidgetRow(id, {
-    number: number ? issue.number : null,
+    number: shownNumber,
     lead,
     title: issue.title,
     url: opts.editing ? null : issue.url,
-    chips,
+    chips: drawn.below ? [] : chips,
+    below: drawn.below ? chips : [],
+    indent: (shownNumber != null ? NUMBER_W + ROW_GAP : 0) + lead.length * (FACE + ROW_GAP),
     buttons: rowButtons(opts, { ...issue, kind }, claude),
   });
 }
@@ -657,23 +689,9 @@ export function prList(widget, options) {
 }
 
 /**
- * The chips an Issue list's rows show: under 3 columns its faces and first linked PR; from 3,
- * every one of its Show `rows` and the repository, milestone and status (the one it groups by
- * left out).
- * @param {object} show The widget's Show options.
- * @returns {{ compact: string[], spread: string[] }}
- */
-function issueFields(show) {
-  const rows = show.rows ?? [];
-  const compact = rows.filter((field) => field === "faces" || field === "pr");
-  const spread = [...rows, "repo", "milestone", "status"].filter((field) => field !== show.groupBy);
-  return { compact, spread };
-}
-
-/**
  * An Issue list (Your issues, Team in flight, Unassigned in the milestone): an issue search's rows
  * or a board's items, grouped by the widget's field. Under 4 columns the groups stack; at 4 they
- * stand side by side as columns.
+ * stand side by side as columns, each row's chips on a second line under its title.
  * @param {object} widget The widget, `type: "issueList"`.
  * @param {object} [options] `{ w, h, wide, editing, result, missing, ctx }`.
  * @returns {object} The widget.
@@ -689,8 +707,8 @@ export function issueList(widget, options) {
   const { groups, hidden, board } = issueGroups(widget, data, context);
   const layout = listLayout(widget, result, opts.w, opts.h, context);
   const shown = new Set(groups.flatMap((group) => group.items.map(itemKey))).size;
-  const fields = issueFields(show);
-  const homeRepo = (board ? sourceWorkspace(widget, context) : ctx.workspace)?.repo ?? null;
+  const fields = issueRowFields(widget, data, context);
+  const stacked = layout.columns.length > 1;
   const count = hidden
     ? Chip(`${shown} · ${hidden} hidden`, {
         color: t.dim,
@@ -704,7 +722,7 @@ export function issueList(widget, options) {
     return IssueRow(columnOpts(opts, layout), line.item, {
       ...fields,
       claude: show.rowAction === "start",
-      homeRepo,
+      stacked,
       number: !(board && columnOpts(opts, layout).w < SPREAD.chips && fields.compact.includes("faces")),
     });
   };
@@ -1211,10 +1229,8 @@ export function milestone(widget, options) {
   const draw = (line, column) => {
     const group = layout.columns.length > 1 ? groups[column] : groups[line.group];
     if (line.kind === "heading") return Heading(t, group);
-    return IssueRow(columnOpts(opts, layout), line.item, {
-      compact: ["priority"],
-      spread: ["type", "epic", ...(ws.board && layout.columns.length < 2 ? ["status"] : []), "faces"],
-    });
+    const stacked = layout.columns.length > 1;
+    return IssueRow(columnOpts(opts, layout), line.item, { ...milestoneRowFields(ws, stacked), stacked });
   };
   return Frame(widget, opts, {
     lead: [menu, back],

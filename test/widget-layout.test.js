@@ -33,8 +33,11 @@ const {
   moreWords,
   prRows,
   repoRows,
+  oneMilestone,
   rowBudget,
+  rowChips,
   rowsForBody,
+  scopeRepo,
   todaySections,
 } = await import("../mods/alp/widget-layout.js");
 
@@ -263,6 +266,98 @@ describe("issue lists", () => {
         ["heading", "row"],
       ],
     );
+  });
+
+  it("give a row in a narrow column a second line for its chips, and count it", () => {
+    const widget = { type: "issueList", show: { groupBy: "status", rows: ["faces", "pr", "type"] } };
+    const data = {
+      query: "is:issue is:open assignee:@me",
+      rows: [
+        {
+          kind: "issue",
+          repo: "acme/web",
+          number: 1,
+          status: "Todo",
+          type: "Task",
+          assignees: [],
+          workspace: "Website",
+        },
+        { kind: "issue", repo: "acme/web", number: 2, status: "In Progress", assignees: [], workspace: "Website" },
+      ],
+    };
+    // On All repos the rows are in several repositories: #1 has its type and repository below.
+    const wide = listLayout(widget, { data }, 4, 3, { config: CONFIG });
+    assert.deepEqual(
+      wide.columns.map((lines) => lines.map((line) => line.px ?? null)),
+      [
+        [null, LINE.tallRow],
+        [null, LINE.tallRow],
+      ],
+    );
+    // On the workspace, #2 has nothing left to put below and stays one line.
+    const own = listLayout(widget, { data }, 4, 3, { config: CONFIG, workspace: WEB });
+    assert.deepEqual(
+      own.columns.map((lines) => lines.map((line) => line.px ?? null)),
+      [
+        [null, LINE.tallRow],
+        [null, null],
+      ],
+    );
+    // 2 and 3 columns keep their one-line rows.
+    for (const w of [2, 3]) {
+      assert.ok(listLayout(widget, { data }, w, 3, { config: CONFIG }).columns[0].every((line) => !line.px));
+    }
+    assert.equal(linesHeight(wide.columns[0]), LINE.heading + LINE.gap + LINE.tallRow);
+    assert.equal(contentRows({ ...widget, w: 4, h: 2 }, { data }, 4, { config: CONFIG }), 2);
+  });
+
+  it("put every chip but the faces under the title in a narrow column, less those it doesn't need", () => {
+    const issue = {
+      repo: "acme/web",
+      type: "Bug",
+      milestone: "v2.4",
+      status: "Todo",
+      priority: "P1",
+      assignees: [{ login: "mara" }, { login: "lena" }],
+      prs: [{ number: 5 }, { number: 6 }],
+    };
+    const fields = { compact: ["faces", "pr"], spread: ["faces", "pr", "type", "repo", "milestone"], homeRepo: null };
+    assert.deepEqual(rowChips(issue, fields, 2), { faces: 1, lead: [], chips: ["pr"], below: false });
+    assert.deepEqual(rowChips(issue, fields, 3), {
+      faces: 2,
+      lead: ["type"],
+      chips: ["repo", "milestone", "pr"],
+      below: false,
+    });
+    assert.deepEqual(rowChips(issue, fields, 1, true), {
+      faces: 1,
+      lead: [],
+      chips: ["type", "repo", "milestone", "pr"],
+      below: true,
+    });
+    const scoped = { ...fields, homeRepo: "acme/web", oneMilestone: true };
+    assert.deepEqual(rowChips(issue, scoped, 1, true).chips, ["type", "pr"]);
+    // A milestone its filter keeps still shows on a one-line row.
+    assert.deepEqual(rowChips(issue, scoped, 3).chips, ["milestone", "pr"]);
+    assert.equal(rowChips({ ...issue, type: null, prs: [] }, scoped, 1, true).below, false);
+  });
+
+  it("know the repository a scope is in and a filter that keeps one milestone", () => {
+    const search = (query, where) => ({ type: "issueList", source: { kind: "search", query, where } });
+    assert.equal(scopeRepo(search("is:open"), { query: "repo:acme/web is:open" }, { config: CONFIG }), "acme/web");
+    assert.equal(scopeRepo(search("is:open"), { query: "repo:acme/web repo:acme/core" }, { config: CONFIG }), null);
+    assert.equal(scopeRepo(search("is:open", "all"), { query: "is:open" }, { config: CONFIG }), null);
+    assert.equal(scopeRepo(search("is:open"), { query: "is:open" }, { config: CONFIG, workspace: CORE }), "acme/core");
+    assert.equal(scopeRepo(search("is:open", { workspace: "Core" }), {}, { config: CONFIG }), "acme/core");
+    const picked = { ...CONFIG, account: { repos: ["acme/web", "acme/old"], exclude: ["acme/old"] } };
+    assert.equal(scopeRepo(search("is:open", "all"), { query: "is:open" }, { config: picked }), "acme/web");
+    const board = { type: "issueList", source: { kind: "board", filter: "" } };
+    assert.equal(scopeRepo(board, { items: [] }, { config: CONFIG, workspace: WEB }), "acme/web");
+    assert.equal(oneMilestone("milestone:v2.4 is:open"), true);
+    assert.equal(oneMilestone('milestone:"v2 beta"'), true);
+    assert.equal(oneMilestone("milestone:v2.4,v2.5"), false);
+    assert.equal(oneMilestone("-milestone:v2.4"), false);
+    assert.equal(oneMilestone(undefined), false);
   });
 
   it("put the last error's line over the rows they kept", () => {
