@@ -28,6 +28,7 @@ import { summaryWords } from "./search-terms.js";
 import { boardFields, discover, findClones, guessRoles, repoDetails, saveSettings } from "./settings-data.js";
 import { Chip, Note, TextButton, Toggle, statusColor, warningColor } from "./ui.js";
 import { UpdatesPage } from "./updates-view.js";
+import { widgetFilterRows } from "./widget-edit.js";
 
 /** A deep copy of plain JSON data. */
 const copy = (value) => JSON.parse(JSON.stringify(value));
@@ -222,6 +223,13 @@ export class SettingsForm {
     this.inputs.autoSaveDelay.set_max(AUTO_SAVE_DELAY_RANGE.max);
     /** Opens the filter dialog on a Card filters row; set by the view: `(row, cx) => void`. */
     this.onEditFilter = null;
+    /**
+     * Opens the filter dialog on a saved layout's widget, from its Card filters row; set by the
+     * view: `(row, cx) => void`, with `row` from `widgetFilterRows()`. Its Save writes the
+     * widget's search into its layout (widget-edit.js's `withWidgetSearch`) and then calls
+     * `widgetFilterSaved`. Unset, those rows have no Edit button.
+     */
+    this.onEditWidgetFilter = null;
     this.draft = null;
     this.saved = null;
     this.snapshot = null;
@@ -644,6 +652,42 @@ export class SettingsForm {
     if (written === null && !this.demo) return;
     const saved = JSON.parse(this.saved);
     setPath(saved, row.path, value);
+    this.saved = JSON.stringify(saved);
+    if (written !== null) this.snapshot = written;
+  }
+
+  /**
+   * Card filters' rows for the saved dashboard layouts: each widget whose source is a search or a
+   * board filter, by dashboard and scope. A saved layout keeps its own searches, so the rows
+   * above (which fill the default layouts) don't reach these.
+   * @returns {object[]} The rows, as widget-edit.js's `widgetFilterRows` gives them.
+   */
+  widgetFilterRows() {
+    if (!this.draft) return [];
+    return widgetFilterRows(this.draft, this.saved ? JSON.parse(this.saved) : null);
+  }
+
+  /**
+   * Takes a search the filter dialog saved for a saved layout's widget: the widget's search (or
+   * board filter) in the draft and, when it was written (or in the demo), in the saved settings
+   * and the file's text, so the Save bar doesn't count it as unsaved.
+   * @param {string} id The row's id, from `widgetFilterRows()`.
+   * @param {string} value The search saved.
+   * @param {string | null} written The file's text after the write, or null when nothing was written.
+   * @returns {void}
+   */
+  widgetFilterSaved(id, value, written) {
+    const row = this.widgetFilterRows().find((entry) => entry.id === id);
+    if (!row) return;
+    /** Writes the search into a settings object's copy of the widget, when it has one. */
+    const put = (settings) => {
+      const widget = settings?.dashboards?.[row.viewId]?.[row.scopeKey]?.find((each) => each?.id === row.widgetId);
+      if (widget?.source) widget.source[row.field] = value;
+    };
+    put(this.draft);
+    if (written === null && !this.demo) return;
+    const saved = JSON.parse(this.saved);
+    put(saved);
     this.saved = JSON.stringify(saved);
     if (written !== null) this.snapshot = written;
   }
@@ -1578,18 +1622,24 @@ export class SettingsForm {
    * The Card filters page: every card's filter in one list, grouped by where the card is, each
    * with its summary, its search and an Edit button that opens the filter dialog, the same one
    * the cards open. The dialog's Save writes that one filter to the file at once, as on the
-   * cards; it doesn't wait for the Save bar.
+   * cards; it doesn't wait for the Save bar. Under them, each edited dashboard layout's widget
+   * searches, by dashboard and scope (`widgetFilterRows`), with Edit when the view set
+   * `onEditWidgetFilter`.
    * @param {object} t The theme.
    * @returns {object} The page's body.
    */
   filtersSection(t) {
     const rows = this.filterRows();
     const groups = [...new Set(rows.map((row) => row.groupKey))];
-    /** A row's filter in words; Team in flight's is in the Board's syntax. */
-    const wordsOf = (row) => (row.key === "inFlight" ? inFlightWords(row.value) : summaryWords(row.value));
+    const widgetRows = this.widgetFilterRows();
+    const layouts = [...new Set(widgetRows.map((row) => row.groupKey))];
+    /** A row's filter in words; Team in flight's, and a board widget's, are in the Board's syntax. */
+    const wordsOf = (row) => (row.key === "inFlight" || row.board ? inFlightWords(row.value) : summaryWords(row.value));
     const line = (row) => {
       const unsaved = row.value !== row.saved;
-      const color = unsaved ? warningColor(t) : row.value === row.fallback ? t.muted : t.accent;
+      const widget = Boolean(row.widgetId);
+      const color = unsaved ? warningColor(t) : widget || row.value === row.fallback ? t.muted : t.accent;
+      const edit = widget ? this.onEditWidgetFilter : this.onEditFilter;
       return h_flex()
         .h(30)
         .gap(12)
@@ -1613,10 +1663,12 @@ export class SettingsForm {
             .text_color(t.dim)
             .child(row.value || "(empty)"),
         )
-        .child(
-          TextButton(`${row.id}-edit`, "Edit", (cx) => this.onEditFilter?.(row, cx), {
-            tooltip: `Change what ${row.label} shows`,
-          }),
+        .when(Boolean(edit), (el) =>
+          el.child(
+            TextButton(`${row.id}-edit`, "Edit", (cx) => edit?.(row, cx), {
+              tooltip: `Change what ${row.label} shows`,
+            }),
+          ),
         );
     };
     return v_flex()
@@ -1639,6 +1691,21 @@ export class SettingsForm {
             "A workspace with a repository adds its Open bugs and Triage bugs here; one with a board, its Team in flight.",
           ),
         ),
+      )
+      .when(layouts.length > 0, (el) =>
+        el
+          .child(
+            Note(
+              "Edited dashboards keep their own searches: the filters above fill only the layouts you haven't edited. " +
+                "Each widget's search is here, by dashboard; its Save writes that widget at once.",
+            ),
+          )
+          .children(
+            layouts.map((key) => {
+              const members = widgetRows.filter((row) => row.groupKey === key);
+              return v_flex().gap(2).child(this.heading(t, members[0].group)).children(members.map(line));
+            }),
+          ),
       );
   }
 

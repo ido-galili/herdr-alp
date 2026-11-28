@@ -12,13 +12,18 @@
 //
 // What each kind's spec fetches, and the `data` it lands with:
 //   search · count      `{ count, query, url }`: `search(first: 0) { issueCount }`, or with picked
-//                       repositories the rows kept, as the Daypack counts them (`loadCardSearch`)
+//                       repositories the rows kept, as the Daypack counts them (`loadCardSearch`).
+//                       A 2×1 card whose Show wants rows has `rows: { first, order }` in its spec,
+//                       and lands with `rows` too: its first two, least or most recently updated
+//                       first, each `{ kind, repo, number, title, url, updatedAt }`
 //   search · prs        `{ rows, count, query, url }`: PR rows as `cardRows` shapes them (`prRow`)
 //   search · issues     `{ rows, count, query, url }`: issue rows as `cardRows` shapes them (`mine`)
 //   search · breakdown  `{ by, total, read, counts, order, query, url }`: `counts` by value, `order`
 //                       the values to draw in, "Unset" for none; paged like `bugsByPriority()`
 //   board               `loadBoardView()`'s `{ filter, total, items, meta }` with `byStatus`
-//   workflow            `nightly()`'s `{ overall, checks, url, at }`, or null with no qualifying run
+//   workflow            `nightly()`'s `{ overall, checks, url, at }`, or null with no qualifying run.
+//                       At 2×2 the spec has `runs: N` and the data `runs: [{ conclusion, at, url }]`
+//                       too: the last N qualifying runs, newest first
 //   milestone           `{ list, next, noMilestone: { count } }` as the Milestone card reads them
 //                       (pick one with `pick`: "next" is `next`, a title is that milestone), or
 //                       with `none` `loadNoMilestone()`'s parts
@@ -27,7 +32,7 @@
 //   focus               `{ items }`: today's focus.json, no GitHub
 
 import { boardTerm } from "./board-terms.js";
-import { CUSTOMER_LABELS, ISSUE_COUNT, NO_MILESTONE_ISSUES, WORKSPACE_REPO } from "./queries.js";
+import { CUSTOMER_LABELS, ISSUE_COUNT, ISSUE_COUNT_FIRST, NO_MILESTONE_ISSUES, WORKSPACE_REPO } from "./queries.js";
 import { matchesSearch, tokenize } from "./search-terms.js";
 
 /** The value a breakdown counts an item under when it has none. */
@@ -41,6 +46,27 @@ const ROW_LISTS = { review: "reviews", mine: "mine" };
 
 /** The search kind each widget type reads a search as. */
 const SEARCH_AS = { count: "count", prList: "prs", issueList: "issues", statistics: "breakdown" };
+
+/**
+ * What a Count card adds at 2×1 when its Show leaves `wide` out, as widget-schema.js's
+ * `TYPES.count.showDefaults.wide` says (that module reads Herdr's globals, so it isn't imported).
+ */
+export const COUNT_WIDE_DEFAULT = "oldest";
+
+/** How many rows a 2×1 Count card draws under its number. */
+const COUNT_ROWS = 2;
+
+/**
+ * The rows a Count card's spec asks for: its first two, by its Show's `wide`, when it is 2
+ * columns wide; none at 1×1 or with `wide: "none"`, so it fetches the count alone.
+ * @param {{ w?: number, show?: { wide?: string } }} widget The Count card.
+ * @returns {{ first: number, order: "oldest" | "newest" } | null}
+ */
+export function countCardRows(widget) {
+  const order = widget.show?.wide ?? COUNT_WIDE_DEFAULT;
+  if ((widget.w ?? 1) < 2 || (order !== "oldest" && order !== "newest")) return null;
+  return { first: COUNT_ROWS, order };
+}
 
 /**
  * A spec that can't be fetched yet, and why, for the widget to say in place of data.
@@ -220,6 +246,10 @@ function resolveSearch(widget, source, shown, config, known) {
   if (labels) spec.labelMatch = source.labelMatch.trim().toLowerCase();
   if (filled.needsNext || labels) spec.repo = about.repo;
   if (as === "breakdown") spec.by = breakdownOf(widget.show, about);
+  if (as === "count") {
+    const rows = countCardRows(widget);
+    if (rows) spec.rows = rows;
+  }
   return spec;
 }
 
@@ -245,14 +275,34 @@ function resolveBoard(source, shown, config, known) {
 }
 
 /**
+ * How many past runs an Action process draws as a strip when its Show leaves `runs` out, as
+ * widget-schema.js's `TYPES.action.showDefaults.runs` says.
+ */
+export const ACTION_RUNS_DEFAULT = 10;
+
+/**
+ * The past runs an Action process's spec asks for: its Show's `runs` (10 by default, 30 at most)
+ * at 2×2, where it draws them as a strip; none smaller, so it fetches the latest run alone.
+ * @param {{ h?: number, show?: { runs?: number } }} widget The Action process.
+ * @returns {number} Runs, 0 for none.
+ */
+export function actionRuns(widget) {
+  if ((widget.h ?? 1) < 2) return 0;
+  const runs = Math.floor(Number(widget.show?.runs ?? ACTION_RUNS_DEFAULT));
+  return Number.isFinite(runs) && runs > 0 ? Math.min(runs, 30) : 0;
+}
+
+/**
  * A workflow source's spec: the latest qualifying run of a workflow file, as the nightly tile reads
- * it. A check named by a string counts the jobs whose names contain it.
+ * it. A check named by a string counts the jobs whose names contain it. At 2×2 it asks for the
+ * last runs too (`runs`, part of its key).
+ * @param {object} widget The widget, for its size and Show.
  * @param {object} source The source: `workflow`, and optionally `workspace`, `branch`, `events`, `checks`.
  * @param {object | null} shown The shown workspace.
  * @param {object} config The settings.
  * @returns {object} The spec, or why it can't be fetched.
  */
-function resolveWorkflow(source, shown, config) {
+function resolveWorkflow(widget, source, shown, config) {
   if (!source.workflow) return missing("source", "Pick a workflow in its settings.");
   const ws = sourceWorkspace(source.workspace, shown, config);
   if (ws.missing) return ws;
@@ -260,7 +310,7 @@ function resolveWorkflow(source, shown, config) {
   const checks = (source.checks ?? []).map((check) =>
     typeof check === "string" ? { name: check, job: check } : check,
   );
-  return {
+  const spec = {
     kind: "workflow",
     repo: ws.repo,
     workflow: source.workflow,
@@ -268,6 +318,9 @@ function resolveWorkflow(source, shown, config) {
     events: source.events?.length ? source.events : ["schedule"],
     checks,
   };
+  const runs = actionRuns(widget);
+  if (runs) spec.runs = runs;
+  return spec;
 }
 
 /**
@@ -296,7 +349,7 @@ export function resolveSource(widget, scope, config, known = {}) {
     case "board":
       return resolveBoard(source, shown, config, known);
     case "workflow":
-      return resolveWorkflow(source, shown, config);
+      return resolveWorkflow(widget, source, shown, config);
     case "branches":
     case "repos":
       // One fetch for both: the account's repositories carry each default branch's checks.
@@ -601,9 +654,11 @@ export async function loadOne(spec, config, { memo = new Map() } = {}) {
       /** The search's count: GitHub's, or the rows kept with picked repositories, as the Daypack counts. */
       const countOf = async () => {
         if (empty) return 0;
-        if (spec.scope) return (await rowsOf(/(^|\s)(is|type):pr(\s|$)/i.test(query) ? "review" : "mine", query)).count;
+        if (spec.scope) return (await rowsOf(daypackSearchOf(query), query)).count;
         return (await data.graphql(ISSUE_COUNT, { searchQuery: query })).search.issueCount;
       };
+      if (spec.as === "count" && spec.rows)
+        return { ...(await countWithRows(data, spec, query, empty, rowsOf)), query, url };
       if (spec.as === "count") return { count: await countOf(), query, url };
       if (spec.by.by === "none")
         return { total: await countOf(), read: 0, counts: {}, order: [], by: spec.by, query, url };
@@ -616,10 +671,13 @@ export async function loadOne(spec, config, { memo = new Map() } = {}) {
       return withByStatus(board, ws);
     }
     case "workflow":
-      return data.nightly({
-        repo: spec.repo,
-        nightly: { workflow: spec.workflow, branch: spec.branch, events: spec.events, checks: spec.checks },
-      });
+      return data.nightly(
+        {
+          repo: spec.repo,
+          nightly: { workflow: spec.workflow, branch: spec.branch, events: spec.events, checks: spec.checks },
+        },
+        { runs: spec.runs ?? 0 },
+      );
     case "milestone": {
       const ws = workspaceNamed(config, spec.workspace);
       if (spec.none) return data.loadNoMilestone(ws);
@@ -648,6 +706,77 @@ export async function loadOne(spec, config, { memo = new Map() } = {}) {
     default:
       throw new Error(`Unknown source kind "${spec.kind}".`);
   }
+}
+
+/**
+ * The Daypack search whose rows a search's count is kept to with picked repositories: the PR
+ * one for a PR search, else the issue one.
+ * @param {string} query The search.
+ * @returns {"review" | "mine"}
+ */
+const daypackSearchOf = (query) => (/(^|\s)(is|type):pr(\s|$)/i.test(query) ? "review" : "mine");
+
+/**
+ * Rows in a 2×1 Count card's order, its first few.
+ * @param {Array<{ updatedAt?: number }>} rows The rows.
+ * @param {{ first: number, order: "oldest" | "newest" }} wanted The spec's `rows`.
+ * @returns {object[]} The first rows, least (oldest) or most (newest) recently updated first.
+ */
+export function firstRows(rows, { first, order }) {
+  const sign = order === "newest" ? -1 : 1;
+  return [...rows].sort((a, b) => sign * ((a.updatedAt ?? 0) - (b.updatedAt ?? 0))).slice(0, first);
+}
+
+/**
+ * A search sorted for a 2×1 Count card: its own `sort:` dropped for the least or most recently
+ * updated first. The count stays the same.
+ * @param {string} query The search.
+ * @param {"oldest" | "newest"} order Which come first.
+ * @returns {string}
+ */
+export function sortedForRows(query, order) {
+  const kept = tokenize(query).filter((token) => !/^sort:/i.test(token));
+  return [...kept, `sort:updated-${order === "newest" ? "desc" : "asc"}`].join(" ");
+}
+
+/**
+ * One issue or PR of a search, as a Count card's line reads it.
+ * @param {object} node A search node (`ISSUE_COUNT_FIRST`).
+ * @returns {{ kind: "issue" | "pr", repo: string | null, number: number, title: string, url: string,
+ *   updatedAt: number }}
+ */
+const countRow = (node) => ({
+  kind: node.__typename === "PullRequest" ? "pr" : "issue",
+  repo: node.repository?.nameWithOwner ?? null,
+  number: node.number,
+  title: node.title,
+  url: node.url,
+  updatedAt: Date.parse(node.updatedAt),
+});
+
+/**
+ * A 2×1 Count card's count and first rows: one search for both, sorted the card's way, or with
+ * picked repositories the Daypack's rows kept, as its count is.
+ * @param {object} data data.js.
+ * @param {object} spec The search spec, `as: "count"` with `rows`.
+ * @param {string} query The search, tokens filled.
+ * @param {boolean} empty Whether nothing can match.
+ * @param {(key: string, query: string) => Promise<{ rows: object[], count: number }>} rowsOf The Daypack rows.
+ * @returns {Promise<{ count: number, rows: object[] }>}
+ * @throws {Error} With GitHub's message when it refuses the search.
+ */
+async function countWithRows(data, spec, query, empty, rowsOf) {
+  if (empty) return { count: 0, rows: [] };
+  if (spec.scope) {
+    const kept = await rowsOf(daypackSearchOf(query), query);
+    return { count: kept.count, rows: firstRows(kept.rows, spec.rows) };
+  }
+  const result = await data.graphql(ISSUE_COUNT_FIRST, {
+    searchQuery: sortedForRows(query, spec.rows.order),
+    first: spec.rows.first,
+  });
+  const rows = result.search.nodes.filter((node) => node?.number).map(countRow);
+  return { count: result.search.issueCount, rows };
 }
 
 /**
@@ -683,6 +812,40 @@ async function breakdown(data, spec, query, empty, rowsOf) {
   return { total: result.search.issueCount, read: rows.length, ...countRows(rows, rowValues(by)) };
 }
 
+/** The made-up outcomes of a demo workflow's earlier runs, newest first. */
+const DEMO_RUNS = ["success", "success", "failure", "success", "success", "cancelled", "success", "failure", "success"];
+
+/**
+ * A demo workflow's last runs, for an Action process's strip: the latest as its run went, then
+ * one a day before it, each made up.
+ * @param {{ overall: string, at: number, url: string }} run The demo's latest run.
+ * @param {number} count How many.
+ * @returns {Array<{ conclusion: string, at: number, url: string }>} Newest first.
+ */
+function demoRuns(run, count) {
+  return Array.from({ length: count }, (_, index) => ({
+    conclusion: index ? DEMO_RUNS[(index - 1) % DEMO_RUNS.length] : run.overall,
+    at: run.at - index * 86400000,
+    url: run.url,
+  }));
+}
+
+/**
+ * A demo board's items with when each entered its status, as a real board's carry it: the demo's
+ * board items have none, so each takes its Team in flight item's (`since`), else null.
+ * @param {{ items: object[] }} board The demo board (`demoBoardView`).
+ * @param {{ inFlight?: object[] } | undefined} wsModel The demo workspace's model.
+ * @returns {object} The board, its items with `since`.
+ */
+function withDemoSince(board, wsModel) {
+  const key = (item) => `${item.repo}#${item.number}`;
+  const since = new Map((wsModel?.inFlight ?? []).map((item) => [key(item), item.since]));
+  return {
+    ...board,
+    items: board.items.map((item) => ({ ...item, since: item.since ?? since.get(key(item)) ?? null })),
+  };
+}
+
 /**
  * Fetches one spec from demo-data.js's made-up data, for `props.demo`: the same shapes as
  * `loadOne`, and nothing is fetched or read. Searches match the made-up PRs and issues
@@ -715,16 +878,6 @@ export async function demoFetcher(spec, config) {
       const tiles = Object.values(model.workspaces).find(
         (each) => each.queries?.triageQuery === query || each.queries?.bugsQuery === query,
       );
-      if (spec.as === "count" && typeof spec.labelMatch === "string") {
-        return { count: empty ? 0 : (model.workspaces[wsOfRepo(spec.repo)?.name]?.customer?.count ?? 0), query, url };
-      }
-      if (tiles?.queries.triageQuery === query && spec.as === "count")
-        return { count: tiles.counts.triage, query, url };
-      if (tiles?.queries.bugsQuery === query && spec.as === "count") return { count: tiles.bugs.total, query, url };
-      if (tiles?.queries.bugsQuery === query && spec.by?.by === "field") {
-        const order = [...(spec.by.values ?? Object.keys(tiles.bugs.counts).filter((value) => value !== UNSET)), UNSET];
-        return { ...tiles.bugs, order, by: spec.by, query, url };
-      }
       const repos = tokenize(query)
         .filter((token) => /^repo:/i.test(token))
         .map((token) => token.slice("repo:".length));
@@ -733,6 +886,22 @@ export async function demoFetcher(spec, config) {
         (!spec.scope || spec.scope.includes(row.repo)) &&
         matchesSearch(row, query, account.viewer);
       const matched = empty ? [] : (account.pool ?? []).filter(keep);
+      /** A count's result, with its first rows when a 2×1 card asks for them. */
+      const withCount = (number) => ({
+        count: number,
+        ...(spec.rows ? { rows: firstRows(matched, spec.rows) } : {}),
+        query,
+        url,
+      });
+      if (spec.as === "count" && typeof spec.labelMatch === "string") {
+        return withCount(empty ? 0 : (model.workspaces[wsOfRepo(spec.repo)?.name]?.customer?.count ?? 0));
+      }
+      if (tiles?.queries.triageQuery === query && spec.as === "count") return withCount(tiles.counts.triage);
+      if (tiles?.queries.bugsQuery === query && spec.as === "count") return withCount(tiles.bugs.total);
+      if (tiles?.queries.bugsQuery === query && spec.by?.by === "field") {
+        const order = [...(spec.by.values ?? Object.keys(tiles.bugs.counts).filter((value) => value !== UNSET)), UNSET];
+        return { ...tiles.bugs, order, by: spec.by, query, url };
+      }
       const rows =
         spec.as === "prs"
           ? matched.filter((row) => row.kind === "pr")
@@ -740,7 +909,7 @@ export async function demoFetcher(spec, config) {
             ? matched.filter((row) => row.kind === "issue")
             : matched;
       if (spec.as === "prs" || spec.as === "issues") return { rows, count: rows.length, query, url };
-      if (spec.as === "count") return { count: rows.length, query, url };
+      if (spec.as === "count") return withCount(rows.length);
       if (spec.by.by === "none") return { total: rows.length, read: 0, counts: {}, order: [], by: spec.by, query, url };
       const counted = countRows(rows, rowValues(spec.by));
       return { total: rows.length, read: rows.length, ...counted, by: spec.by, query, url };
@@ -750,10 +919,12 @@ export async function demoFetcher(spec, config) {
       const { text: filter } = await fillAtFetch(spec, spec.filter, lookups);
       const board = demo.demoBoardView({ ...ws, boardView: { query: filter, statuses: [] } });
       if (!board) throw new Error(`The demo has no board for ${ws.name}.`);
-      return withByStatus(board, ws);
+      return withByStatus(withDemoSince(board, model.workspaces[ws.name]), ws);
     }
-    case "workflow":
-      return model.workspaces[wsOfRepo(spec.repo)?.name]?.nightly ?? null;
+    case "workflow": {
+      const run = model.workspaces[wsOfRepo(spec.repo)?.name]?.nightly ?? null;
+      return run && spec.runs ? { ...run, runs: demoRuns(run, spec.runs) } : run;
+    }
     case "milestone": {
       const ws = workspaceNamed(config, spec.workspace);
       if (spec.none) return demo.demoNoMilestone(ws);
