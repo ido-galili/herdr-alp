@@ -89,6 +89,7 @@ import {
   widgetName,
 } from "./widget-schema.js";
 import { AddWidgetPanel, RenameField, WidgetSettings } from "./widget-panels.js";
+import { needsSettings, withName, withWidgetSearch } from "./widget-edit.js";
 import { contentRows, renderWidget } from "./widgets.js";
 import {
   Card,
@@ -202,7 +203,11 @@ const CACHE_VERSION = 4;
 const LAYOUT_STAMP_KEY = "alp.layoutStamp";
 
 /** How wide Add widget and a widget's settings are, beside the grid on a wide tab. */
-const PANEL_WIDTH = 300;
+const PANEL_WIDTH = 340;
+
+/** The smallest height Add widget or a widget's settings gets, and the room above them (the tab's padding, header and edit bar). */
+const PANEL_MIN_HEIGHT = 420;
+const PANEL_TOP = 150;
 
 /** The filter dialog's chips for a widget's search, by its preset (my-day.js `filterChips`). */
 const CHIP_KEYS = {
@@ -402,6 +407,9 @@ export default class AlpView extends View {
     // add, settings, renaming, saving, error }` while a layout is being edited (see `startEdit`).
     this.dashView = new DashboardView();
     this.edit = null;
+    // Module state is shared by every copy of the mod: the panels' text fields are kept by id,
+    // so each copy's ids carry this.
+    this.copyId = Math.random().toString(36).slice(2, 8);
     // The demo's edited layouts, kept for this copy only: the demo writes no settings.
     this.demoDashboards = null;
     this.layoutStamp = shared(LAYOUT_STAMP_KEY) ?? null;
@@ -449,19 +457,13 @@ export default class AlpView extends View {
     this.queued = [];
     this.settings = new SettingsForm((cx) => this.announceSettings(cx));
     // Settings › Card filters' Edit opens the same dialog as the widgets; its Save writes at once.
-    // A row for a widget names its layout's scope and the widget (`scope`, `widgetId`); the
-    // others are the old settings keys the default layouts read.
-    this.settings.onEditFilter = (row) => {
-      const after = (query, written) => this.settings.filterSaved(row.id, query, written);
-      if (row.widgetId) {
-        this.openWidgetFilter(row.scope ?? ALL_SCOPE, row.widgetId, { start: row.value, after });
-        return;
-      }
+    // The old settings keys (which the default layouts read), then each saved layout's widgets.
+    this.settings.onEditFilter = (row) =>
       this.openFilter(row.workspace === null ? row.key : wsFilterId(row.workspace, row.key), {
         start: row.value,
-        after,
+        after: (query, written) => this.settings.filterSaved(row.id, query, written),
       });
-    };
+    this.settings.onEditWidgetFilter = (row) => this.openRowFilter(row);
     if (this.demo) this.settings.useDemo(demoDiscovery(demoConfig().config));
     this.settingsStamp = shared(SETTINGS_STAMP_KEY) ?? null;
     this.openSettingsStamp = shared(OPEN_SETTINGS_KEY) ?? null;
@@ -1456,15 +1458,17 @@ export default class AlpView extends View {
   /**
    * Opens the filter dialog on a widget's search (or a board widget's filter, or Customer
    * issues' part of a label's name). Its Save writes the widget's source into its layout at once
-   * (a default layout is written whole first) and fetches only that widget again. Given
-   * `draftWidget` (from its settings panel, in edit mode), Save changes that copy instead, and
-   * nothing is written until Done.
+   * (a default layout is written whole first) and fetches only that widget again. From a
+   * widget's settings panel in edit mode (`draftWidget`, the panel's draft, and `settingsForm`,
+   * the panel), Save hands the search to the panel (`takeSearch`) instead, and nothing is written
+   * until Done.
    * @param {"*" | string | object} scope The layout's scope: All repos, a workspace or its name.
    * @param {string} id The widget.
-   * @param {{ start?: string, after?(query: string, written: string | null): void, draftWidget?: object }} [options]
+   * @param {{ start?: string, after?(query: string, written: string | null): void, draftWidget?: object,
+   *   settingsForm?: { takeSearch(text: string): void } }} [options]
    * @returns {void}
    */
-  openWidgetFilter(scope, id, { start, after, draftWidget } = {}) {
+  openWidgetFilter(scope, id, { start, after, draftWidget, settingsForm } = {}) {
     const shown = this.scopeNamed(scope);
     if (!shown || !this.config) return;
     const widget = draftWidget ?? layoutFor(this.config, OVERVIEW, shown).find((each) => each.id === id);
@@ -1477,9 +1481,62 @@ export default class AlpView extends View {
       count: (draft) => this.widgetFilterCount(shown, widget, target, draft.query.trim()),
       save: async (draft) => {
         let written = null;
-        if (draftWidget) draftWidget.source = { ...draftWidget.source, [target.field]: draft.query };
+        if (settingsForm) settingsForm.takeSearch(draft.query);
         else written = await this.saveWidgetFilter(shown, id, target, draft.query);
         after?.(draft.query, written);
+        this.filterDone();
+      },
+    });
+  }
+
+  /**
+   * Opens the filter dialog from a Settings › Card filters row for a saved layout's widget
+   * (settings-view.js `widgetFilterRows`). Its Save writes the widget's search into its layout
+   * (widget-edit.js `withWidgetSearch`), tells the form (`widgetFilterSaved`), then fetches only
+   * that widget again. In the demo nothing is written.
+   * @param {{ id: string, viewId: string, scopeKey: string, widgetId: string, widget: object, value: string }} row
+   * @returns {void}
+   */
+  openRowFilter(row) {
+    const scope = this.scopeNamed(row.scopeKey);
+    const target = filterField(row.widget);
+    if (!scope || !target || !this.config) return;
+    openFilterDialog({
+      start: { query: row.value },
+      fallback: { query: this.filterFallback(scope, row.widget) ?? row.value },
+      spec: (draft) => this.widgetFilterSpec(scope, row.widget, target, draft),
+      count: (draft) => this.widgetFilterCount(scope, row.widget, target, draft.query.trim()),
+      save: async (draft) => {
+        const query = draft.query;
+        let written = null;
+        if (this.demo) {
+          const next = withWidgetSearch(
+            { dashboards: this.config.dashboards },
+            row.viewId,
+            row.scopeKey,
+            row.widgetId,
+            query,
+          );
+          this.demoDashboards = normalizeDashboards(next.dashboards);
+          this.config = { ...this.config, dashboards: this.demoDashboards };
+        } else {
+          const text = await readTextFile(configPath());
+          let raw = {};
+          try {
+            raw = text ? JSON.parse(text) : {};
+          } catch (error) {
+            throw new Error(`${configPath()} is not valid JSON: ${error}`);
+          }
+          const next = withWidgetSearch(raw ?? {}, row.viewId, row.scopeKey, row.widgetId, query);
+          written = await saveSettings(next, text);
+          this.settingsSaved(normalizeConfig(next), written, { layout: true });
+        }
+        this.settings.widgetFilterSaved(row.id, query, written);
+        const widget =
+          row.viewId === OVERVIEW
+            ? layoutFor(this.config, OVERVIEW, scope).find((each) => each.id === row.widgetId)
+            : null;
+        if (widget) await this.refetchWidget(widget, scope, () => this.filterDone());
         this.filterDone();
       },
     });
@@ -2430,7 +2487,7 @@ export default class AlpView extends View {
     if (!edit) return;
     const removed = edit.prev?.find((widget) => widget.id === id);
     if (removed) edit.undo = { note: `Removed ${widgetName(removed)}`, layout: edit.prev };
-    if (edit.settings?.id === id) edit.settings = null;
+    if (edit.settings?.id === id) this.dropWidgetSettings(cx);
     if (edit.renaming === id) edit.renaming = null;
     cx.notify();
   }
@@ -2453,8 +2510,7 @@ export default class AlpView extends View {
     edit.newId = id;
     edit.undo = { note: `Added ${widgetName(widget)}`, layout: before };
     const added = edit.draft.find((each) => each.id === id);
-    const spec = added ? resolveSource(added, edit.scope, this.config, this.known()) : null;
-    if (spec?.missing === "workspace" || spec?.missing === "source") this.openWidgetSettings(id, cx);
+    if (added && needsSettings(added, edit.scope, this.config)) this.openWidgetSettings(id, cx);
     cx.notify();
   }
 
@@ -2469,7 +2525,7 @@ export default class AlpView extends View {
     edit.draft = edit.undo.layout;
     edit.undo = null;
     edit.newId = null;
-    if (edit.settings && !edit.draft.some((widget) => widget.id === edit.settings.id)) edit.settings = null;
+    if (edit.settings && !edit.draft.some((widget) => widget.id === edit.settings.id)) this.dropWidgetSettings(cx);
     cx.notify();
   }
 
@@ -2479,6 +2535,7 @@ export default class AlpView extends View {
    * @returns {void}
    */
   cancelEdit(cx) {
+    this.dropWidgetSettings(cx);
     this.edit = null;
     cx.notify();
   }
@@ -2495,10 +2552,12 @@ export default class AlpView extends View {
     const edit = this.edit;
     if (!edit || edit.saving) return;
     if (JSON.stringify(layout) === edit.start) {
+      this.dropWidgetSettings(cx);
       this.edit = null;
       cx.notify();
       return;
     }
+    this.dropWidgetSettings(cx);
     edit.saving = true;
     edit.error = null;
     cx.notify();
@@ -2523,6 +2582,7 @@ export default class AlpView extends View {
   resetLayout(cx) {
     const edit = this.edit;
     if (!edit) return;
+    this.dropWidgetSettings(cx);
     edit.saving = true;
     cx.spawn(async (cx) => {
       try {
@@ -2559,15 +2619,41 @@ export default class AlpView extends View {
     }
     const widget = this.edit.draft.find((each) => each.id === id);
     if (!widget) return;
-    this.edit.settings = { id, form: new WidgetSettings(widget, { config: this.config, scope: this.edit.scope }) };
+    this.dropWidgetSettings(cx);
+    this.edit.settings = {
+      id,
+      form: new WidgetSettings(widget, {
+        config: this.config,
+        scope: this.edit.scope,
+        layout: this.edit.draft,
+        milestones: (name) => (this.milestonesOf(name)?.list ?? []).map((milestone) => milestone.title),
+      }),
+    };
     this.edit.renaming = null;
     cx.notify();
   }
 
   /**
+   * Closes a widget's settings panel some other way than its own Save or Cancel (Esc, the widget
+   * removed, edit mode left), freeing its text fields.
+   * @param {object} cx The context.
+   * @returns {void}
+   */
+  dropWidgetSettings(cx) {
+    const open = this.edit?.settings;
+    if (!open) return;
+    this.edit.settings = null;
+    try {
+      open.form.release(cx);
+    } catch (error) {
+      console.log(`alp: widget settings not released: ${error?.message ?? error}`);
+    }
+  }
+
+  /**
    * Takes a widget back from its settings panel into the draft: saved with the layout on Done.
-   * A type or size its limits no longer allow is fitted, and its neighbours move out of its way.
-   * Its source fetches as it shows when it changed.
+   * Change type may have clamped its size, so it goes back through `resize`, and its neighbours
+   * move out of its way. Its source fetches as it shows when it changed.
    * @param {object} widget The widget, as the panel left it.
    * @param {object} cx The context.
    * @returns {void}
@@ -2580,9 +2666,7 @@ export default class AlpView extends View {
     if (!old) return;
     let next = before.map((each) => (each.id === widget.id ? { ...widget, x: old.x, y: old.y } : each));
     const limits = TYPES[widget.type]?.sizes;
-    if (limits && (widget.type !== old.type || widget.w !== old.w || widget.h !== old.h)) {
-      next = resize(next, widget.id, widget.w, widget.h, COLUMNS.wide, limits);
-    }
+    if (limits) next = resize(next, widget.id, widget.w, widget.h, COLUMNS.wide, limits);
     edit.prev = before;
     edit.draft = next;
     edit.settings = null;
@@ -2600,13 +2684,8 @@ export default class AlpView extends View {
   renameWidget(id, name, cx) {
     const edit = this.edit;
     if (!edit) return;
-    const trimmed = typeof name === "string" ? name.trim() : "";
     edit.prev = edit.draft;
-    edit.draft = edit.draft.map((widget) => {
-      if (widget.id !== id) return widget;
-      const { name: _old, ...rest } = widget;
-      return trimmed ? { ...rest, name: trimmed } : rest;
-    });
+    edit.draft = edit.draft.map((widget) => (widget.id === id ? withName(widget, name) : widget));
     edit.renaming = null;
     cx.notify();
   }
@@ -2704,14 +2783,15 @@ export default class AlpView extends View {
             edit.settings = null;
             cx.notify();
           },
-          onOpenFilter: (widget) => this.openWidgetFilter(edit.scope, widget.id, { draftWidget: widget }),
+          onOpenFilter: (widget) =>
+            this.openWidgetFilter(edit.scope, widget.id, { draftWidget: widget, settingsForm: edit.settings.form }),
         }),
       );
     }
     if (edit.add) {
       panels.push(
         AddWidgetPanel({
-          id: "dash-add",
+          id: `dash-add-${this.copyId}`,
           t,
           layout,
           scope: edit.scope,
@@ -2806,7 +2886,7 @@ export default class AlpView extends View {
       renaming: edit?.renaming ?? null,
       renameField: (widget) =>
         RenameField({
-          id: `dash-rename-${widget.id}`,
+          id: `dash-rename-${this.copyId}-${widget.id}`,
           value: widgetName(widget),
           onCommit: (name, cx) => this.renameWidget(widget.id, name, cx),
           onCancel: (cx) => {
@@ -2843,7 +2923,7 @@ export default class AlpView extends View {
           if (event.key !== "escape" || !this.edit) return;
           const open = this.edit;
           if (open.renaming) open.renaming = null;
-          else if (open.settings) open.settings = null;
+          else if (open.settings) this.dropWidgetSettings(cx);
           else if (open.add) open.add = null;
           else return;
           cx.stop_propagation();
@@ -2866,6 +2946,10 @@ export default class AlpView extends View {
     if (note) content = content.child(note);
     const grid = this.dashView.render(props);
     const panels = edit ? this.editPanels(t, layout) : [];
+    // The panels fill the height they are given: beside the grid, the tab's height under the
+    // header and the edit bar, shared between them; over a narrow grid, a fixed height each.
+    const room = Math.max(PANEL_MIN_HEIGHT, this.height / (Number(settings().zoom) || 1) - PANEL_TOP);
+    const holder = (panel, h) => v_flex().w_full().h(h).min_h(0).child(panel);
     if (!panels.length) content = content.child(grid);
     else if (wide) {
       content = content.child(
@@ -2874,10 +2958,16 @@ export default class AlpView extends View {
           .gap(14)
           .items_start()
           .child(v_flex().flex_1().min_w(0).child(grid))
-          .child(v_flex().flex_none().w(PANEL_WIDTH).gap(10).children(panels)),
+          .child(
+            v_flex()
+              .flex_none()
+              .w(PANEL_WIDTH)
+              .gap(10)
+              .children(panels.map((panel) => holder(panel, (room - 10 * (panels.length - 1)) / panels.length))),
+          ),
       );
     } else {
-      content = content.children(panels).child(grid);
+      content = content.children(panels.map((panel) => holder(panel, PANEL_MIN_HEIGHT))).child(grid);
     }
     if (ws && !ws.repo) {
       content = content.child(
