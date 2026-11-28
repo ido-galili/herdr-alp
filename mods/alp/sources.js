@@ -13,17 +13,18 @@
 // What each kind's spec fetches, and the `data` it lands with:
 //   search · count      `{ count, query, url }`: `search(first: 0) { issueCount }`, or with picked
 //                       repositories the rows kept, as the Daypack counts them (`loadCardSearch`).
-//                       A 2×1 card whose Show wants rows has `rows: { first, order }` in its spec,
-//                       and lands with `rows` too: its first two, least or most recently updated
-//                       first, each `{ kind, repo, number, title, url, updatedAt }`
+//                       A card with room for rows (2×1, or 2 rows high or more) whose Show wants
+//                       them has `rows: { first, order }` in its spec, and lands with `rows` too:
+//                       two at 2×1, as many as fit when taller (`countCardRows`), least or most
+//                       recently updated first, each `{ kind, repo, number, title, url, updatedAt }`
 //   search · prs        `{ rows, count, query, url }`: PR rows as `cardRows` shapes them (`prRow`)
 //   search · issues     `{ rows, count, query, url }`: issue rows as `cardRows` shapes them (`mine`)
 //   search · breakdown  `{ by, total, read, counts, order, query, url }`: `counts` by value, `order`
 //                       the values to draw in, "Unset" for none; paged like `bugsByPriority()`
 //   board               `loadBoardView()`'s `{ filter, total, items, meta }` with `byStatus`
 //   workflow            `nightly()`'s `{ overall, checks, url, at }`, or null with no qualifying run.
-//                       At 2×2 the spec has `runs: N` and the data `runs: [{ conclusion, at, url }]`
-//                       too: the last N qualifying runs, newest first
+//                       From 2 rows high the spec has `runs: N` and the data
+//                       `runs: [{ conclusion, at, url }]` too: the last N qualifying runs, newest first
 //   milestone           `{ list, next, noMilestone: { count } }` as the Milestone card reads them
 //                       (pick one with `pick`: "next" is `next`, a title is that milestone), or
 //                       with `none` `loadNoMilestone()`'s parts
@@ -34,6 +35,7 @@
 import { boardTerm } from "./board-terms.js";
 import { CUSTOMER_LABELS, ISSUE_COUNT, ISSUE_COUNT_FIRST, NO_MILESTONE_ISSUES, WORKSPACE_REPO } from "./queries.js";
 import { matchesSearch, tokenize } from "./search-terms.js";
+import { TILE_ROWS_MAX, tileRows } from "./tile-layout.js";
 
 /** The value a breakdown counts an item under when it has none. */
 const UNSET = "Unset";
@@ -53,19 +55,22 @@ const SEARCH_AS = { count: "count", prList: "prs", issueList: "issues", statisti
  */
 export const COUNT_WIDE_DEFAULT = "oldest";
 
-/** How many rows a 2×1 Count card draws under its number. */
+/** How many rows a 2×1 Count card draws beside its number. */
 const COUNT_ROWS = 2;
 
 /**
- * The rows a Count card's spec asks for: its first two, by its Show's `wide`, when it is 2
- * columns wide; none at 1×1 or with `wide: "none"`, so it fetches the count alone.
- * @param {{ w?: number, show?: { wide?: string } }} widget The Count card.
+ * The rows a Count card's spec asks for, by its Show's `wide` (oldest or newest first): as many
+ * as fit under its number from 2 rows high (at any width, 20 at most), its first two at 2×1, none
+ * at 1×1 or with `wide: "none"`, so it fetches the count alone.
+ * @param {{ w?: number, h?: number, show?: { wide?: string } }} widget The Count card.
  * @returns {{ first: number, order: "oldest" | "newest" } | null}
  */
 export function countCardRows(widget) {
   const order = widget.show?.wide ?? COUNT_WIDE_DEFAULT;
-  if ((widget.w ?? 1) < 2 || (order !== "oldest" && order !== "newest")) return null;
-  return { first: COUNT_ROWS, order };
+  if (order !== "oldest" && order !== "newest") return null;
+  const h = widget.h ?? 1;
+  const first = h >= 2 ? Math.min(TILE_ROWS_MAX, tileRows(h)) : (widget.w ?? 1) >= 2 ? COUNT_ROWS : 0;
+  return first > 0 ? { first, order } : null;
 }
 
 /**
@@ -282,7 +287,8 @@ export const ACTION_RUNS_DEFAULT = 10;
 
 /**
  * The past runs an Action process's spec asks for: its Show's `runs` (10 by default, 30 at most)
- * at 2×2, where it draws them as a strip; none smaller, so it fetches the latest run alone.
+ * from 2 rows high (at any width), where it draws them as a strip; none at 1 row, so it fetches
+ * the latest run alone.
  * @param {{ h?: number, show?: { runs?: number } }} widget The Action process.
  * @returns {number} Runs, 0 for none.
  */
@@ -294,8 +300,8 @@ export function actionRuns(widget) {
 
 /**
  * A workflow source's spec: the latest qualifying run of a workflow file, as the nightly tile reads
- * it. A check named by a string counts the jobs whose names contain it. At 2×2 it asks for the
- * last runs too (`runs`, part of its key).
+ * it. A check named by a string counts the jobs whose names contain it. From 2 rows high it asks
+ * for the last runs too (`runs`, part of its key).
  * @param {object} widget The widget, for its size and Show.
  * @param {object} source The source: `workflow`, and optionally `workspace`, `branch`, `events`, `checks`.
  * @param {object | null} shown The shown workspace.
@@ -825,7 +831,7 @@ export async function loadOne(spec, config, { memo = new Map() } = {}) {
 const daypackSearchOf = (query) => (/(^|\s)(is|type):pr(\s|$)/i.test(query) ? "review" : "mine");
 
 /**
- * Rows in a 2×1 Count card's order, its first few.
+ * Rows in a Count card's order, its first few.
  * @param {Array<{ updatedAt?: number }>} rows The rows.
  * @param {{ first: number, order: "oldest" | "newest" }} wanted The spec's `rows`.
  * @returns {object[]} The first rows, least (oldest) or most (newest) recently updated first.
@@ -836,7 +842,7 @@ export function firstRows(rows, { first, order }) {
 }
 
 /**
- * A search sorted for a 2×1 Count card: its own `sort:` dropped for the least or most recently
+ * A search sorted for a Count card that lists rows: its own `sort:` dropped for the least or most recently
  * updated first. The count stays the same.
  * @param {string} query The search.
  * @param {"oldest" | "newest"} order Which come first.
@@ -863,7 +869,7 @@ const countRow = (node) => ({
 });
 
 /**
- * A 2×1 Count card's count and first rows: one search for both, sorted the card's way, or with
+ * A Count card's count and first rows: one search for both, sorted the card's way, or with
  * picked repositories the Daypack's rows kept, as its count is.
  * @param {object} data data.js.
  * @param {object} spec The search spec, `as: "count"` with `rows`.
@@ -960,7 +966,7 @@ export async function demoFetcher(spec, config) {
         (!spec.scope || spec.scope.includes(row.repo)) &&
         matchesSearch(row, query, account.viewer);
       const matched = empty ? [] : (account.pool ?? []).filter(keep);
-      /** A count's result, with its first rows when a 2×1 card asks for them. */
+      /** A count's result, with its first rows when a card asks for them. */
       const withCount = (number) => ({
         count: number,
         ...(spec.rows ? { rows: firstRows(matched, spec.rows) } : {}),

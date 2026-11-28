@@ -23,7 +23,7 @@ import {
   tabTarget,
 } from "../mods/alp/dashboard-drag.js";
 
-const NUMBER = { min: { w: 1, h: 1 }, max: { w: 2, h: 1 } };
+const NUMBER = { min: { w: 1, h: 1 }, max: { w: 2, h: 6 } };
 const LIST = { min: { w: 2, h: 2 }, max: { w: 4, h: 6 } };
 
 /**
@@ -110,7 +110,7 @@ describe("limitsIn", () => {
   it("caps the width at 2 on the narrow grid", () => {
     assert.deepEqual(limitsIn(LIST, 2).max, { w: 2, h: 6 });
     assert.equal(limitsIn(LIST, 4), LIST);
-    assert.deepEqual(limitsIn(NUMBER, 2).max, { w: 2, h: 1 });
+    assert.deepEqual(limitsIn(NUMBER, 2).max, { w: 2, h: 6 });
   });
 });
 
@@ -200,7 +200,8 @@ describe("keyGrow", () => {
   it("grows and shrinks one cell inside the limits", () => {
     const layout = [at("a", 0, 0, 1, 1)];
     assert.deepEqual(cells(keyGrow(layout, "a", "right", 4, NUMBER)), ["a 0,0 2×1"]);
-    assert.deepEqual(cells(keyGrow(layout, "a", "down", 4, NUMBER)), ["a 0,0 1×1"]);
+    assert.deepEqual(cells(keyGrow(layout, "a", "down", 4, NUMBER)), ["a 0,0 1×2"]);
+    assert.deepEqual(cells(keyGrow(layout, "a", "up", 4, NUMBER)), ["a 0,0 1×1"]);
     assert.deepEqual(cells(keyGrow(layout, "a", "left", 4, NUMBER)), ["a 0,0 1×1"]);
   });
 

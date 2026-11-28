@@ -255,12 +255,14 @@ describe("resolveSource", () => {
     });
   });
 
-  it("asks a 2×2 Action process's last runs for its strip, in its spec and key", () => {
+  it("asks an Action process's last runs for its strip from 2 rows high, in its spec and key", () => {
     const config = settings();
     const action = (w, h, show) => ({ type: "action", w, h, show, source: { kind: "workflow", workflow: "n.yml" } });
     assert.equal(resolveSource(action(1, 1), CORE, config).runs, undefined);
     assert.equal(resolveSource(action(2, 1), CORE, config).runs, undefined);
     assert.equal(resolveSource(action(2, 2), CORE, config).runs, 10);
+    assert.equal(resolveSource(action(1, 2), CORE, config).runs, 10);
+    assert.equal(resolveSource(action(2, 6), CORE, config).runs, 10);
     assert.equal(resolveSource(action(2, 2, { runs: 5 }), CORE, config).runs, 5);
     assert.equal(resolveSource(action(2, 2, { runs: 0 }), CORE, config).runs, undefined);
     const keys = [action(1, 1), action(2, 1), action(2, 2)].map((widget) =>
@@ -327,6 +329,26 @@ describe("sourceKey and collectSpecs", () => {
     );
     assert.equal(new Set(keys).size, 3);
     assert.equal(keys[0], keys[3]);
+  });
+
+  it("asks a taller Count card for as many rows as fit under its number, at any width", () => {
+    const config = settings();
+    const card = (w, h, show) => ({ ...searchWidget("count", "is:issue label:triage"), w, h, show });
+    const rows = (widget) => resolveSource(widget, CORE, config).rows;
+    assert.deepEqual(rows(card(1, 2)), { first: 3, order: "oldest" });
+    assert.deepEqual(rows(card(2, 2)), { first: 3, order: "oldest" });
+    assert.deepEqual(rows(card(2, 3, { wide: "newest" })), { first: 8, order: "newest" });
+    assert.deepEqual(rows(card(1, 6)), { first: 20, order: "oldest" });
+    assert.equal(rows(card(2, 4, { wide: "none" })), undefined);
+  });
+
+  it("keeps a 1×1 Count card's spec and key as they were: the count alone", () => {
+    const config = settings();
+    const spec = resolveSource({ ...searchWidget("count", "is:issue label:triage"), w: 1, h: 1 }, CORE, config);
+    assert.equal(spec.rows, undefined);
+    assert.deepEqual(Object.keys(spec).sort(), ["as", "kind", "query", "scope"]);
+    const none = { ...searchWidget("count", "is:issue label:triage"), w: 1, h: 1, show: { wide: "none" } };
+    assert.equal(sourceKey(resolveSource(none, CORE, config)), sourceKey(spec));
   });
 
   it("collects each distinct source once, leaving out what can't be fetched", () => {

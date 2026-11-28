@@ -16,7 +16,7 @@ import {
 } from "../mods/alp/dashboard-grid.js";
 
 /** Sizes as widget-schema gives them: numbers, lists and Today. */
-const NUMBER = { min: { w: 1, h: 1 }, max: { w: 2, h: 1 } };
+const NUMBER = { min: { w: 1, h: 1 }, max: { w: 2, h: 6 } };
 const LIST = { min: { w: 2, h: 2 }, max: { w: 4, h: 6 } };
 
 /**
@@ -133,7 +133,8 @@ describe("readingOrder", () => {
 
 describe("clampToLimits", () => {
   it("holds a size inside the type's limits", () => {
-    assert.deepEqual(clampToLimits({ w: 4, h: 3 }, NUMBER), { w: 2, h: 1 });
+    assert.deepEqual(clampToLimits({ w: 4, h: 3 }, NUMBER), { w: 2, h: 3 });
+    assert.deepEqual(clampToLimits({ w: 1, h: 9 }, NUMBER), { w: 1, h: 6 });
     assert.deepEqual(clampToLimits({ w: 1, h: 1 }, LIST), { w: 2, h: 2 });
     assert.deepEqual(clampToLimits({ w: 3, h: 9 }, LIST), { w: 3, h: 6 });
   });
@@ -373,7 +374,7 @@ describe("resize", () => {
     const layout = [widget("a", 0, 0, 2, 6), widget("n", 2, 0, 1, 1)];
     assert.deepEqual(cells(resize(layout, "a", 2, 7, 4, LIST))[0], "a 0,0 2×6");
     assert.deepEqual(cells(resize(layout, "a", 1, 1, 4, LIST))[0], "a 0,0 2×2");
-    assert.deepEqual(cells(resize(layout, "n", 3, 2, 4, NUMBER))[1], "n 2,0 2×1");
+    assert.deepEqual(cells(resize(layout, "n", 3, 2, 4, NUMBER))[1], "n 2,0 2×2");
   });
 
   it("stops at the right edge", () => {

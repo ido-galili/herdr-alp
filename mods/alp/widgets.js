@@ -4,7 +4,8 @@
 //   renderWidget(widget, { w, h, wide, editing, result, missing, ctx })
 //
 // A number widget (Count card, Statistics card, Action process) is a tile: its label, the number
-// and one line at 1×1, and at 2×1 the next most useful thing beside it. A list (PR list, Issue
+// and one line at 1×1, at 2×1 the next most useful thing beside it, and from 2 rows high as many
+// lines under it as fit (tile-layout.js). A list (PR list, Issue
 // list, Milestone, Today, Repository list) has a fixed height (D2): its rows scroll inside it and
 // a footer says how many are below ("5 more ↓"); at 4 columns its groups go side by side, or its
 // rows gain their other chips. widget-layout.js works out what fits; this file draws it.
@@ -65,9 +66,11 @@ import {
   repoRows,
   rowChips,
   sourceWorkspace,
+  statValues,
   todaySections,
   contentRows as layoutContentRows,
 } from "./widget-layout.js";
+import { TILE, TILE_ROWS_MAX, tileRows } from "./tile-layout.js";
 import { showOf, widgetName } from "./widget-schema.js";
 
 export {
@@ -83,9 +86,6 @@ export {
 } from "./widget-layout.js";
 
 const DAY = 86400000;
-
-/** A tile's label, number and line heights, in pixels: the three fit one 66 px grid row. */
-const TILE = { label: 14, value: 26, line: 14 };
 
 /** A face's size in a list row. */
 const FACE = 20;
@@ -779,6 +779,9 @@ function TileFrame(
     .min_w(0)
     .when(beside, (el) => el.flex_none().w("42%"))
     .when(!beside, (el) => el.w_full())
+    // In edit mode the grid's chrome sits over the label and the number: they keep clear of it.
+    // The lines under them, below the chrome, keep the tile's whole width.
+    .when(editing && !beside, (el) => el.pr(editRoom(FRAME.tilePadX) - FRAME.tilePadX))
     .child(
       div()
         .h(TILE.label)
@@ -811,7 +814,8 @@ function TileFrame(
           : div().h(TILE.line).min_w(0).child(line),
       ),
     );
-  // In edit mode the grid's chrome sits at the top right: the number and its lines keep clear of it.
+  // In edit mode the grid's chrome sits at the top right: beside the number, its lines keep clear
+  // of it too.
   return div()
     .id(prefix)
     .relative()
@@ -820,7 +824,7 @@ function TileFrame(
     .h(cellHeight(h))
     .px(FRAME.tilePadX)
     .py(FRAME.tilePadY)
-    .when(editing, (el) => el.pr(editRoom(FRAME.tilePadX)))
+    .when(editing && beside, (el) => el.pr(editRoom(FRAME.tilePadX)))
     .rounded(10)
     .bg(t.background)
     .border_1()
@@ -849,7 +853,16 @@ function TileFrame(
           ),
         )
         .when(under, (el) =>
-          el.child(v_flex().id(`${prefix}-more`).flex_1().min_h(0).mt(6).gap(2).overflow_y_scrollbar().child(more)),
+          el.child(
+            v_flex()
+              .id(`${prefix}-more`)
+              .flex_1()
+              .min_h(0)
+              .mt(TILE.moreGap)
+              .gap(TILE.rowGap)
+              .overflow_y_scrollbar()
+              .child(more),
+          ),
         ),
     )
     .when(corner.length > 0, (el) =>
@@ -896,7 +909,7 @@ function tileState(widget, opts) {
 function TileLine(t, text, right, color) {
   return h_flex()
     .w_full()
-    .h(16)
+    .h(TILE.row)
     .min_w(0)
     .gap(6)
     .items_center()
@@ -914,8 +927,9 @@ function TileLine(t, text, right, color) {
 
 /**
  * A Count card (To triage, Customer issues, Review requests, Your failing PRs, …): a search,
- * counted. At 2×1 it adds the oldest or newest two items when its result has rows, else the search
- * in words. It turns red above its "turn red" number.
+ * counted. With room it lists the oldest or newest items (its Show's `wide`) when its result has
+ * rows, else the search in words: two beside the number at 2×1, and from 2 rows high, at any
+ * width, as many under it as fit (20 at most). It turns red above its "turn red" number.
  * @param {object} widget The widget, `type: "count"`.
  * @param {object} [options] `{ w, h, wide, editing, result, missing, ctx }`.
  * @returns {object} The widget.
@@ -940,7 +954,7 @@ export function count(widget, options) {
           .gap(2)
           .children(
             rows
-              .slice(0, opts.h >= 2 ? 6 : 2)
+              .slice(0, opts.h >= 2 ? Math.min(TILE_ROWS_MAX, tileRows(opts.h)) : 2)
               .map((row) => TileLine(t, row.title, row.updatedAt ? ago(now - row.updatedAt) : null)),
           )
       : data.query
@@ -982,9 +996,56 @@ export function valueColor(t, by, value, index) {
 }
 
 /**
+ * A Statistics card's breakdown as horizontal bars, one line per value: its name, a bar as long
+ * as its share of the largest value, and its count.
+ * @param {object} t The theme.
+ * @param {{ by?: object }} data The breakdown.
+ * @param {string[]} values The values, in the order drawn.
+ * @param {Record<string, number>} counts Each value's count.
+ * @param {(value: string) => string} words A value's name.
+ * @returns {object} The bars, one `TILE.row` line each.
+ */
+function StatBars(t, data, values, counts, words) {
+  const top = Math.max(1, ...values.map((value) => counts[value]));
+  return v_flex()
+    .gap(TILE.rowGap)
+    .children(
+      values.map((value, index) => {
+        const color = valueColor(t, data.by, value, index);
+        return h_flex()
+          .w_full()
+          .h(TILE.row)
+          .min_w(0)
+          .gap(8)
+          .items_center()
+          .text_size(11.5)
+          .child(div().flex_none().w("38%").min_w(0).truncate().text_color(t.foreground).child(words(value)))
+          .child(
+            div()
+              .flex_1()
+              .min_w(0)
+              .h(6)
+              .rounded(3)
+              .overflow_hidden()
+              .bg(t.border)
+              .child(
+                div()
+                  .h_full()
+                  .rounded(3)
+                  .w(`${Math.max(2, (counts[value] / top) * 100)}%`)
+                  .bg(color),
+              ),
+          )
+          .child(div().flex_none().min_w(20).font_medium().text_color(t.muted).child(String(counts[value])));
+      }),
+    );
+}
+
+/**
  * A Statistics card (Open bugs by priority, Your PRs by review decision, …): a search broken down
- * by one field. At 1×1 the total and a segmented strip; at 2×1 a chip per value beside it. It
- * turns red when a value in its "turn red when" is above 0.
+ * by one field. At 1×1 the total and a segmented strip; at 2×1 a chip per value beside it; from
+ * 2 rows high, at any width, a bar per value under it, in the field's order (or the most first,
+ * as its Show says). It turns red when a value in its "turn red when" is above 0.
  * @param {object} widget The widget, `type: "statistics"`.
  * @param {object} [options] `{ w, h, wide, editing, result, missing, ctx }`.
  * @returns {object} The widget.
@@ -997,10 +1058,7 @@ export function statistics(widget, options) {
   const data = opts.result.data ?? {};
   const show = showOf(widget);
   const counts = data.counts ?? {};
-  let values = (data.order ?? Object.keys(counts)).filter((value) => counts[value]);
-  if (show.order === "count") {
-    values = [...values].sort((a, b) => (a === "Unset") - (b === "Unset") || counts[b] - counts[a]);
-  }
+  const values = statValues(data, show);
   const words = (value) => (data.by?.by === "review" ? (DECISION_WORDS[value] ?? value) : value);
   const counted = values.reduce((sum, value) => sum + counts[value], 0);
   const red = (show.redWhen ?? []).some((value) => counts[value] > 0);
@@ -1032,6 +1090,18 @@ export function statistics(widget, options) {
         )
     : null;
   const partial = data.read && data.read < data.total ? `Counted ${data.read} of ${data.total}` : null;
+  if (opts.h >= 2) {
+    // Taller, the bars say what the strip and the chips do; the line under the number says how
+    // much was counted when it isn't everything.
+    return TileFrame(widget, opts, {
+      value: String(data.total ?? 0),
+      line: partial ? div().truncate().text_size(11).text_color(t.dim).child(partial) : "",
+      more: values.length ? StatBars(t, data, values, counts, words) : null,
+      url: data.url,
+      github: seeAll(data.total),
+      outline: red ? `${t.blocked}80` : null,
+    });
+  }
   return TileFrame(widget, opts, {
     value: String(data.total ?? 0),
     after: partial && opts.w >= 2 ? div().text_size(11).text_color(t.dim).child(partial) : null,
@@ -1105,11 +1175,37 @@ function RunStrip(opts, runs) {
 }
 
 /**
+ * One earlier run of an Action process, as a line under its checks: how it went and when. A click
+ * opens it, except in edit mode.
+ * @param {object} opts The widget's filled options.
+ * @param {{ conclusion: string, at: number, url: string }} run The run.
+ * @param {number} index Its place among the lines, for its id.
+ * @returns {object} The line, `TILE.row` high.
+ */
+function RunLine(opts, run, index) {
+  const { t, prefix, editing } = opts;
+  const look = outcomeLook(t, run.conclusion);
+  const words =
+    OUTCOME_WORDS[run.conclusion] ?? String(run.conclusion ?? "").replace(/^./, (first) => first.toUpperCase());
+  return TileLine(t, `${look.mark} ${words}`, `${formatDate(run.at)}, ${formatTime(run.at)}`, look.color)
+    .id(`${prefix}-earlier-${index}`)
+    .when(!editing && Boolean(run.url), (el) =>
+      el
+        .cursor_pointer()
+        .hover((style) => style.bg(opts.t.hover))
+        .on_click((_event, cx) => {
+          cx.stop_propagation();
+          openUrl(run.url);
+        }),
+    );
+}
+
+/**
  * An Action process (Last night's run, Deploy to prod, Release, Red default branches): the latest
  * run's outcome and its checks, or the default branches whose checks fail. At 1×1 the outcome and
- * one line; at 2×1 a line per check (or red branch) beside it; at 2×2 the last runs as a strip
- * (when its result has `runs`) and the lines under it. A failed
- * run, or a red branch, outlines it red.
+ * one line; at 2×1 a line per check (or red branch) beside it. From 2 rows high, at any width, the
+ * last runs as a strip (when its result has `runs`), a line per check under it, then, when there
+ * is room for them, the earlier runs as a list. A failed run, or a red branch, outlines it red.
  * @param {object} widget The widget, `type: "action"`.
  * @param {object} [options] `{ w, h, wide, editing, result, missing, ctx }`.
  * @returns {object} The widget.
@@ -1155,7 +1251,12 @@ export function action(widget, options) {
     const each = outcomeLook(t, check.outcome);
     return TileLine(t, `${each.mark} ${check.name}`, opts.h >= 2 ? check.outcome : null, each.color);
   });
-  const strip = opts.h >= 2 && data.runs?.length ? RunStrip(opts, data.runs) : null;
+  const tall = opts.h >= 2;
+  const strip = tall && data.runs?.length ? RunStrip(opts, data.runs) : null;
+  // The lines left under the strip and the checks: the earlier runs (the first is the latest,
+  // which the tile shows) take them, under their heading, when two or more are free.
+  const free = tall ? tileRows(opts.h) - (strip ? 1 : 0) - lines.length : 0;
+  const earlier = free >= 2 ? (data.runs ?? []).slice(1, free) : [];
   return TileFrame(widget, opts, {
     value: OUTCOME_WORDS[data.overall] ?? "–",
     color: look.color,
@@ -1163,15 +1264,22 @@ export function action(widget, options) {
       ? div()
           .text_size(11.5)
           .text_color(t.dim)
-          .child(opts.h >= 2 ? `${formatDate(data.at)}, ${formatTime(data.at)}` : formatTime(data.at))
+          .truncate()
+          .child(tall && opts.w >= 2 ? `${formatDate(data.at)}, ${formatTime(data.at)}` : formatTime(data.at))
       : null,
     line,
     more:
       checks.length || strip
         ? v_flex()
-            .gap(2)
-            .when(Boolean(strip), (el) => el.child(div().mb(4).child(strip)))
-            .children(opts.h >= 2 ? lines : lines.slice(0, 3))
+            .gap(TILE.rowGap)
+            // The strip is 14 px; with its margin it takes one line's room.
+            .when(Boolean(strip), (el) => el.child(div().mb(2).child(strip)))
+            .children(tall ? lines : lines.slice(0, 3))
+            .when(earlier.length > 0, (el) =>
+              el
+                .child(div().h(TILE.row).flex().items_end().text_size(11).text_color(t.dim).child("Earlier runs"))
+                .children(earlier.map((run, index) => RunLine(opts, run, index))),
+            )
         : null,
     url: data.url,
     github: "Open the run on GitHub",

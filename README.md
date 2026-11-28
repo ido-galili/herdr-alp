@@ -131,8 +131,11 @@ the Overview starts on all your repositories, with a card that offers to add a w
     × to remove it; its content dims and stops reacting, so pressing anywhere on it drags it
     (nothing moves until the pointer has gone 4 px). Drag a widget to move it: it stays where
     you drop it, gaps and all, and a widget in its way moves down (and whatever that one then
-    meets). Drag its bottom-right corner to resize it within its limits (a number from 1×1 to
-    2×1, a list from 2×2 to 4×6), or double-click the corner to fit a list's height to its rows.
+    meets). Drag its bottom-right corner to resize it within its limits (a number 1 or 2 wide
+    and 1 to 6 tall, a list from 2×2 to 4×6), or double-click the corner to fit its height to
+    what it shows. A number shows more as it grows taller: a count lists its oldest or newest
+    items under the number, as many as fit (up to 20); a breakdown draws a bar per value; a
+    workflow draws its last runs as a strip, a line per check, then its earlier runs.
     Removing a widget leaves its
     hole; Tidy up moves every widget up as far as it goes, closing the gaps. Click a widget's
     title to rename it. The keyboard works too: Tab between widgets, arrows move the focused one

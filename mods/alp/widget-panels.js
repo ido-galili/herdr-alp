@@ -1572,18 +1572,19 @@ export class WidgetSettings {
           }),
           Field(
             t,
-            "At 2×1",
+            "With room, list",
             Pills(
               t,
               `${id}-wide`,
               [
-                { value: "oldest", label: "Oldest two" },
-                { value: "newest", label: "Newest two" },
+                { value: "oldest", label: "Oldest" },
+                { value: "newest", label: "Newest" },
                 { value: "none", label: "Nothing" },
               ],
               show.wide,
               pick("wide"),
             ),
+            { hint: "Two beside the number at 2×1; taller, as many under it as fit." },
           ),
           Field(
             t,
@@ -1657,7 +1658,7 @@ export class WidgetSettings {
           ? [
               Field(
                 t,
-                "At 2×2",
+                "From 2 rows high",
                 Stepper(
                   t,
                   `${id}-runs`,
@@ -1665,7 +1666,7 @@ export class WidgetSettings {
                   { min: 2, max: 30, suffix: "runs" },
                   pick("runs"),
                 ),
-                { hint: "The last runs, as a strip." },
+                { hint: "The last runs, as a strip; with room, the earlier ones as a list too." },
               ),
             ]
           : [div().text_size(11.5).text_color(t.dim).child("Nothing to choose: it shows each red branch.")];

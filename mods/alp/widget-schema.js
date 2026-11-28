@@ -48,13 +48,15 @@ const sizes = (min, max, fallback) => ({ min: size(...min), max: size(...max), d
  *   a list keeps only the open issues in those statuses, in that order, as Team in flight does),
  *   `excludeTypes` (issue types left out; null for none), `sort` (null: the source's order;
  *   "inStatus": the longest in their status first).
- * - count: `line` (the words under the number; null for the widget's own), `wide` (what 2×1
- *   adds: "oldest", "newest" or "none"), `redAbove` (a number, or null for never red).
+ * - count: `line` (the words under the number; null for the widget's own), `wide` (what it lists
+ *   with room, 2 beside the number at 2×1 or as many as fit under it from 2 rows high: "oldest",
+ *   "newest" or "none"), `redAbove` (a number, or null for never red).
  * - statistics: `by` (`{ kind: "field", field }`, `{ kind: "labelPrefix", prefix }`,
  *   `{ kind: "status" }`, `{ kind: "reviewDecision" }`, `{ kind: "assignee" }`, or null for no
  *   breakdown), `values` (the order to show them in; null for the field's own), `order`
  *   ("field" or "count"), `redWhen` (values that turn it red above 0).
- * - action: `runs` (how many past runs 2×2 draws as a strip).
+ * - action: `runs` (how many past runs it fetches from 2 rows high: the strip, then the earlier
+ *   ones as a list when there is room).
  * - milestone: `groupBy` ("status" or null), `closed` ("hidden" or "bottom").
  * - today: `sections` (todos, prs, issues), `done` ("untilTomorrow" or "hide").
  * - repoList: `columns` (issues, prs, checks, pushed, local), `activeOnly`.
@@ -87,19 +89,19 @@ export const TYPES = {
   },
   count: {
     label: "Count card",
-    sizes: sizes([1, 1], [2, 1], [1, 1]),
+    sizes: sizes([1, 1], [2, 6], [1, 1]),
     sources: ["search"],
     showDefaults: { line: null, wide: "oldest", redAbove: null },
   },
   statistics: {
     label: "Statistics card",
-    sizes: sizes([1, 1], [2, 1], [1, 1]),
+    sizes: sizes([1, 1], [2, 6], [1, 1]),
     sources: ["search", "board"],
     showDefaults: { by: null, values: null, order: "field", redWhen: [] },
   },
   action: {
     label: "Action process",
-    sizes: sizes([1, 1], [2, 2], [1, 1]),
+    sizes: sizes([1, 1], [2, 6], [1, 1]),
     sources: ["workflow", "branches"],
     showDefaults: { runs: 10 },
   },

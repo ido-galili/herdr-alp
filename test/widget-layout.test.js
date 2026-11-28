@@ -40,8 +40,11 @@ const {
   rowChips,
   rowsForBody,
   scopeRepo,
+  statValues,
+  tileLines,
   todaySections,
 } = await import("../mods/alp/widget-layout.js");
+const { TILE_ROWS_MAX, tileHeightFor, tileRows } = await import("../mods/alp/tile-layout.js");
 
 /**
  * Plain rows, as a PR list's lines.
@@ -555,9 +558,60 @@ describe("Today and the Repository list", () => {
   });
 });
 
+describe("number tiles", () => {
+  it("fit no lines under the number at 1 row, and more with each row", () => {
+    assert.equal(tileRows(1), 0);
+    assert.deepEqual([2, 3, 4, 5, 6].map(tileRows), [3, 8, 12, 16, 20]);
+    assert.equal(TILE_ROWS_MAX, tileRows(6));
+  });
+
+  it("need the fewest rows that hold their lines", () => {
+    assert.equal(tileHeightFor(0), 1);
+    assert.equal(tileHeightFor(1), 2);
+    assert.equal(tileHeightFor(3), 2);
+    assert.equal(tileHeightFor(4), 3);
+    assert.equal(tileHeightFor(20), 6);
+  });
+
+  it("draw a Statistics card's values in the field's order, or the most first", () => {
+    const data = { counts: { P0: 1, P1: 0, P2: 3, Unset: 5 }, order: ["P0", "P1", "P2", "Unset"] };
+    assert.deepEqual(statValues(data, {}), ["P0", "P2", "Unset"]);
+    assert.deepEqual(statValues(data, { order: "count" }), ["P2", "P0", "Unset"]);
+    assert.deepEqual(statValues(null, {}), []);
+  });
+});
+
 describe("contentRows (fit height)", () => {
-  it("is one row for a number widget", () => {
-    assert.equal(contentRows({ type: "count", w: 1, h: 1 }, { data: { count: 3 } }), 1);
+  it("fits a Count card to the rows it counts, 20 at most, and one row with nothing to list", () => {
+    const count = (n, show = {}) => contentRows({ type: "count", w: 1, h: 1, show }, { data: { count: n } });
+    assert.equal(count(0), 1);
+    assert.equal(count(3), 2);
+    assert.equal(count(5), 3);
+    assert.equal(count(500), 6);
+    assert.equal(count(5, { wide: "none" }), 1);
+    assert.equal(tileHeightFor(tileLines({ type: "count", show: {} }, { count: 500 })), 6);
+  });
+
+  it("fits a Statistics card to a bar per value", () => {
+    const widget = { type: "statistics", w: 1, h: 1, show: {} };
+    const data = {
+      total: 9,
+      counts: { P0: 1, P1: 0, P2: 3, P3: 4, Unset: 1 },
+      order: ["P0", "P1", "P2", "P3", "Unset"],
+    };
+    assert.equal(tileLines(widget, data), 4);
+    assert.equal(contentRows(widget, { data }), 3);
+    assert.equal(contentRows(widget, { data: { total: 0, counts: {}, order: [] } }), 1);
+  });
+
+  it("fits an Action process to its run strip and its checks, and a red-branches one to its branches", () => {
+    const run = { overall: "success", checks: [{ name: "a" }, { name: "b" }] };
+    assert.equal(contentRows({ type: "action", w: 1, h: 1, source: { kind: "workflow" } }, { data: run }), 2);
+    const five = { ...run, checks: Array.from({ length: 5 }, (_, n) => ({ name: `c${n}` })) };
+    assert.equal(contentRows({ type: "action", w: 2, h: 2, source: { kind: "workflow" } }, { data: five }), 3);
+    const repos = [{ checks: "FAILURE" }, { checks: "SUCCESS" }, { checks: "ERROR" }];
+    assert.equal(contentRows({ type: "action", w: 1, h: 1, source: { kind: "branches" } }, { data: { repos } }), 2);
+    assert.equal(contentRows({ type: "action", w: 1, h: 1, source: { kind: "workflow" } }, { data: null }), 1);
   });
 
   it("is the smallest height while loading or failed", () => {
