@@ -43,7 +43,9 @@ const sizes = (min, max, fallback) => ({ min: size(...min), max: size(...max), d
  * - prList: `columns` (review, checks, author, repo, age), `sort` (updated, oldest, created),
  *   `rowAction` ("review" or null), `oldAfterDays` (the age turns orange after it).
  * - issueList: `groupBy` (status, milestone, assignee, label, or null), `hideGroups` (null: each
- *   workspace's own `mineHidden`), `rows` (faces, pr, type, priority), `rowAction` ("start" or null).
+ *   workspace's own `mineHidden`), `rows` (faces, pr, type, priority), `rowAction` ("start" or null),
+ *   `statuses` (null: every status; a list keeps only the open issues in those statuses, in that
+ *   order, as Team in flight does), `excludeTypes` (issue types left out; null for none).
  * - count: `line` (the words under the number; null for the widget's own), `wide` (what 2×1
  *   adds: "oldest", "newest" or "none"), `redAbove` (a number, or null for never red).
  * - statistics: `by` (`{ kind: "field", field }`, `{ kind: "labelPrefix", prefix }`,
@@ -76,6 +78,8 @@ export const TYPES = {
       hideGroups: null,
       rows: ["faces", "pr", "type", "priority"],
       rowAction: "start",
+      statuses: null,
+      excludeTypes: null,
     },
   },
   count: {
@@ -234,7 +238,12 @@ export const PRESETS = [
     size: [2, 4],
     needs: "board",
     source: (config, ws) => ({ kind: "board", filter: workspaceFilter(settingsOf(ws), "inFlight") }),
-    show: () => ({ rows: ["faces", "pr"] }),
+    // The board source fetches every status its filter matches; the widget keeps the in-flight
+    // ones and leaves the excluded types out, as the Team in flight card did.
+    show: (config, ws) => {
+      const { statuses, excludeTypes } = settingsOf(ws).inFlight;
+      return { rows: ["faces", "pr"], statuses: [...statuses], excludeTypes: [...(excludeTypes ?? [])] };
+    },
   }),
   preset({
     id: "unassigned",

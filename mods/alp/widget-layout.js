@@ -354,16 +354,39 @@ function ordered(known, present, none) {
 }
 
 /**
+ * What an Issue list keeps by status and type, from its Show options: `statuses` (a list keeps
+ * only the open issues in those statuses, in that order) and `excludeTypes`. A Team in flight
+ * widget whose Show leaves them out (saved before the preset carried them) keeps the workspace's
+ * in-flight statuses and excluded types, as its card did.
+ * @param {object} widget The widget.
+ * @param {object | null} ws The workspace its board is, for a Team in flight without its own.
+ * @returns {{ statuses: string[] | null, excludeTypes: string[] }} `statuses` null for every one.
+ */
+export function issueKeeps(widget, ws) {
+  const own = widget.show ?? {};
+  const show = showOf(widget);
+  const inFlight = widget.preset === "inFlight" ? (ws?.inFlight ?? null) : null;
+  const statuses = own.statuses === undefined && inFlight ? inFlight.statuses : show.statuses;
+  const excludeTypes = own.excludeTypes === undefined && inFlight ? inFlight.excludeTypes : show.excludeTypes;
+  return {
+    statuses: Array.isArray(statuses) ? statuses : null,
+    excludeTypes: Array.isArray(excludeTypes) ? excludeTypes : [],
+  };
+}
+
+/**
  * An issue list's groups: its items (a search's rows, or a board's items) grouped by the widget's
  * `groupBy` in a stable order, with hidden statuses left out.
  *
  * - "status": board status. A search's rows go in the workspaces' status order, each hidden when
  *   its status is in its own workspace's `mineHidden` (as Your issues does); a board's items in
  *   their workspace's order, hiding its `mineHidden`. `hideGroups` (a list) hides those instead.
- *   Team in flight (the `inFlight` preset with the default `hideGroups`) keeps the board's open
- *   issues in its in-flight statuses, in their order, its excluded types left out, as its card did.
+ *   With Show `statuses` (`issueKeeps`; Team in flight's are its in-flight statuses) only the
+ *   open issues in those statuses are kept, in their order, and `mineHidden` doesn't apply.
  * - "milestone", "assignee", "label": one group per value, the items without one last.
  * - null: one group with no heading.
+ *
+ * Show `excludeTypes` leaves those issue types out, whatever the grouping.
  * @param {object} widget The widget.
  * @param {object | undefined} data The source's data: `{ rows }` or `{ items }`.
  * @param {{ config?: object, workspace?: object | null }} context The settings and the shown workspace.
@@ -382,28 +405,21 @@ export function issueGroups(widget, data, context = {}) {
     ? (ws?.statuses ?? [])
     : [...new Set(workspaces.flatMap((each) => (each.board ? each.statuses : [])))];
   const explicit = Array.isArray(show.hideGroups) ? show.hideGroups : null;
-  let hidden = 0;
-  if (board && widget.preset === "inFlight" && !explicit && ws?.inFlight) {
-    const kept = items.filter(
-      (item) =>
-        item.kind !== "pr" &&
-        item.state !== "CLOSED" &&
-        ws.inFlight.statuses.includes(item.status) &&
-        !(ws.inFlight.excludeTypes ?? []).includes(item.type),
-    );
-    hidden = items.length - kept.length;
-    items = kept;
-    order = ws.inFlight.statuses;
-  } else if (show.groupBy === "status" || explicit) {
-    const hides = (item) => {
-      if (explicit) return explicit.includes(item.status ?? NO_STATUS);
+  const keeps = issueKeeps(widget, board ? ws : (context.workspace ?? null));
+  const hides = (item) => {
+    if (keeps.excludeTypes.includes(item.type)) return true;
+    if (keeps.statuses) {
+      if (item.kind === "pr" || item.state === "CLOSED" || !keeps.statuses.includes(item.status)) return true;
+    } else if (show.groupBy === "status" && !explicit) {
       const own = board ? ws : workspaces.find((each) => each.name === item.workspace);
-      return Boolean(own?.mineHidden?.includes(item.status));
-    };
-    const kept = items.filter((item) => !hides(item));
-    hidden = items.length - kept.length;
-    items = kept;
-  }
+      if (own?.mineHidden?.includes(item.status)) return true;
+    }
+    return Boolean(explicit?.includes(item.status ?? NO_STATUS));
+  };
+  const kept = items.filter((item) => !hides(item));
+  const hidden = items.length - kept.length;
+  items = kept;
+  if (keeps.statuses) order = keeps.statuses;
   const keysOf = {
     status: (item) => [item.status ?? NO_STATUS],
     milestone: (item) => [milestoneOf(item) ?? "No milestone"],

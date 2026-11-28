@@ -25,6 +25,7 @@ const {
   fitColumns,
   fitLines,
   issueGroups,
+  issueKeeps,
   linesHeight,
   listLayout,
   milestoneColumns,
@@ -231,6 +232,36 @@ describe("issue lists", () => {
       ],
     );
     assert.equal(hidden, 4);
+  });
+
+  it("Team in flight reads its statuses and excluded types from its Show, the workspace's when left out", () => {
+    const board = {
+      items: [
+        { kind: "issue", number: 1, status: "Todo", state: "OPEN", assignees: [] },
+        { kind: "issue", number: 2, status: "In Review", state: "OPEN", assignees: [] },
+        { kind: "issue", number: 3, status: "In Progress", state: "OPEN", type: "Bug", assignees: [] },
+        { kind: "issue", number: 4, status: "In Progress", state: "OPEN", type: "Epic", assignees: [] },
+      ],
+    };
+    const source = { kind: "board", filter: "" };
+    const titles = (show) =>
+      issueGroups({ type: "issueList", preset: "inFlight", source, show }, board, {
+        config: CONFIG,
+        workspace: WEB,
+      }).groups.map((group) => [group.title, group.items.map((item) => item.number)]);
+    const fallback = titles({});
+    assert.deepEqual(fallback, [
+      ["In Progress", [3]],
+      ["In Review", [2]],
+    ]);
+    // The preset's own Show, as presetWidget fills it from the same settings, draws the same.
+    assert.deepEqual(titles({ statuses: WEB.inFlight.statuses, excludeTypes: WEB.inFlight.excludeTypes }), fallback);
+    assert.deepEqual(titles({ statuses: ["In Review", "Todo"], excludeTypes: [] }), [
+      ["In Review", [2]],
+      ["Todo", [1]],
+    ]);
+    assert.deepEqual(titles({ statuses: null, excludeTypes: ["Bug"], groupBy: null }), [[null, [1, 2, 4]]]);
+    assert.deepEqual(issueKeeps({ type: "issueList", show: {} }, WEB), { statuses: null, excludeTypes: [] });
   });
 
   it("group a board's items by assignee, each under everyone on it", () => {

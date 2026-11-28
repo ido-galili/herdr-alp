@@ -246,6 +246,8 @@ test("untuned settings give the cards' default searches", () => {
   assert.equal(ws.triage.source.query, "is:issue is:open label:triage");
   assert.equal(ws.customer.source.labelMatch, "customer");
   assert.equal(ws.inFlight.source.filter, "milestone:@next");
+  assert.deepEqual(ws.inFlight.show.statuses, ["In Progress", "In Review"]);
+  assert.deepEqual(ws.inFlight.show.excludeTypes, []);
   assert.deepEqual(ws.nightly.source, {
     kind: "workflow",
     workflow: "nightly.yml",
@@ -269,7 +271,7 @@ test("tuned old settings keys fill in the presets' sources", () => {
         queries: { triage: "is:issue label:needs-triage", prs: "is:pr is:open draft:false" },
         bugs: { query: "is:issue type:Defect", priorityField: "Severity", priorities: ["S1", "S2"] },
         customer: { labelMatch: "escalation" },
-        inFlight: { filter: "milestone:v2.4" },
+        inFlight: { filter: "milestone:v2.4", statuses: ["Doing", "Review"], excludeTypes: ["Epic"] },
         nightly: { workflow: "e2e.yml", branch: "develop", events: ["schedule", "workflow_dispatch"], checks },
       },
     ],
@@ -288,6 +290,9 @@ test("tuned old settings keys fill in the presets' sources", () => {
   assert.deepEqual(layout.openBugs.show.values, ["S1", "S2"]);
   assert.equal(layout.customer.source.labelMatch, "escalation");
   assert.equal(layout.inFlight.source.filter, "milestone:v2.4");
+  assert.deepEqual(layout.inFlight.show.statuses, ["Doing", "Review"]);
+  assert.deepEqual(layout.inFlight.show.excludeTypes, ["Epic"]);
+  assert.notEqual(layout.inFlight.show.statuses, ws.inFlight.statuses, "the statuses are copied");
   assert.deepEqual(layout.nightly.source, {
     kind: "workflow",
     workflow: "e2e.yml",
