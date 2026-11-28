@@ -410,9 +410,14 @@ in `alp-view`, shown from the pinned tab; it also opens as a tab with
   Settings), `data.js` (`gh api graphql`, `gh api` for workflow runs and jobs; the account and
   each workspace load apart, each failing on its own; the cache carries `version: 3`),
   `focus.js` (the focus file, written with `writeTextFile` over the last read version),
-  `account.js` (All repos), `project.js` (a workspace's tiles), `spotlight.js` (the Milestone
-  card and its dropdown), `in-flight.js`, `my-day.js` (your three lists, and their narrowing to a
-  workspace), `search-terms.js` (a GitHub search read as terms, for the card filters),
+  the Overview's dashboard: `dashboard-grid.js` (the grid's rules: pack, place, move, resize,
+  narrow), `dashboard-view.js` and `dashboard-drag.js` (the grid and edit mode), `widget-schema.js`
+  (the widget types, presets and default layouts), `sources.js` (each widget's source, resolved,
+  fetched once and in order), `widget-layout.js` and `widgets.js` (each widget at its size),
+  `widget-panels.js` and `widget-edit.js` (Add widget, a widget's settings, rename),
+  `spotlight.js` (the Milestone widget's parts and its dropdown), `in-flight.js` (Team in flight's
+  filter), `my-day.js` (the filter chips, a PR's chips and the Claude button),
+  `search-terms.js` (a GitHub search read as terms, for the card filters),
   `filter-dialog.js` (the filter dialog), `board-view.js`, `board-state.js`, `board-menu.js`,
   `board-actions.js` (the Board's writes) and `board-terms.js` (the board filter read as terms),
   `avatars.js`, `settings-data.js` (discovery, clones, save), `settings-view.js` (the form),

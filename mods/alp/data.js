@@ -1,8 +1,9 @@
 // Fetches the Alp tab's data through the `gh` CLI and shapes it for the widgets.
 // Read-only: nothing here writes to GitHub.
 //
-// Two kinds of load: the account (every repository in scope and the @me searches, for the
-// "All repos" Dashboard and the Daypack) and one workspace (its repository, its board, or both).
+// The Overview's widgets fetch through sources.js, which calls the pieces here: the account
+// (every repository in scope and the @me searches, also the Daypack's), a workspace's milestones,
+// counts and nightly run, and its board (the Board tab's items).
 
 import { exec } from "herdr";
 import { inScope, workspaceOfBoard } from "./config.js";
@@ -763,31 +764,6 @@ export async function loadAccount(config) {
     redRepos: repos.filter((repo) => failing(repo.defaultBranchRef?.target?.statusCheckRollup?.state)).length,
     redPrs: myPrs.filter((pr) => failing(pr.checks)).length,
     queries: { review: queries.review, myPrs: queries.myPrs, mine: queries.mine },
-  };
-}
-
-/**
- * Loads everything: the account and every workspace, each failing on its own.
- * @param {object} config The settings.
- * @returns {Promise<object>} `{ version, fetchedAt, account, workspaces, errors }`.
- */
-export async function loadAll(config) {
-  const errors = {};
-  const [account, ...workspaces] = await Promise.all([
-    part(errors, "account", loadAccount(config)),
-    ...config.workspaces.map((ws) =>
-      loadWorkspace(ws).catch((error) => ({
-        fetchedAt: Date.now(),
-        errors: { github: String(error.message ?? error) },
-      })),
-    ),
-  ]);
-  return {
-    version: MODEL_VERSION,
-    fetchedAt: Date.now(),
-    errors,
-    account,
-    workspaces: Object.fromEntries(config.workspaces.map((ws, index) => [ws.name, workspaces[index]])),
   };
 }
 

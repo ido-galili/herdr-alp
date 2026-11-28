@@ -21,7 +21,6 @@ import { searchUrl } from "./data.js";
 import { daysSinceAdded } from "./focus.js";
 import { inFlightWords, prChip } from "./in-flight.js";
 import { ClaudeButton, checksChip, decisionChip } from "./my-day.js";
-import { seeAll } from "./project.js";
 import { MilestoneMenu, ProgressBand, dueWords, milestoneRows, progressColor } from "./spotlight.js";
 import {
   Bar,
@@ -107,6 +106,19 @@ const DECISION_WORDS = {
   REVIEW_REQUIRED: "In Review",
   Unset: "No review",
 };
+
+/**
+ * The tooltip of a widget's GitHub mark when it opens a list: "See all 7 on GitHub", "See both on
+ * GitHub", "See it on GitHub".
+ * @param {number | null | undefined} count How many the list holds.
+ * @returns {string} The words; "Open the search on GitHub" for an empty or unknown list.
+ */
+function seeAll(count) {
+  if (!count) return "Open the search on GitHub";
+  if (count === 1) return "See it on GitHub";
+  if (count === 2) return "See both on GitHub";
+  return `See all ${count} on GitHub`;
+}
 
 /**
  * What main.js gives every widget, as `ctx`. Every field is optional: a widget leaves out what it

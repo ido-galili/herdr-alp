@@ -402,8 +402,9 @@ export default class AlpView extends View {
     if (this.dialog) return;
     this.config = null;
     this.configError = null;
-    // The boards (the Board tab's items, iteration and errors), in `loadAll()`'s shape without
-    // the account or the repositories' parts: see `loadBoards`.
+    // The boards (the Board tab's items, iteration and errors): `{ version, fetchedAt, errors,
+    // workspaces }`, each workspace's part as `loadWorkspace` gives it without its repository's
+    // parts: see `loadBoards`.
     this.model = null;
     // Every widget source's last result, `{ data }`, `{ error }` or both, by its key
     // (sources.js `sourceKey`); the spec each key stands for; and the keys being fetched.

@@ -998,7 +998,7 @@ export function demoBoardView(ws) {
 }
 
 /**
- * The whole demo model, in `loadAll()`'s shape.
+ * The whole demo model: the account and each workspace's part, as GitHub's would load.
  * @param {object} config The demo settings, from `demoConfig()`.
  * @returns {object} `{ version, fetchedAt, account, workspaces, errors }`.
  */

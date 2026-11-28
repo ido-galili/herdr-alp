@@ -1,32 +1,12 @@
-// Team in flight: the board's open issues in the in-flight statuses, grouped in board order,
-// the longest in their status first, narrowed by the card's filter (the next milestone by
-// default). The filter is written in the Board's syntax and read here, on the loaded items:
+// Team in flight's filter and its PR chip (the widget itself is an Issue list, widgets.js): which
+// board items in flight it keeps (the next milestone by default), and the words for it. The
+// filter is written in the Board's syntax and read here, on the loaded items:
 // `milestone:@next`, `milestone:v2.4,v2.5`, `no:milestone`, `assignee:lena-k,tobi-s`,
 // `no:assignee`, each optionally negated with "-". Any other term is kept and ignored.
 
-import { div } from "gpui-kit";
-import { v_flex } from "gpui-base";
-import { theme } from "herdr";
 import { boardTerm } from "./board-terms.js";
-import { IN_FLIGHT_DEFAULT } from "./config.js";
 import { tokenize } from "./search-terms.js";
-import {
-  Card,
-  itemKey,
-  Chip,
-  GroupHeading,
-  NeedsYou,
-  Note,
-  Row,
-  TextButton,
-  ago,
-  statusColor,
-  warningColor,
-} from "./ui.js";
-
-const GROUP_LIMIT = 5;
-
-export { IN_FLIGHT_DEFAULT };
+import { itemKey, Chip, NeedsYou } from "./ui.js";
 
 /** The milestone term that stands for the next milestone, whichever that is today. */
 const NEXT = "@next";
@@ -161,91 +141,4 @@ export function prChip(t, item, pr, prefix = "if") {
   if (pr.reviewDecision === "APPROVED")
     return Chip(`#${pr.number} approved`, { color: t.done, id, tooltip: "Approved, not merged" });
   return Chip(`#${pr.number}`, { id, tooltip: "Review required" });
-}
-
-/**
- * The in-flight card. `expanded` is the set of status groups that show every row; the rest show
- * the first five. `pinButton(item)` draws the row's pin control. The header says the filter in
- * words and ends in its filter icon, which opens the filter dialog.
- * @param {object} config The workspace's settings.
- * @param {object} model The workspace's model.
- * @param {{ query: string, filter: object | null, expanded: Set<string>,
- *   onToggleGroup(key: string, cx: object): void, pinButton(item: object): object }} options
- *   `query`: the saved filter; `filter`: its icon (`FilterIcon`).
- * @returns {object} The card.
- */
-export function InFlight(config, model, options) {
-  const t = theme();
-  const all = model.inFlight ?? [];
-  const next = model.milestones?.next ?? null;
-  const items = all.filter((item) => inFlightMatches(item, options.query, next));
-  const warning = warningColor(t);
-  const extras = options.filter ? [options.filter] : [];
-  // The longest in their status first.
-  const order = (first, second) => (first.since ?? 0) - (second.since ?? 0);
-  const statuses = [...config.inFlight.statuses, null];
-  const groups = statuses
-    .map((status) => ({
-      status,
-      items: items
-        .filter((item) => (status === null ? !config.inFlight.statuses.includes(item.status) : item.status === status))
-        .sort(order),
-    }))
-    .filter((group) => group.items.length);
-  const now = Date.now();
-  const body = v_flex()
-    .gap(2)
-    .when(!groups.length, (el) =>
-      el.child(
-        Note(
-          items.length === all.length
-            ? "Nothing in flight."
-            : `Nothing in flight matches: ${inFlightWords(options.query, next)}.`,
-        ),
-      ),
-    )
-    .children(
-      groups.flatMap((group) => {
-        const key = group.status ?? "Other";
-        const open = options.expanded.has(key);
-        const shown = open ? group.items : group.items.slice(0, GROUP_LIMIT);
-        const more = group.items.length - GROUP_LIMIT;
-        return [
-          GroupHeading(key, group.items.length, statusColor(t, group.status)),
-          ...shown.map((item) => {
-            const chips = [
-              Chip(item.assignees.length ? item.assignees.join(", ") : "Unassigned", {
-                color: item.assignees.length ? t.muted : warning,
-              }),
-            ];
-            if (item.milestone) chips.push(Chip(item.milestone, { color: t.dim }));
-            if (item.since) chips.push(Chip(`${ago(now - item.since)} in status`, { color: t.dim }));
-            for (const pr of item.prs) chips.push(prChip(t, item, pr));
-            return Row(`if-${itemKey(item)}`, {
-              number: item.number,
-              repo: item.repo !== config.repo ? item.repo : null,
-              title: item.title,
-              url: item.url,
-              chips,
-              buttons: [options.pinButton({ kind: "issue", ...item })],
-            });
-          }),
-          ...(more > 0
-            ? [
-                TextButton(`if-more-${key}`, open ? "Show less" : `Show ${more} more`, (cx) =>
-                  options.onToggleGroup(key, cx),
-                ),
-              ]
-            : []),
-        ];
-      }),
-    )
-    .when(model.inFlightTotal > (model.inFlight ?? []).length, (el) =>
-      el.child(
-        div()
-          .pt(6)
-          .child(Note(`Showing ${model.inFlight.length} of ${model.inFlightTotal}.`)),
-      ),
-    );
-  return Card("in-flight", "Team in flight", extras, body, inFlightWords(options.query, next));
 }

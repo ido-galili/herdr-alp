@@ -468,9 +468,9 @@ export async function loadSpecs(specs, config, { concurrency = 3, onResult, fetc
 
 /**
  * What the loaded data tells `resolveSource`: each workspace's next milestone (where its milestones
- * are loaded) and each board-only workspace's repositories (its board's items'), as my-day.js's
- * `workspaceRepos` reads them.
- * @param {object | null} model The loaded model, in `loadAll()`'s shape.
+ * are loaded) and each board-only workspace's repositories (its board's items').
+ * @param {object | null} model The loaded model: `{ workspaces }`, each part as data.js
+ *   `loadWorkspace` (or the demo) gives it.
  * @returns {{ next: Record<string, string | null>, repos: Record<string, string[]> }}
  */
 export function knownFromModel(model) {
