@@ -13,9 +13,20 @@ export const GRID = { rowPx: 66, gapPx: 10 };
 
 /**
  * A widget's frame: its padding, its header's height and the gap under the header, in pixels.
- * A number widget (1 row high) has its own, tighter padding.
+ * A number widget (1 row high) has its own, tighter padding. `chrome` is the width of the edit
+ * chrome (grip, size badge, gear, ×) the grid draws `pad` in from a widget's top right corner in
+ * edit mode; the widget leaves that room empty then (`editRoom`).
  */
-export const FRAME = { pad: 12, header: 22, headerGap: 8, tilePadX: 10, tilePadY: 6 };
+export const FRAME = { pad: 12, header: 22, headerGap: 8, tilePadX: 10, tilePadY: 6, chrome: 104 };
+
+/**
+ * The room a widget's content leaves on its right in edit mode, so the edit chrome covers none
+ * of it: the chrome, its inset from the frame's edge and a small gap, less the content's own
+ * right padding.
+ * @param {number} padding The content's right padding inside the frame, in pixels.
+ * @returns {number} Pixels.
+ */
+export const editRoom = (padding) => FRAME.pad + FRAME.chrome + 6 - padding;
 
 /**
  * A list's lines, in pixels: a row (an issue, a PR, a repository), a group heading, the gap

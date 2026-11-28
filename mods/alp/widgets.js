@@ -49,6 +49,7 @@ import {
   SPREAD,
   bodyHeight,
   cellHeight,
+  editRoom,
   fitColumns,
   fitLines,
   issueGroups,
@@ -509,6 +510,8 @@ function Frame(widget, opts, { extras = [], note = null, outline = null, body, l
         .min_w(0)
         .items_center()
         .gap(8)
+        // The grid's edit chrome sits over the header's right end: leave it that room.
+        .when(opts.editing, (el) => el.pr(editRoom(FRAME.pad)))
         .child(
           div()
             .flex_none()
@@ -796,6 +799,7 @@ function TileFrame(
           : div().h(TILE.line).min_w(0).child(line),
       ),
     );
+  // In edit mode the grid's chrome sits at the top right: the number and its lines keep clear of it.
   return div()
     .id(prefix)
     .relative()
@@ -804,6 +808,7 @@ function TileFrame(
     .h(cellHeight(h))
     .px(FRAME.tilePadX)
     .py(FRAME.tilePadY)
+    .when(editing, (el) => el.pr(editRoom(FRAME.tilePadX)))
     .rounded(10)
     .bg(t.background)
     .border_1()

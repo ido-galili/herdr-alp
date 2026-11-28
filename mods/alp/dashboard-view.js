@@ -37,6 +37,7 @@ import {
   sizeAt,
   tabTarget,
 } from "./dashboard-drag.js";
+import { FRAME } from "./widget-layout.js";
 import { TYPES, widgetName } from "./widget-schema.js";
 import { ICONS, IconButton, TextButton, pressOnKey } from "./ui.js";
 
@@ -49,11 +50,15 @@ const BODY_GAP = 5;
 /** A widget's chrome, in pixels: its padding, title row, the gap under it and its border. */
 const CHROME_H = 2 * PAD_Y + TITLE_H + BODY_GAP + 2;
 
-/** A framed widget's padding (widgets.js FRAME.pad): where the chrome sits over its title row. */
-const FRAMED_INSET = 12;
+/** A framed widget's padding (widget-layout.js `FRAME.pad`): where the chrome sits over its title row. */
+const FRAMED_INSET = FRAME.pad;
 
-/** The room the chrome takes at a framed widget's top right, which the title's click target leaves. */
-const CHROME_W = 110;
+/**
+ * The room the chrome takes at a framed widget's top right: its own width (the widget leaves it
+ * empty in edit mode, widget-layout.js `editRoom`) and its inset, which the title's click target
+ * leaves.
+ */
+const CHROME_W = FRAME.chrome + FRAMED_INSET;
 
 /** How long the size badge flashes when a resize reaches the widget's limit. */
 const FLASH_MS = 350;
@@ -1014,10 +1019,12 @@ export class DashboardView {
       .absolute()
       .top(FRAMED_INSET)
       .right(FRAMED_INSET)
+      .w(FRAME.chrome)
       .h(TITLE_H)
       .gap(4)
       .pl(6)
       .items_center()
+      .justify_end()
       .rounded(6)
       .bg(t.background)
       .child(div().flex_none().text_size(12).text_color(t.dim).child("⠿"))
