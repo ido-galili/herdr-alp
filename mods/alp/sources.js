@@ -21,7 +21,9 @@
 //   search · breakdown  `{ by, total, read, counts, order, query, url }`: `counts` by value, `order`
 //                       the values to draw in, "Unset" for none; paged like `bugsByPriority()`
 //   board               `loadBoardView()`'s `{ filter, total, items, meta }` with `byStatus`
-//   workflow            `nightly()`'s `{ overall, checks, url, at }`, or null with no qualifying run
+//   workflow            `nightly()`'s `{ overall, checks, url, at }`, or null with no qualifying run.
+//                       At 2×2 the spec has `runs: N` and the data `runs: [{ conclusion, at, url }]`
+//                       too: the last N qualifying runs, newest first
 //   milestone           `{ list, next, noMilestone: { count } }` as the Milestone card reads them
 //                       (pick one with `pick`: "next" is `next`, a title is that milestone), or
 //                       with `none` `loadNoMilestone()`'s parts
@@ -273,14 +275,34 @@ function resolveBoard(source, shown, config, known) {
 }
 
 /**
+ * How many past runs an Action process draws as a strip when its Show leaves `runs` out, as
+ * widget-schema.js's `TYPES.action.showDefaults.runs` says.
+ */
+export const ACTION_RUNS_DEFAULT = 10;
+
+/**
+ * The past runs an Action process's spec asks for: its Show's `runs` (10 by default, 30 at most)
+ * at 2×2, where it draws them as a strip; none smaller, so it fetches the latest run alone.
+ * @param {{ h?: number, show?: { runs?: number } }} widget The Action process.
+ * @returns {number} Runs, 0 for none.
+ */
+export function actionRuns(widget) {
+  if ((widget.h ?? 1) < 2) return 0;
+  const runs = Math.floor(Number(widget.show?.runs ?? ACTION_RUNS_DEFAULT));
+  return Number.isFinite(runs) && runs > 0 ? Math.min(runs, 30) : 0;
+}
+
+/**
  * A workflow source's spec: the latest qualifying run of a workflow file, as the nightly tile reads
- * it. A check named by a string counts the jobs whose names contain it.
+ * it. A check named by a string counts the jobs whose names contain it. At 2×2 it asks for the
+ * last runs too (`runs`, part of its key).
+ * @param {object} widget The widget, for its size and Show.
  * @param {object} source The source: `workflow`, and optionally `workspace`, `branch`, `events`, `checks`.
  * @param {object | null} shown The shown workspace.
  * @param {object} config The settings.
  * @returns {object} The spec, or why it can't be fetched.
  */
-function resolveWorkflow(source, shown, config) {
+function resolveWorkflow(widget, source, shown, config) {
   if (!source.workflow) return missing("source", "Pick a workflow in its settings.");
   const ws = sourceWorkspace(source.workspace, shown, config);
   if (ws.missing) return ws;
@@ -288,7 +310,7 @@ function resolveWorkflow(source, shown, config) {
   const checks = (source.checks ?? []).map((check) =>
     typeof check === "string" ? { name: check, job: check } : check,
   );
-  return {
+  const spec = {
     kind: "workflow",
     repo: ws.repo,
     workflow: source.workflow,
@@ -296,6 +318,9 @@ function resolveWorkflow(source, shown, config) {
     events: source.events?.length ? source.events : ["schedule"],
     checks,
   };
+  const runs = actionRuns(widget);
+  if (runs) spec.runs = runs;
+  return spec;
 }
 
 /**
@@ -324,7 +349,7 @@ export function resolveSource(widget, scope, config, known = {}) {
     case "board":
       return resolveBoard(source, shown, config, known);
     case "workflow":
-      return resolveWorkflow(source, shown, config);
+      return resolveWorkflow(widget, source, shown, config);
     case "branches":
     case "repos":
       // One fetch for both: the account's repositories carry each default branch's checks.
@@ -646,10 +671,13 @@ export async function loadOne(spec, config, { memo = new Map() } = {}) {
       return withByStatus(board, ws);
     }
     case "workflow":
-      return data.nightly({
-        repo: spec.repo,
-        nightly: { workflow: spec.workflow, branch: spec.branch, events: spec.events, checks: spec.checks },
-      });
+      return data.nightly(
+        {
+          repo: spec.repo,
+          nightly: { workflow: spec.workflow, branch: spec.branch, events: spec.events, checks: spec.checks },
+        },
+        { runs: spec.runs ?? 0 },
+      );
     case "milestone": {
       const ws = workspaceNamed(config, spec.workspace);
       if (spec.none) return data.loadNoMilestone(ws);
@@ -784,6 +812,24 @@ async function breakdown(data, spec, query, empty, rowsOf) {
   return { total: result.search.issueCount, read: rows.length, ...countRows(rows, rowValues(by)) };
 }
 
+/** The made-up outcomes of a demo workflow's earlier runs, newest first. */
+const DEMO_RUNS = ["success", "success", "failure", "success", "success", "cancelled", "success", "failure", "success"];
+
+/**
+ * A demo workflow's last runs, for an Action process's strip: the latest as its run went, then
+ * one a day before it, each made up.
+ * @param {{ overall: string, at: number, url: string }} run The demo's latest run.
+ * @param {number} count How many.
+ * @returns {Array<{ conclusion: string, at: number, url: string }>} Newest first.
+ */
+function demoRuns(run, count) {
+  return Array.from({ length: count }, (_, index) => ({
+    conclusion: index ? DEMO_RUNS[(index - 1) % DEMO_RUNS.length] : run.overall,
+    at: run.at - index * 86400000,
+    url: run.url,
+  }));
+}
+
 /**
  * A demo board's items with when each entered its status, as a real board's carry it: the demo's
  * board items have none, so each takes its Team in flight item's (`since`), else null.
@@ -875,8 +921,10 @@ export async function demoFetcher(spec, config) {
       if (!board) throw new Error(`The demo has no board for ${ws.name}.`);
       return withByStatus(withDemoSince(board, model.workspaces[ws.name]), ws);
     }
-    case "workflow":
-      return model.workspaces[wsOfRepo(spec.repo)?.name]?.nightly ?? null;
+    case "workflow": {
+      const run = model.workspaces[wsOfRepo(spec.repo)?.name]?.nightly ?? null;
+      return run && spec.runs ? { ...run, runs: demoRuns(run, spec.runs) } : run;
+    }
     case "milestone": {
       const ws = workspaceNamed(config, spec.workspace);
       if (spec.none) return demo.demoNoMilestone(ws);

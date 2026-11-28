@@ -252,6 +252,21 @@ describe("resolveSource", () => {
     });
   });
 
+  it("asks a 2×2 Action process's last runs for its strip, in its spec and key", () => {
+    const config = settings();
+    const action = (w, h, show) => ({ type: "action", w, h, show, source: { kind: "workflow", workflow: "n.yml" } });
+    assert.equal(resolveSource(action(1, 1), CORE, config).runs, undefined);
+    assert.equal(resolveSource(action(2, 1), CORE, config).runs, undefined);
+    assert.equal(resolveSource(action(2, 2), CORE, config).runs, 10);
+    assert.equal(resolveSource(action(2, 2, { runs: 5 }), CORE, config).runs, 5);
+    assert.equal(resolveSource(action(2, 2, { runs: 0 }), CORE, config).runs, undefined);
+    const keys = [action(1, 1), action(2, 1), action(2, 2)].map((widget) =>
+      sourceKey(resolveSource(widget, CORE, config)),
+    );
+    assert.equal(keys[0], keys[1]);
+    assert.notEqual(keys[1], keys[2]);
+  });
+
   it("reads a statistics widget's breakdown from its Show options", () => {
     const config = settings();
     const widget = (show) => ({ ...searchWidget("statistics", "is:issue type:Bug"), show });
@@ -551,6 +566,59 @@ describe("loadOne, through data.js with gh stubbed", () => {
     assert.deepEqual(sent("first"), ["2"]);
   });
 
+  it("reads a workflow's latest run, and at 2×2 its last runs, newest first", async () => {
+    const run = (id, event, status, conclusion, day) => ({
+      id,
+      event,
+      status,
+      conclusion,
+      created_at: `2026-11-${day}T06:00:00Z`,
+      html_url: `https://github.com/acme/core/actions/runs/${id}`,
+    });
+    const workflowRuns = [
+      run(9, "schedule", "in_progress", null, 28),
+      run(8, "push", "completed", "success", 27),
+      run(7, "schedule", "completed", "timed_out", 27),
+      run(6, "schedule", "completed", "success", 26),
+      run(5, "schedule", "completed", "cancelled", 25),
+    ];
+    globalThis.herdrStub.calls = [];
+    globalThis.herdrStub.exec = async (_cmd, args) => {
+      const path = args[1];
+      const body = path.includes("/jobs") ? { jobs: [] } : { workflow_runs: workflowRuns };
+      return { code: 0, stdout: JSON.stringify(body), stderr: "" };
+    };
+    const source = { kind: "workflow", workflow: "nightly.yml" };
+    const small = await loadOne(resolveSource({ type: "action", w: 1, h: 1, source }, CORE, settings()), settings());
+    assert.deepEqual(Object.keys(small).sort(), ["at", "checks", "overall", "url"]);
+    assert.equal(small.overall, "running");
+    assert.match(globalThis.herdrStub.calls[0][1][1], /per_page=20$/);
+    globalThis.herdrStub.calls = [];
+    const big = await loadOne(
+      resolveSource({ type: "action", w: 2, h: 2, source, show: { runs: 3 } }, CORE, settings()),
+      settings(),
+    );
+    assert.equal(big.overall, small.overall);
+    assert.equal(big.url, small.url);
+    assert.deepEqual(big.runs, [
+      {
+        conclusion: "running",
+        at: Date.parse("2026-11-28T06:00:00Z"),
+        url: "https://github.com/acme/core/actions/runs/9",
+      },
+      {
+        conclusion: "failure",
+        at: Date.parse("2026-11-27T06:00:00Z"),
+        url: "https://github.com/acme/core/actions/runs/7",
+      },
+      {
+        conclusion: "success",
+        at: Date.parse("2026-11-26T06:00:00Z"),
+        url: "https://github.com/acme/core/actions/runs/6",
+      },
+    ]);
+  });
+
   it("gives each board item the time it entered its status, from the page it already reads", async () => {
     const issue = (number) => ({
       __typename: "Issue",
@@ -753,6 +821,20 @@ describe("demoFetcher", () => {
     assert.ok(data[6].repos.length > 0);
     assert.ok(data[7].items.length > 0);
     assert.equal(globalThis.herdrStub.calls.length, 0);
+  });
+
+  it("gives a 2×2 Action process its last runs", async () => {
+    const { demoFetcher } = await import("../mods/alp/sources.js");
+    const { demoConfig } = await import("../mods/alp/demo-data.js");
+    const { config } = demoConfig();
+    const website = config.workspaces.find((ws) => ws.name === "Website");
+    const widget = { type: "action", w: 2, h: 2, source: { kind: "workflow", workflow: "nightly.yml" } };
+    const data = await demoFetcher(resolveSource(widget, website, config), config);
+    assert.equal(data.runs.length, 10);
+    assert.equal(data.runs[0].conclusion, data.overall);
+    assert.ok(data.runs[0].at > data.runs[1].at);
+    const small = await demoFetcher(resolveSource({ ...widget, h: 1 }, website, config), config);
+    assert.equal(small.runs, undefined);
   });
 
   it("gives a 2×1 Count card its first rows", async () => {

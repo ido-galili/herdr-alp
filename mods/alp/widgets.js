@@ -1041,9 +1041,55 @@ function outcomeLook(t, outcome) {
 const OUTCOME_WORDS = { success: "Success", failure: "Failed", running: "Running" };
 
 /**
+ * The last runs as a strip, oldest left and the latest right, one cell each in its outcome's
+ * color (cancelled or skipped dim), then how many it shows. Each cell's tooltip says how that run
+ * went and when; a click opens it, except in edit mode.
+ * @param {object} opts The widget's filled options.
+ * @param {Array<{ conclusion: string, at: number, url: string }>} runs The runs, newest first.
+ * @returns {object} The strip, 14 px high.
+ */
+function RunStrip(opts, runs) {
+  const { t, prefix, editing } = opts;
+  const cells = [...runs].reverse().map((run, index) => {
+    const look = outcomeLook(t, run.conclusion);
+    const words = OUTCOME_WORDS[run.conclusion] ?? run.conclusion.replace(/^./, (first) => first.toUpperCase());
+    return div()
+      .id(`${prefix}-run-${index}`)
+      .flex_1()
+      .max_w(22)
+      .h(10)
+      .rounded(2)
+      .bg(look.mark === "–" ? t.border : look.color)
+      .tooltip(`${words} · ${formatDate(run.at)}, ${formatTime(run.at)}`)
+      .when(!editing && Boolean(run.url), (el) =>
+        el.cursor_pointer().on_click((_event, cx) => {
+          cx.stop_propagation();
+          openUrl(run.url);
+        }),
+      );
+  });
+  return h_flex()
+    .flex_none()
+    .h(14)
+    .min_w(0)
+    .gap(3)
+    .items_center()
+    .children(cells)
+    .child(
+      div()
+        .flex_none()
+        .ml(4)
+        .text_size(11)
+        .text_color(t.dim)
+        .child(`last ${runs.length} run${runs.length === 1 ? "" : "s"}`),
+    );
+}
+
+/**
  * An Action process (Last night's run, Deploy to prod, Release, Red default branches): the latest
  * run's outcome and its checks, or the default branches whose checks fail. At 1×1 the outcome and
- * one line; at 2×1 a line per check (or red branch) beside it; at 2×2 the lines under it. A failed
+ * one line; at 2×1 a line per check (or red branch) beside it; at 2×2 the last runs as a strip
+ * (when its result has `runs`) and the lines under it. A failed
  * run, or a red branch, outlines it red.
  * @param {object} widget The widget, `type: "action"`.
  * @param {object} [options] `{ w, h, wide, editing, result, missing, ctx }`.
@@ -1090,6 +1136,7 @@ export function action(widget, options) {
     const each = outcomeLook(t, check.outcome);
     return TileLine(t, `${each.mark} ${check.name}`, opts.h >= 2 ? check.outcome : null, each.color);
   });
+  const strip = opts.h >= 2 && data.runs?.length ? RunStrip(opts, data.runs) : null;
   return TileFrame(widget, opts, {
     value: OUTCOME_WORDS[data.overall] ?? "–",
     color: look.color,
@@ -1100,11 +1147,13 @@ export function action(widget, options) {
           .child(opts.h >= 2 ? `${formatDate(data.at)}, ${formatTime(data.at)}` : formatTime(data.at))
       : null,
     line,
-    more: checks.length
-      ? v_flex()
-          .gap(2)
-          .children(opts.h >= 2 ? lines : lines.slice(0, 3))
-      : null,
+    more:
+      checks.length || strip
+        ? v_flex()
+            .gap(2)
+            .when(Boolean(strip), (el) => el.child(div().mb(4).child(strip)))
+            .children(opts.h >= 2 ? lines : lines.slice(0, 3))
+        : null,
     url: data.url,
     github: "Open the run on GitHub",
     outline: data.overall === "failure" ? `${t.blocked}80` : null,
