@@ -86,3 +86,32 @@ test("without a rename the settings come back as they were", () => {
   const settings = normalizeConfig(draft);
   assert.equal(withWorkspaceRenames(settings, draft.workspaces), settings);
 });
+
+test("a renamed workspace is renamed in the saved views that name it", () => {
+  const draft = draftOf({
+    workspaces: [
+      { name: "Web", repo: "o/web", board: { owner: "o", number: 1 } },
+      { name: "Core", repo: "o/core" },
+    ],
+    views: [
+      { id: "dashboard", name: "Overview", layout: "dashboard" },
+      { id: "vb", name: "Bugs board", layout: "board", workspace: "Web" },
+      { id: "vt", name: "Rows", layout: "table", source: { kind: "board", workspace: "Web", filter: "" } },
+      { id: "vs", name: "Search", layout: "table", source: { kind: "search", query: "Web" } },
+    ],
+  });
+  draft.workspaces[0].name = "Website";
+  const saved = withWorkspaceRenames(normalizeConfig(draft), draft.workspaces);
+  assert.equal(saved.views[1].workspace, "Website");
+  assert.equal(saved.views[2].source.workspace, "Website");
+  assert.equal(saved.views[3].source.query, "Web");
+  // Still written as the file holds them.
+  assert.equal(JSON.parse(JSON.stringify(saved)).views[1].workspace, "Website");
+});
+
+test("a rename writes no views when the file has none", () => {
+  const draft = draftOf({ workspaces: [{ name: "Web", repo: "o/web" }] });
+  draft.workspaces[0].name = "Website";
+  const saved = withWorkspaceRenames(normalizeConfig(draft), draft.workspaces);
+  assert.equal("views" in JSON.parse(JSON.stringify(saved)), false);
+});

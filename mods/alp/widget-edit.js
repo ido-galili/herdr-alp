@@ -8,6 +8,7 @@
 import { withDashboardLayout } from "./config.js";
 import { hasTerm, termOf, valuesOf } from "./search-terms.js";
 import { resolveSource } from "./sources.js";
+import { normalizeViews } from "./views.js";
 import { ALL_REPOS, OVERVIEW, PRESETS, TYPES, canAdd, presetById, widgetName } from "./widget-schema.js";
 
 /** How many columns a stored layout has. */
@@ -446,6 +447,8 @@ const VIEW_NAMES = { [OVERVIEW]: "Overview" };
  */
 export function widgetFilterRows(draft, saved) {
   const rows = [];
+  // A view's name as its tab shows it; a layout of a view that is gone keeps its id.
+  const names = new Map(normalizeViews(draft?.views).map((view) => [view.id, view.name]));
   for (const [viewIndex, [viewId, scopes]] of Object.entries(draft?.dashboards ?? {}).entries()) {
     for (const [scopeIndex, [scopeKey, widgets]] of Object.entries(scopes ?? {}).entries()) {
       if (!Array.isArray(widgets)) continue;
@@ -463,7 +466,7 @@ export function widgetFilterRows(draft, saved) {
           widgetId: widget.id,
           widget,
           field,
-          group: `${VIEW_NAMES[viewId] ?? viewId} · ${scopeName(scopeKey)}`,
+          group: `${names.get(viewId) ?? VIEW_NAMES[viewId] ?? viewId} · ${scopeName(scopeKey)}`,
           groupKey: `${viewId}:${scopeKey}`,
           label: widgetName(widget),
           value: String(widget.source[field] ?? ""),

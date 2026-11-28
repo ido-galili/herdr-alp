@@ -6,7 +6,9 @@
 // the board; its Save writes the board filter and the columns to the settings file
 // (`boardView.query`, `boardView.statuses`), and the people picked stay on this computer, in
 // localStorage. A filter GitHub refuses keeps the last good board and shows GitHub's error in the
-// dialog. A move shows at once, goes back with an error when GitHub refuses it, and can be undone
+// dialog. A Board view with a filter of its own (views.js) hands the dialog's Save to its owner
+// instead (`options(ws, owner)`): main.js keeps it as the view's draft, the board fetched with
+// it, until the view is saved. A move shows at once, goes back with an error when GitHub refuses it, and can be undone
 // from the toast.
 
 import { readTextFile } from "herdr";
@@ -134,6 +136,11 @@ export class BoardState {
     /** The board item ids with a write under way. */
     this.writing = new Set();
     this.writeError = null;
+    /**
+     * Where the shown board's filter goes, set by `options`: null writes the workspace's
+     * `boardView` (the starting Board); else `{ save(filter), current() }`, a Board view's own.
+     */
+    this.owner = null;
     try {
       this.pickedByWorkspace = JSON.parse(localStorage.getItem(PICKED_KEY) ?? "{}") ?? {};
     } catch (error) {
@@ -152,12 +159,28 @@ export class BoardState {
   }
 
   /**
+   * The board shown for a workspace, as the Board draws it: Alp's view answers for a Board view's
+   * own filter (`boardViewOf` in main.js); else the workspace's board in the model.
+   * @param {object} ws The workspace, its filter as the board reads it.
+   * @returns {object | null | undefined} `loadBoardView()`'s result, or nothing before it loads.
+   */
+  boardViewOf(ws) {
+    if (typeof this.view.boardViewOf === "function") return this.view.boardViewOf(ws);
+    return this.view.model?.workspaces?.[ws.name]?.boardView;
+  }
+
+  /**
    * The Board options this state answers: the filter, the picked people, the drag, the card
    * menu and the writes under way. Alp's view draws the toast (`toastOverlay` in main.js).
-   * @param {object} ws The workspace the Board shows.
+   * @param {object} ws The workspace the Board shows, its filter as the board reads it.
+   * @param {{ save(filter: { query: string, statuses: string[] }): Promise<void>, current(): object | null } | null} [owner]
+   *   A Board view with a filter of its own: the filter dialog's Save goes to `save` (the people
+   *   picked still stay on this computer), and `current` gives the workspace as the board reads
+   *   it when the dialog asks. Null: Save writes the workspace's `boardView`.
    * @returns {object} Options for `Board`.
    */
-  options(ws) {
+  options(ws, owner = null) {
+    this.owner = owner;
     return {
       filter: this.filterButton(ws),
       onChooseColumns: () => this.openFilter(ws),
@@ -258,15 +281,33 @@ export class BoardState {
    * @param {{ query?: string }} [start] What the dialog starts on instead.
    * @returns {void}
    */
-  openFilter(ws, start = {}) {
+  openFilter(ws, start = {}, owner = this.owner) {
     const saved = this.saved(ws);
+    const now = () => (owner ? (owner.current() ?? ws) : this.current(ws));
     openFilterDialog({
       start: { query: saved.query, statuses: saved.statuses, people: [...this.picked(ws)], ...start },
       fallback: { query: DEFAULT_QUERY, statuses: [], people: [] },
-      spec: (draft) => this.dialogSpec(this.current(ws), draft),
-      count: (draft) => this.countDraft(this.current(ws), draft),
-      save: (draft) => this.saveDraft(this.current(ws), draft),
+      spec: (draft) => this.dialogSpec(now(), draft),
+      count: (draft) => this.countDraft(now(), draft),
+      save: (draft) => (owner ? this.saveForOwner(now(), draft, owner) : this.saveDraft(now(), draft)),
     });
+  }
+
+  /**
+   * The filter dialog's Save on a Board view with a filter of its own: keeps the people on this
+   * computer, as `saveDraft` does, and hands the filter and the columns to the view, which keeps
+   * them until it is saved. Nothing is written here.
+   * @param {object} ws The workspace, its filter as the board reads it.
+   * @param {{ query: string, statuses: string[], people: string[] }} draft The dialog's edit.
+   * @param {{ save(filter: { query: string, statuses: string[] }): Promise<void> }} owner The view.
+   * @returns {Promise<void>}
+   * @throws {Error} When GitHub refuses the filter.
+   */
+  async saveForOwner(ws, draft, owner) {
+    this.pickedByWorkspace = { ...this.pickedByWorkspace, [ws.name]: draft.people ?? [] };
+    this.view.queued.push(() => this.rememberPicked());
+    await owner.save({ query: draft.query.trim(), statuses: draft.statuses });
+    this.view.filterDone();
   }
 
   /**
@@ -277,7 +318,7 @@ export class BoardState {
    * @returns {import("./filter-dialog.js").DialogSpec}
    */
   dialogSpec(ws, draft) {
-    const items = this.view.model?.workspaces?.[ws.name]?.boardView?.items ?? [];
+    const items = this.boardViewOf(ws)?.items ?? [];
     for (const item of items) if (item.type) (this.seenTypes[ws.name] ??= new Set()).add(item.type);
     const ticked = boardStatuses(withView(ws, draft));
     const types = boardTypes(draft.query);
@@ -332,9 +373,7 @@ export class BoardState {
       placeholder: "The board's filter, such as type:Bug iteration:@current",
       hint: "The chips write this. Enter updates the preview.",
       noun: ["card", "cards"],
-      now: this.view.model?.workspaces?.[ws.name]?.boardView
-        ? items.filter((item) => pickedItem(item, this.picked(ws))).length
-        : null,
+      now: this.boardViewOf(ws) ? items.filter((item) => pickedItem(item, this.picked(ws))).length : null,
       saveLabel: "Save for this board",
       demo: this.view.demo,
     };
@@ -447,7 +486,7 @@ export class BoardState {
   clearFilters(ws, cx) {
     this.pickedByWorkspace = { ...this.pickedByWorkspace, [ws.name]: [] };
     this.rememberPicked();
-    const items = this.view.model?.workspaces?.[ws.name]?.boardView?.items ?? [];
+    const items = this.boardViewOf(ws)?.items ?? [];
     if (!items.length) this.openFilter(ws, { query: "" });
     cx.notify();
   }
@@ -532,7 +571,7 @@ export class BoardState {
    * @returns {object | null}
    */
   meta(ws) {
-    return this.view.model?.workspaces?.[ws.name]?.boardView?.meta ?? null;
+    return this.boardViewOf(ws)?.meta ?? null;
   }
 
   /**
@@ -621,7 +660,7 @@ export class BoardState {
    */
   undoMove(ws, item, move, cx) {
     this.toast = null;
-    const items = this.view.model?.workspaces?.[ws.name]?.boardView?.items;
+    const items = this.boardViewOf(ws)?.items;
     const meta = this.meta(ws);
     if (!items || !meta) return cx.notify();
     const now = items.slice();
@@ -811,7 +850,7 @@ export class BoardState {
     const { item, over: column, overItems, index } = drag;
     const after = index > 0 ? overItems[index - 1] : null;
     const before = overItems[index] ?? null;
-    const items = this.view.model?.workspaces?.[ws.name]?.boardView?.items;
+    const items = this.boardViewOf(ws)?.items;
     if (!items) return;
     const sameStatus = (item.status ?? NO_STATUS) === column;
     const at = items.indexOf(item);

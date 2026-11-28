@@ -287,6 +287,9 @@ export class HerdsCanvas {
     // The Herds tab filling the whole Alp tab, instead of sitting under its header.
     this.full = start.full === true;
     if (isView(start.view)) this.views[this.full ? "full" : "tab"] = start.view;
+    // A Herds view's own Map or Cards (its `herds.mode`), in a tab and in full tab alike, while
+    // that view shows: set by main.js, never remembered. Null: the choices above.
+    this.mode = null;
     // { kind: "pan" | "card", key?, start, origin, moved } while the mouse is down.
     this.drag = null;
     // The cards as last laid out, for Fit and for finding a card.
@@ -318,17 +321,39 @@ export class HerdsCanvas {
     }
   }
 
-  /** The view showing: Map or Cards, as last picked in a tab or in full tab. */
+  /** The view showing: the Herds view's own Map or Cards, else as last picked in a tab or in full tab. */
   get view() {
-    return this.views[this.full ? "full" : "tab"];
+    return this.mode ?? this.views[this.full ? "full" : "tab"];
   }
 
   /**
-   * Shows the Map or Cards, remembered for this place (a tab or full tab).
+   * Takes a Herds view's own Map or Cards, as it opens: shown until another view opens; null
+   * goes back to what this copy remembers.
+   * @param {"map" | "cards" | null | undefined} mode The view's `herds.mode`.
+   * @returns {void}
+   */
+  useMode(mode) {
+    const next = isView(mode) ? mode : null;
+    if (next === this.mode) return;
+    this.mode = next;
+    this.menu = null;
+    this.refit = true;
+  }
+
+  /**
+   * Shows the Map or Cards, remembered for this place (a tab or full tab). On a Herds view with
+   * its own mode, for as long as that view shows, and not remembered.
    * @param {"map" | "cards"} view
    * @param {object} cx The window context.
    */
   setView(view, cx) {
+    if (this.mode) {
+      this.mode = view;
+      this.menu = null;
+      if (view === "map") this.refit = true;
+      cx.notify();
+      return;
+    }
     this.views[this.full ? "full" : "tab"] = view;
     this.menu = null;
     if (view === "map") this.refit = true;

@@ -110,6 +110,15 @@ function session(id, name, terminal, branch, status, agents = []) {
 }
 
 /**
+ * The demo spaces, as Herdr's `spaces()` gives them: what a Herds view's settings pick from in
+ * the demo.
+ * @returns {{ id: string, name: string }[]}
+ */
+export function demoSpaces() {
+  return SPACES.map(({ id, name }) => ({ id, name }));
+}
+
+/**
  * The demo herd, in loadHerds()'s shape, plus `demo`: the tabs, spaces and space colors the
  * Herds tab draws it with instead of Herdr's own.
  * @returns {Promise<object>}

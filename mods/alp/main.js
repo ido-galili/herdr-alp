@@ -1,18 +1,26 @@
-// The Alp tab: the team lead's start-of-day view, in three views, and its settings, which the
-// Settings button shows in place of the view (Back returns to it).
-//   Overview   a dashboard of widgets for one workspace at a time, or All repos: your GitHub as a
-//              whole. Each scope has its own layout (`dashboards` in settings.json, the default
-//              layout until it is edited); Edit moves, resizes, adds and removes its widgets.
-//   Board      a workspace's board items that match its Board tab filter, a column per status.
-//   Herds      your Claude Code sessions and how they are linked.
+// The Alp tab: the team lead's start-of-day view, as views you can add, rename, reorder and
+// delete (views.js; the view bar in the header, view-bar.js), and its settings, which the
+// Settings button shows in place of the view (Back returns to it). Each view has a layout:
+//   Dashboard  widgets on a grid, one layout per workspace and All repos (the workspace switch),
+//              or one layout without it. `dashboards` in settings.json keeps them by view id; the
+//              Overview draws a default layout until it is edited. Edit moves, resizes, adds and
+//              removes the widgets.
+//   Board      a workspace's board items that match a filter, a column per status: the
+//              workspace's own Board filter, or the view's (`boardView`), a draft with the orange
+//              dot until Save.
+//   Table      a plain table of a search's or a board's issues and PRs (table-view.js), its
+//              columns and sort a draft with the dot until Save.
+//   Herds      your Claude Code sessions and how they are linked, on the Map or as Cards, in
+//              every space or the ones the view picks.
+// Alp starts with Overview, Board and Herds; without a `views` key in the settings, those.
 // The Today list (pins and todos) is Basecamp's Today tab (the `alp-daypack` mod); the pins here
 // add to it, in ~/.local/state/alp/focus.json.
 //   Settings   everything in ~/.config/alp/settings.json, as a form: a copy opened with
-//              props.tab "settings" shows only this.
+//              props.tab "settings" shows only this. Not a view.
 // It fetches when it opens, when it is shown with data over 2 hours old, and from Refresh: the
-// shown layout's widgets first, then every other layout's and the boards in the background, each
-// distinct source once (sources.js). The results are kept by source in cache.json, so Alp draws
-// at once when it opens.
+// shown view's sources first (its layout's widgets, or its table), then every Dashboard view's
+// layouts, the boards and the other tables in the background, each distinct source once
+// (sources.js). The results are kept by source in cache.json, so Alp draws at once when it opens.
 
 import { View, div, svg } from "gpui-kit";
 import { h_flex, v_flex, Popup, ScrollHandle } from "gpui-base";
@@ -46,19 +54,36 @@ import {
   stateDir,
   withCardFilter,
   withDashboardLayout,
+  withViewsAndDashboards,
   withWorkspaceFilter,
   withWorkspaceSearch,
   workspaceFilter,
 } from "./config.js";
-import { MODEL_VERSION, loadCardSearch, loadPickStates, loadWorkspace, loadWorkspaceCard } from "./data.js";
+import {
+  MODEL_VERSION,
+  boardFilter,
+  loadBoardView,
+  loadCardSearch,
+  loadPickStates,
+  loadWorkspace,
+  loadWorkspaceCard,
+} from "./data.js";
 import { COLUMNS, place, resize } from "./dashboard-grid.js";
 import { DashboardView, EditButton } from "./dashboard-view.js";
 import { FocusStore, pickId } from "./focus.js";
 import { FilterDialog, openFilterDialog } from "./filter-dialog.js";
-import { loadDemoHerds } from "./demo-herds.js";
-import { demoCardSearch, demoConfig, demoDiscovery, demoFocus, demoModel, demoWorkspaceCard } from "./demo-data.js";
+import { demoSpaces, loadDemoHerds } from "./demo-herds.js";
+import {
+  demoBoardView,
+  demoCardSearch,
+  demoConfig,
+  demoDiscovery,
+  demoFocus,
+  demoModel,
+  demoWorkspaceCard,
+} from "./demo-data.js";
 import { loadHerds, saveTabLink, sessionsDir } from "./herds-data.js";
-import { Herds } from "./herds-view.js";
+import { Herds, liveTabs } from "./herds-view.js";
 import { HerdsCanvas } from "./herds-canvas.js";
 import { inFlightMatches, inFlightWords, milestoneTermOf, withAssigneeToggled, withMilestone } from "./in-flight.js";
 import { boardTerm } from "./board-terms.js";
@@ -93,6 +118,41 @@ import {
   widgetName,
 } from "./widget-schema.js";
 import { AddWidgetPanel, RenameField, WidgetSettings } from "./widget-panels.js";
+import { effectiveTable, tableWidget } from "./table-model.js";
+import { TableView } from "./table-view.js";
+import { ViewBar } from "./view-bar.js";
+import { ViewPanel } from "./view-panel.js";
+import {
+  SETTINGS_TAB,
+  boardDraft,
+  boardFor,
+  copyLayouts,
+  dashboardLayouts,
+  dashboardScope,
+  herdsInSpaces,
+  isSettingsTab,
+  replacing,
+  shownView,
+  startingTab,
+  tableDraft,
+  viewsToWrite,
+  withBoardFilter,
+  withDefaultLayouts,
+} from "./view-state.js";
+import {
+  STARTING_VIEWS,
+  addView,
+  deleteView,
+  duplicateView,
+  isUnsaved,
+  moveView,
+  newViewId,
+  normalizeViews,
+  renameView,
+  undoDelete,
+  updateView,
+  viewNamed,
+} from "./views.js";
 import { needsSettings, withName, withWidgetSearch } from "./widget-edit.js";
 import { contentRows, renderWidget } from "./widgets.js";
 import {
@@ -117,21 +177,14 @@ const STALE_AFTER = 2 * 3600000;
 const AGENT_WATCH_PAUSE = 3000;
 const WIDE = 1000;
 /**
- * The header's room, in unzoomed pixels, from which it shows "Updated 3m ago ·", Settings' label
- * and the views' names (`header`); under each, that goes.
+ * The header's room, in unzoomed pixels, from which it shows "Updated 3m ago ·" and New view's
+ * label, and Settings' label (`header`); under each, that goes.
  */
 const HEADER_FULL = 560;
 const HEADER_NO_WHEN = 440;
-const HEADER_ICONS = 380;
-const TABS = { dashboard: "dashboard", board: "board", herds: "herds", settings: "settings" };
-/**
- * Other names `props.tab` (and a remembered tab) takes for a tab: the Dashboard is shown as
- * Overview, and the old Today view, whose lists are on the Overview now, opens the Overview.
- */
-const TAB_ALIASES = new Map([
-  ["overview", TABS.dashboard],
-  ["today", TABS.dashboard],
-]);
+/** How many boards fetched for Board views' own filters are kept (`viewBoards`). */
+const VIEW_BOARDS_KEPT = 8;
+/** The remembered view (its id), per copy. */
 const TAB_KEY = "alp.tab";
 /** Set after the settings file is saved, so every other copy fetches with the new settings. */
 const SETTINGS_STAMP_KEY = "alp.settingsStamp";
@@ -147,14 +200,6 @@ const FOCUS_STAMP_KEY = "alp.focusStamp";
 const ADD_WORKSPACE_DISMISSED_KEY = "alp.addWorkspaceDismissed";
 /** Set by Basecamp's Today tab to ask the pinned Alp to show Settings in place. */
 const OPEN_SETTINGS_KEY = "alp.openSettings";
-/** The views' names, as the header's tabs and Settings' "Back to <view>" show them. */
-const VIEW_NAMES = { [TABS.dashboard]: "Overview", [TABS.board]: "Board", [TABS.herds]: "Herds" };
-/** The views' icons, left of their names on the header's tabs. */
-const VIEW_ICONS = {
-  [TABS.dashboard]: ICONS.viewOverview,
-  [TABS.board]: ICONS.viewBoard,
-  [TABS.herds]: ICONS.viewHerds,
-};
 /** Bumped after a filter dialog saved, so the copy that opened it redraws. */
 const FILTER_STAMP_KEY = "alp.filterStamp";
 /** What the mod kept in localStorage while it was named `alpmeister`, under `alpmeister.<name>`. */
@@ -288,28 +333,25 @@ function scopeLine(ws) {
 }
 
 /**
- * The tab a name stands for: one of TABS' values, or an alias such as "overview".
- * @param {unknown} name The name, from `props.tab` or the remembered tab.
- * @returns {string | null} The TABS value, or null when the name is no tab.
- */
-function tabNamed(name) {
-  if (Object.values(TABS).includes(name)) return name;
-  return TAB_ALIASES.get(name) ?? null;
-}
-
-/**
- * The tab this copy showed last, or the dashboard. Settings opens in its own copy only.
- * @returns {string} A TABS value.
+ * The view this copy showed last, by its id (view-state.js `startingTab` reads it; Settings
+ * opens in its own copy only).
+ * @returns {string | null} The id, or null when nothing is remembered.
  */
 function rememberedTab() {
   try {
-    const tab = tabNamed(localStorage.getItem(TAB_KEY));
-    return tab && tab !== TABS.settings ? tab : TABS.dashboard;
+    return localStorage.getItem(TAB_KEY);
   } catch (error) {
     console.log(`alp: no remembered tab: ${error}`);
-    return TABS.dashboard;
+    return null;
   }
 }
+
+/**
+ * A Board view's board's key in `viewBoards`: its workspace and the filter it is fetched with.
+ * @param {object} ws The workspace, its filter as the board reads it.
+ * @returns {string}
+ */
+const viewBoardKey = (ws) => `${ws.name}\n${boardFilter(ws)}`;
 
 /** The workspace this copy's Dashboard showed last, or All repos. */
 function rememberedWorkspace() {
@@ -418,15 +460,32 @@ export default class AlpView extends View {
     this.nextLooked = {};
     // When the last Refresh fetched the shown layout.
     this.fetchedAt = null;
-    // The Overview's grid, and its edit mode: `{ key, scope, draft, start, prev, newId, undo,
-    // add, settings, renaming, saving, error }` while a layout is being edited (see `startEdit`).
+    // The Dashboard views' grid, and its edit mode: `{ viewId, key, scope, draft, start, prev,
+    // newId, undo, add, settings, renaming, saving, error }` while a layout is being edited (see
+    // `startEdit`).
     this.dashView = new DashboardView();
     this.edit = null;
     // Module state is shared by every copy of the mod: the panels' text fields are kept by id,
     // so each copy's ids carry this.
     this.copyId = Math.random().toString(36).slice(2, 8);
-    // The demo's edited layouts, kept for this copy only: the demo writes no settings.
+    // The demo's edited layouts and views, kept for this copy only: the demo writes no settings.
     this.demoDashboards = null;
+    this.demoViews = null;
+    // The view bar; each view's unsaved draft by view id (a Board view's `{ boardView }`, a
+    // Table view's `{ source?, columns?, sort? }`), which the orange dot shows; each Table view's
+    // table; the boards fetched for Board views' own filters, by `viewBoardKey`
+    // (`{ boardView, error, fetchedAt, loading, stale }`); New view or View settings while open;
+    // the last delete, `{ name, undo }`, for the Undo strip; and a write of the views that failed.
+    this.viewBar = new ViewBar();
+    this.viewDrafts = new Map();
+    this.tables = new Map();
+    this.viewBoards = new Map();
+    this.viewPanel = null;
+    this.deleted = null;
+    this.viewsError = null;
+    // The Herds view and mode whose own Map or Cards the canvas took last ("<id>:<mode>",
+    // `herdsCanvas.useMode`).
+    this.herdsModeFor = null;
     this.layoutStamp = shared(LAYOUT_STAMP_KEY) ?? null;
     // A widget change written at once (a Milestone pick) that failed, said over the grid.
     this.layoutError = null;
@@ -446,9 +505,12 @@ export default class AlpView extends View {
     this.width = 1200;
     this.height = 800;
     this.cacheSnapshot = null;
-    // `props.tab` opens a copy on that tab: tab.new {mod: "alp", props: {tab: "herds"}}.
-    // "overview" is another name for "dashboard".
-    this.tab = tabNamed(props()?.tab) ?? rememberedTab();
+    // `props.tab` opens a copy on a view, by its id or its name: tab.new {mod: "alp", props:
+    // {tab: "herds"}}; "overview" and "today" open the Overview, and "settings" makes this the
+    // settings copy. Else the view this copy showed last. `this.tab` is a view's id once the
+    // settings are read (`view`), or "settings".
+    const tab = startingTab(props()?.tab, rememberedTab());
+    this.tab = isSettingsTab(tab) ? SETTINGS_TAB : tab;
     // `props.demo` shows made-up data on every tab, for demos and screenshots: a herd on Herds
     // (`demo-herds.js`), and settings, GitHub data and a focus list everywhere else (`demo-data.js`).
     // It calls no GitHub and writes nothing: not the settings, the cache or the focus list.
@@ -504,7 +566,7 @@ export default class AlpView extends View {
     // The fetch time of the data a stale fetch was started for, so a failed one is not retried on every draw.
     this.staleFetchFor = null;
     if (checking()) return;
-    if (this.tab === TABS.settings) {
+    if (this.tab === SETTINGS_TAB) {
       // The settings copy edits the file; it fetches nothing from GitHub itself.
       cx.spawn(async (cx) => {
         await this.loadSettings();
@@ -518,8 +580,61 @@ export default class AlpView extends View {
       await this.loadCache();
       cx.notify();
       this.refresh(cx);
-      if (this.tab === TABS.herds) this.watchHerds(cx);
+      if (this.view()?.layout === "herds") this.watchHerds(cx);
     });
+  }
+
+  /**
+   * The views, in order: the settings' (the three starting views when they have none).
+   * @returns {object[]}
+   */
+  views() {
+    return this.config?.views ?? STARTING_VIEWS;
+  }
+
+  /**
+   * A view by its id.
+   * @param {string} id The view's id.
+   * @returns {object | null}
+   */
+  viewById(id) {
+    return this.views().find((view) => view.id === id) ?? null;
+  }
+
+  /**
+   * The view shown: the one `this.tab` names, else the first (after the one it named was
+   * deleted). Once the settings are read, a tab named by a view's name or an old tab's name
+   * becomes that view's id, so a rename keeps it.
+   * @returns {object | null} The view; null in the settings copy.
+   */
+  view() {
+    if (this.tab === SETTINGS_TAB) return null;
+    const views = this.views();
+    if (this.config && !views.some((view) => view.id === this.tab)) {
+      const named = viewNamed(views, this.tab);
+      if (named) this.tab = named.id;
+    }
+    return shownView(views, this.tab);
+  }
+
+  /**
+   * The Dashboard view whose layouts the widgets' own writes go to: the shown view when it is a
+   * Dashboard, else the Overview.
+   * @returns {string} The view's id.
+   */
+  dashId() {
+    const view = this.view();
+    return view?.layout === "dashboard" ? view.id : OVERVIEW;
+  }
+
+  /**
+   * The layout's scope a Dashboard view shows: All repos without the workspace switch, else the
+   * workspace the switch shows.
+   * @param {object} view The Dashboard view.
+   * @returns {"*" | object}
+   */
+  dashScope(view) {
+    return dashboardScope(view, this.shownWorkspace());
   }
 
   /**
@@ -634,9 +749,15 @@ export default class AlpView extends View {
    */
   demoSettings() {
     const demo = demoConfig();
-    if (this.demoFirstRun) return { config: { ...demo.config, workspaces: [], dashboards: {} }, text: null };
-    if (!this.demoDashboards) return demo;
-    return { ...demo, config: { ...demo.config, dashboards: this.demoDashboards } };
+    if (this.demoFirstRun) {
+      const views = normalizeViews(null);
+      return { config: { ...demo.config, workspaces: [], dashboards: {}, views, viewsSaved: false }, text: null };
+    }
+    if (!this.demoDashboards && !this.demoViews) return demo;
+    const config = { ...demo.config };
+    if (this.demoDashboards) config.dashboards = this.demoDashboards;
+    if (this.demoViews) config.views = this.demoViews;
+    return { ...demo, config };
   }
 
   /**
@@ -645,13 +766,15 @@ export default class AlpView extends View {
    * otherwise they fetch everything again.
    * @param {object} config The settings written.
    * @param {string | null} text The file's text now.
-   * @param {{ layout?: boolean }} [options] `layout`: only a dashboard layout changed.
+   * @param {{ layout?: boolean }} [options] `layout`: only dashboard layouts or the views
+   *   changed (Settings' unsaved edits stay, `takeWritten`).
    */
   settingsSaved(config, text, { layout = false } = {}) {
     this.config = config;
     this.configText = text;
     this.knownMemo = null;
-    if (!this.settings.dirty()) this.settings.load(config, text);
+    if (layout) this.settings.takeWritten(config, text);
+    else if (!this.settings.dirty()) this.settings.load(config, text);
     if (layout) {
       this.layoutStamp = Date.now();
       setShared(LAYOUT_STAMP_KEY, this.layoutStamp);
@@ -671,7 +794,7 @@ export default class AlpView extends View {
     this.settingsStamp = Date.now();
     setShared(SETTINGS_STAMP_KEY, this.settingsStamp);
     if (this.inSettings) this.fetchOnBack = true;
-    else if (this.tab !== TABS.settings) this.refresh(cx);
+    else if (this.tab !== SETTINGS_TAB) this.refresh(cx);
   }
 
   /**
@@ -692,7 +815,7 @@ export default class AlpView extends View {
     const stamp = shared(SETTINGS_STAMP_KEY) ?? null;
     if (stamp === this.settingsStamp) return;
     this.settingsStamp = stamp;
-    if (this.tab !== TABS.settings) this.refreshSoon(cx);
+    if (this.tab !== SETTINGS_TAB) this.refreshSoon(cx);
   }
 
   /**
@@ -705,7 +828,7 @@ export default class AlpView extends View {
     const stamp = shared(OPEN_SETTINGS_KEY) ?? null;
     if (stamp === this.openSettingsStamp) return;
     this.openSettingsStamp = stamp;
-    if (!props()?.pane && this.tab !== TABS.settings && !this.inSettings) this.openSettings({}, cx);
+    if (!props()?.pane && this.tab !== SETTINGS_TAB && !this.inSettings) this.openSettings({}, cx);
   }
 
   /**
@@ -729,7 +852,7 @@ export default class AlpView extends View {
    * @returns {void}
    */
   openSettings({ workspace, picker, section } = {}, cx) {
-    if (this.tab === TABS.settings) return;
+    if (this.tab === SETTINGS_TAB) return;
     this.inSettings = true;
     this.pickerOpen = null;
     if (workspace != null) this.settings.showWorkspace(workspace, { picker, section });
@@ -844,12 +967,12 @@ export default class AlpView extends View {
   }
 
   /**
-   * Reads the settings, then fetches again as D6 says: the boards first on the Board tab, the
-   * shown layout's widgets (Refresh reads "Refreshing…" until they land, each widget updating
-   * as its source does), then in the background the boards, every other layout's widgets (All
-   * repos and each workspace's Overview, saved or default) and any source that what landed
-   * changed (a next milestone, a board-only workspace's repositories). Each source is fetched
-   * once. A call while the shown layout is fetched asks for one more after it, so a save is
+   * Reads the settings, then fetches again as D6 says: the boards first on a Board view (and the
+   * board its own filter shows), the shown view's sources (a layout's widgets, or a table;
+   * Refresh reads "Refreshing…" until they land, each updating as its source does), then in the
+   * background the boards, every Dashboard view's other layouts (All repos and each workspace's,
+   * saved or default), the other Table views' rows, and any source that what landed changed (a
+   * next milestone, a board-only workspace's repositories). Each source is fetched once. A call while the shown layout is fetched asks for one more after it, so a save is
    * never fetched with the old settings.
    * @param {object} cx The context.
    * @returns {void}
@@ -869,7 +992,12 @@ export default class AlpView extends View {
         try {
           config = await this.loadSettings();
           if (config) {
-            if (this.tab === TABS.board) await this.loadBoards(config);
+            // The boards Board views fetched with their own filters fetch again as they show.
+            for (const entry of this.viewBoards.values()) entry.stale = true;
+            if (this.view()?.layout === "board") {
+              await this.loadBoards(config);
+              await this.loadShownViewBoard(config);
+            }
             await this.fetchResolved(() => this.shownSpecs(config), redraw, { again: true });
             this.fetchedAt = Date.now();
             this.failure = null;
@@ -883,7 +1011,7 @@ export default class AlpView extends View {
       cx.notify();
       if (!config) return;
       try {
-        if (this.tab !== TABS.board) await this.loadBoards(config);
+        if (this.view()?.layout !== "board") await this.loadBoards(config);
         cx.notify();
         const shown = new Set(this.shownSpecs(config).keys());
         await this.fetchResolved(() => new Map([...this.allSpecs(config)].filter(([key]) => !shown.has(key))), redraw);
@@ -947,38 +1075,77 @@ export default class AlpView extends View {
   }
 
   /**
-   * Every layout of the Overview: All repos and each workspace's, saved or default, with the
-   * draft in place of the layout being edited.
+   * Every layout of every Dashboard view: All repos and each workspace's (one layout for a view
+   * without the workspace switch), saved or default, with the draft in place of the layout
+   * being edited.
    * @param {object} config The settings.
-   * @returns {{ scope: "*" | object, widgets: object[] }[]}
+   * @returns {{ viewId: string, scope: "*" | object, widgets: object[] }[]}
    */
   layouts(config) {
-    const scopes = [ALL_SCOPE, ...config.workspaces];
-    return scopes.map((scope) => ({
-      scope,
-      widgets: this.edit?.key === scopeKey(scope) ? this.edit.draft : layoutFor(config, OVERVIEW, scope),
-    }));
+    return dashboardLayouts(config.views ?? STARTING_VIEWS, config, this.edit);
   }
 
   /**
-   * The shown layout's sources.
+   * A Table view's rows' spec (sources.js `resolveSource` of its `table: true` flavour), its
+   * draft's source in place of its own when given, noted by its key.
+   * @param {object} view The Table view.
+   * @param {object | null} draft Its unsaved changes, or null for the view as saved.
+   * @param {object} [config] The settings; this copy's by default.
+   * @returns {object} The spec, or `{ missing, message }`.
+   */
+  tableSpec(view, draft, config = this.config) {
+    const { source } = effectiveTable(view, draft);
+    const spec = resolveSource(tableWidget({ id: view.id, source }), ALL_SCOPE, config, this.known());
+    const key = sourceKey(spec);
+    if (key) this.specs.set(key, spec);
+    return spec;
+  }
+
+  /**
+   * The Table views' rows' specs, each once, as the views are saved.
+   * @param {object} config The settings.
+   * @returns {Map<string, object>} The specs by key.
+   */
+  tableSpecs(config) {
+    const specs = new Map();
+    for (const view of config.views ?? []) {
+      if (view.layout !== "table") continue;
+      const spec = this.tableSpec(view, null, config);
+      const key = sourceKey(spec);
+      if (key) specs.set(key, spec);
+    }
+    return specs;
+  }
+
+  /**
+   * The shown view's sources: a Dashboard view's shown layout's widgets, or a Table view's rows
+   * as its draft has them. A Board or Herds view has none (the boards are fetched apart).
    * @param {object} config The settings.
    * @returns {Map<string, object>} The specs by key.
    */
   shownSpecs(config) {
-    const scope = this.shownWorkspace() ?? ALL_SCOPE;
-    const layout = this.layouts(config).find((each) => scopeKey(each.scope) === scopeKey(scope));
-    return this.layoutSpecs(layout?.widgets ?? [], scope, config);
+    const view = this.view();
+    if (view?.layout === "table") {
+      const spec = this.tableSpec(view, this.viewDrafts.get(view.id) ?? null, config);
+      const key = sourceKey(spec);
+      return key ? new Map([[key, spec]]) : new Map();
+    }
+    if (view?.layout !== "dashboard") return new Map();
+    const scope = this.dashScope(view);
+    const editing = this.edit?.viewId === view.id && this.edit.key === scopeKey(scope);
+    const widgets = editing ? this.edit.draft : layoutFor(config, view.id, scope);
+    return this.layoutSpecs(widgets, scope, config);
   }
 
   /**
-   * Every layout's sources, the shown layout's first (D6), each once.
+   * Every source a view shows, the shown view's first (D6), each once: every Dashboard view's
+   * layouts, then the Table views' rows.
    * @param {object} config The settings.
    * @returns {Map<string, object>} The specs by key, in fetch order.
    */
   allSpecs(config) {
     const others = this.layouts(config).map(({ scope, widgets }) => this.layoutSpecs(widgets, scope, config));
-    return fetchOrder(this.shownSpecs(config), others);
+    return fetchOrder(this.shownSpecs(config), [...others, this.tableSpecs(config)]);
   }
 
   /**
@@ -1155,7 +1322,7 @@ export default class AlpView extends View {
     const { ws, key } = this.filterTarget(id);
     const prefix = id.replace(/[^\w-]/g, "_");
     // Settings lists every workspace's cards, so its dialog names the workspace too.
-    const where = ws && (this.inSettings || this.tab === TABS.settings) ? ` · ${ws.name}` : "";
+    const where = ws && (this.inSettings || this.tab === SETTINGS_TAB) ? ` · ${ws.name}` : "";
     if (key === "inFlight") {
       return this.inFlightSpec(this.inFlightPart(ws), draft, prefix, {
         title: `Filter: ${CARD_NAMES.inFlight}${where}`,
@@ -1495,9 +1662,10 @@ export default class AlpView extends View {
    * whose source has no search.
    * @param {"*" | object} scope The layout's scope.
    * @param {object} widget The widget.
+   * @param {string} [viewId] The Dashboard view whose layout it is; the shown one by default.
    * @returns {object | null} The icon button.
    */
-  widgetFilterIcon(scope, widget) {
+  widgetFilterIcon(scope, widget, viewId = this.dashId()) {
     const target = filterField(widget);
     if (!target) return null;
     const fallback = this.filterFallback(scope, widget);
@@ -1505,7 +1673,7 @@ export default class AlpView extends View {
     return FilterIcon(`wf-${scopeKey(scope)}-${widget.id}`.replace(/[^\w-]/g, "_"), {
       saved,
       tooltip: filterTooltip(this.widgetFilterWords(scope, target), saved),
-      onOpen: () => this.openWidgetFilter(scope, widget.id),
+      onOpen: () => this.openWidgetFilter(scope, widget.id, { viewId }),
     });
   }
 
@@ -1519,13 +1687,14 @@ export default class AlpView extends View {
    * @param {"*" | string | object} scope The layout's scope: All repos, a workspace or its name.
    * @param {string} id The widget.
    * @param {{ start?: string, after?(query: string, written: string | null): void, draftWidget?: object,
-   *   settingsForm?: { takeSearch(text: string): void } }} [options]
+   *   settingsForm?: { takeSearch(text: string): void }, viewId?: string }} [options] `viewId`: the
+   *   Dashboard view whose layout the widget is on (the shown one by default).
    * @returns {void}
    */
-  openWidgetFilter(scope, id, { start, after, draftWidget, settingsForm } = {}) {
+  openWidgetFilter(scope, id, { start, after, draftWidget, settingsForm, viewId = this.dashId() } = {}) {
     const shown = this.scopeNamed(scope);
     if (!shown || !this.config) return;
-    const widget = draftWidget ?? layoutFor(this.config, OVERVIEW, shown).find((each) => each.id === id);
+    const widget = draftWidget ?? layoutFor(this.config, viewId, shown).find((each) => each.id === id);
     const target = widget ? filterField(widget) : null;
     if (!target) return;
     openFilterDialog({
@@ -1536,7 +1705,7 @@ export default class AlpView extends View {
       save: async (draft) => {
         let written = null;
         if (settingsForm) settingsForm.takeSearch(draft.query);
-        else written = await this.saveWidgetFilter(shown, id, target, draft.query);
+        else written = await this.saveWidgetFilter(shown, id, target, draft.query, viewId);
         after?.(draft.query, written);
         this.filterDone();
       },
@@ -1586,10 +1755,7 @@ export default class AlpView extends View {
           this.settingsSaved(normalizeConfig(next), written, { layout: true });
         }
         this.settings.widgetFilterSaved(row.id, query, written);
-        const widget =
-          row.viewId === OVERVIEW
-            ? layoutFor(this.config, OVERVIEW, scope).find((each) => each.id === row.widgetId)
-            : null;
+        const widget = layoutFor(this.config, row.viewId, scope).find((each) => each.id === row.widgetId);
         if (widget) await this.refetchWidget(widget, scope, () => this.filterDone());
         this.filterDone();
       },
@@ -1607,7 +1773,7 @@ export default class AlpView extends View {
    */
   widgetFilterSpec(scope, widget, target, draft) {
     const ws = this.wsOf(scope);
-    const where = this.inSettings || this.tab === TABS.settings ? ` · ${ws?.name ?? "All repos"}` : "";
+    const where = this.inSettings || this.tab === SETTINGS_TAB ? ` · ${ws?.name ?? "All repos"}` : "";
     const title = `Filter: ${widgetName(widget)}${where}`;
     const result = this.resultOf(widget, scope);
     const now = countOf(result?.data);
@@ -1652,13 +1818,17 @@ export default class AlpView extends View {
    * @param {string} id The widget.
    * @param {{ field: string, value: string }} target What the filter edits, as it was.
    * @param {string} value The filter saved.
+   * @param {string} [viewId] The Dashboard view whose layout it is; the shown one by default.
    * @returns {Promise<string | null>} The file's text after the write, or null when nothing was written.
    * @throws {Error} When the write fails.
    */
-  async saveWidgetFilter(scope, id, target, value) {
+  async saveWidgetFilter(scope, id, target, value, viewId = this.dashId()) {
     if (value === target.value) return null;
-    const { widget, written } = await this.updateSavedWidget(scope, id, (each) =>
-      withSourceField(each, target.field, value),
+    const { widget, written } = await this.updateSavedWidget(
+      scope,
+      id,
+      (each) => withSourceField(each, target.field, value),
+      viewId,
     );
     if (widget) await this.refetchWidget(widget, scope, () => this.filterDone());
     return written;
@@ -1670,15 +1840,14 @@ export default class AlpView extends View {
    * @param {"*" | object} scope The layout's scope.
    * @param {string} id The widget.
    * @param {(widget: object) => object} change The widget changed.
+   * @param {string} [viewId] The Dashboard view whose layout it is; the shown one by default.
    * @returns {Promise<{ widget: object | undefined, written: string | null }>} The widget as saved,
    *   and the file's text after the write (null in the demo).
    * @throws {Error} When the write fails.
    */
-  async updateSavedWidget(scope, id, change) {
-    const layout = layoutFor(this.config, OVERVIEW, scope).map((widget) =>
-      widget.id === id ? change(widget) : widget,
-    );
-    const written = await this.writeLayout(scopeKey(scope), layout);
+  async updateSavedWidget(scope, id, change, viewId = this.dashId()) {
+    const layout = layoutFor(this.config, viewId, scope).map((widget) => (widget.id === id ? change(widget) : widget));
+    const written = await this.writeLayout(scopeKey(scope), layout, viewId);
     return { widget: layout.find((widget) => widget.id === id), written };
   }
 
@@ -1696,18 +1865,19 @@ export default class AlpView extends View {
   }
 
   /**
-   * Writes one Overview layout to the settings file under `dashboards`, through `saveSettings`
-   * (which keeps the old file as settings.json.bak), or removes it so its scope goes back to its
-   * default layout. Everything else in the file stays as it was. In the demo the layout changes
-   * for this copy only, and nothing is written.
+   * Writes one Dashboard view's layout to the settings file under `dashboards`, through
+   * `saveSettings` (which keeps the old file as settings.json.bak), or removes it so its scope
+   * goes back to its default layout (empty, but on the Overview). Everything else in the file
+   * stays as it was. In the demo the layout changes for this copy only, and nothing is written.
    * @param {string} key The scope's key: "*" for All repos, else the workspace's name.
    * @param {object[] | null} layout The layout, or null for the default.
+   * @param {string} [viewId] The Dashboard view; the shown one by default.
    * @returns {Promise<string | null>} The file's text now, or null in the demo.
    * @throws {Error} When the file can't be read or changed on disk meanwhile.
    */
-  async writeLayout(key, layout) {
+  async writeLayout(key, layout, viewId = this.dashId()) {
     if (this.demo) {
-      const next = withDashboardLayout({ dashboards: this.config.dashboards }, OVERVIEW, key, layout);
+      const next = withDashboardLayout({ dashboards: this.config.dashboards }, viewId, key, layout);
       this.demoDashboards = normalizeDashboards(next.dashboards);
       this.config = { ...this.config, dashboards: this.demoDashboards };
       this.knownMemo = null;
@@ -1720,7 +1890,7 @@ export default class AlpView extends View {
     } catch (error) {
       throw new Error(`${configPath()} is not valid JSON: ${error}`);
     }
-    const next = withDashboardLayout(raw ?? {}, OVERVIEW, key, layout);
+    const next = withDashboardLayout(raw ?? {}, viewId, key, layout);
     const written = await saveSettings(next, text);
     this.settingsSaved(normalizeConfig(next), written, { layout: true });
     return written;
@@ -2035,16 +2205,20 @@ export default class AlpView extends View {
    * @param {object} widget The widget.
    * @param {string | null} pick null for Next, "" for No milestone, else a title.
    * @param {object} cx The context.
+   * @param {string} [viewId] The Dashboard view whose layout it is; the shown one by default.
    * @returns {void}
    */
-  pickWidgetMilestone(scope, widget, pick, cx) {
+  pickWidgetMilestone(scope, widget, pick, cx, viewId = this.dashId()) {
     this.pickerOpen = null;
     if (widget.source?.pick !== undefined) {
       const value = pick === null ? "next" : pick;
       cx.spawn(async (cx) => {
         try {
-          const { widget: saved } = await this.updateSavedWidget(scope, widget.id, (each) =>
-            withSourceField(each, "pick", value),
+          const { widget: saved } = await this.updateSavedWidget(
+            scope,
+            widget.id,
+            (each) => withSourceField(each, "pick", value),
+            viewId,
           );
           if (saved) await this.refetchWidget(saved, scope, () => cx.notify());
         } catch (error) {
@@ -2060,58 +2234,579 @@ export default class AlpView extends View {
     else cx.notify();
   }
 
-  /** Shows one of the tabs and remembers it for this copy. */
-  selectTab(tab, cx) {
-    this.tab = tab;
-    if (tab === TABS.herds) this.watchHerds(cx);
-    if (this.demo) return cx.notify();
-    try {
-      localStorage.setItem(TAB_KEY, tab);
-    } catch (error) {
-      console.log(`alp: tab not remembered: ${error}`);
+  //#region Views
+
+  /**
+   * Shows a view and remembers it for this copy (not in the demo). Leaving a view ends the last
+   * delete's Undo strip; a Herds view takes its own Map or Cards as it opens.
+   * @param {string} id The view's id.
+   * @param {object} cx The context.
+   * @returns {void}
+   */
+  selectView(id, cx) {
+    const view = this.viewById(id);
+    if (!view) return;
+    if (view.id !== this.view()?.id) this.deleted = null;
+    this.tab = view.id;
+    this.pickerOpen = null;
+    this.herdsModeFor = null;
+    if (view.layout === "herds") this.watchHerds(cx);
+    if (!this.demo) {
+      try {
+        localStorage.setItem(TAB_KEY, view.id);
+      } catch (error) {
+        console.log(`alp: tab not remembered: ${error}`);
+      }
     }
     cx.notify();
   }
 
   /**
-   * The views as underlined tabs, each with its icon: Overview (a grid), Board (columns) and Herds.
-   * @param {object} t The theme.
-   * @param {boolean} [names] Whether each tab shows its name; without, the icon alone and the
-   *   name as its tooltip (a narrow tab).
-   * @returns {object} The row of tabs.
+   * A view's unsaved draft, or none.
+   * @param {string} id The view's id.
+   * @param {object | null} draft The draft; null drops it (the view as saved again).
+   * @returns {void}
    */
-  tabs(t, names = true) {
-    const tab = (name) => {
-      const on = this.tab === name;
-      return (
-        h_flex()
-          .id(`tab-${name}`)
-          .h(34)
-          .px(4)
-          .gap(6)
-          .items_center()
-          .border_b_2()
-          .border_color(on ? t.accent : "#00000000")
-          .text_size(12.5)
-          .font_medium()
-          .cursor_pointer()
-          .text_color(on ? t.foreground : t.muted)
-          .hover((style) => style.text_color(t.foreground))
-          .on_click((_event, cx) => this.selectTab(name, cx))
-          // The icon takes the label's color, dim when the view isn't shown.
-          .child(svg(VIEW_ICONS[name]).size(13).flex_none())
-          .when(names, (el) => el.child(VIEW_NAMES[name]))
-          .when(!names, (el) => el.tooltip(VIEW_NAMES[name]))
-      );
-    };
-    return h_flex()
-      .flex_none()
-      .gap(14)
-      .items_center()
-      .child(tab(TABS.dashboard))
-      .child(tab(TABS.board))
-      .child(tab(TABS.herds));
+  setDraft(id, draft) {
+    if (draft) this.viewDrafts.set(id, draft);
+    else this.viewDrafts.delete(id);
   }
+
+  /**
+   * The views that show the orange unsaved dot: a Board or Table view whose draft differs from
+   * what is saved (views.js `isUnsaved`).
+   * @returns {Set<string>} Their ids.
+   */
+  unsavedViews() {
+    const ids = new Set();
+    for (const view of this.views()) if (isUnsaved(view, this.viewDrafts.get(view.id))) ids.add(view.id);
+    return ids;
+  }
+
+  /**
+   * Changes the views, and their dashboard layouts when the change says, and writes them to the
+   * settings file at once through `saveSettings` (the old file kept as settings.json.bak), as
+   * the bar's rename, reorder, duplicate and delete do. The change works on the file's own
+   * views and layouts, so layouts this version can't read stay as they are. Views that are the
+   * three starting ones as Alp ships them leave the file without `views`. In the demo the views
+   * change for this copy only, and nothing is written.
+   * @param {(views: object[], dashboards: Record<string, object>) => ({ views: object[],
+   *   dashboards?: Record<string, object> | null } | null)} change The new views, and the whole
+   *   new `dashboards` (left out or null: as they are); null changes nothing.
+   * @returns {Promise<object | null>} What `change` gave, or null when it changed nothing.
+   * @throws {Error} When the file can't be read, or changed on disk meanwhile.
+   */
+  async changeViews(change) {
+    if (this.demo) {
+      const result = change(this.views(), this.config?.dashboards ?? {});
+      if (result) this.showViews(result);
+      return result;
+    }
+    const text = await readTextFile(configPath());
+    let raw = {};
+    try {
+      raw = text ? JSON.parse(text) : {};
+    } catch (error) {
+      throw new Error(`${configPath()} is not valid JSON: ${error}`);
+    }
+    const result = change(normalizeViews(raw?.views), raw?.dashboards ?? {});
+    if (!result) return null;
+    const next = withViewsAndDashboards(raw ?? {}, viewsToWrite(result.views), result.dashboards ?? null);
+    const written = await saveSettings(next, text);
+    this.settingsSaved(normalizeConfig(next), written, { layout: true });
+    return result;
+  }
+
+  /**
+   * Shows views, and their layouts when given, in this copy at once, without writing them: the
+   * demo's whole change, and New view's before its write lands (the next read of the settings
+   * file replaces them).
+   * @param {{ views: object[], dashboards?: Record<string, object> | null }} result The views,
+   *   and the whole `dashboards` as the file would hold them (null: as they are).
+   * @returns {void}
+   */
+  showViews(result) {
+    const config = { ...this.config, views: result.views };
+    if (result.dashboards) config.dashboards = normalizeDashboards(result.dashboards);
+    this.config = config;
+    if (this.demo) {
+      this.demoViews = config.views;
+      if (result.dashboards) this.demoDashboards = config.dashboards;
+    }
+    this.knownMemo = null;
+  }
+
+  /**
+   * Runs `changeViews` from an event: a failed write shows over the view ("Views not saved").
+   * @param {object} cx The context.
+   * @param {Parameters<AlpView["changeViews"]>[0]} change The change.
+   * @param {(result: object | null, cx: object) => void} [then] Called once written, with what
+   *   `change` gave (null when it changed nothing).
+   * @returns {void}
+   */
+  runViewChange(cx, change, then) {
+    cx.spawn(async (cx) => {
+      try {
+        const result = await this.changeViews(change);
+        this.viewsError = null;
+        then?.(result, cx);
+      } catch (error) {
+        this.viewsError = String(error?.message ?? error);
+        console.log(`alp: views not saved: ${this.viewsError}`);
+      }
+      cx.notify();
+    });
+  }
+
+  /**
+   * Renames a view, from its tab: the name made unique, saved at once.
+   * @param {string} id The view.
+   * @param {string} name The new name.
+   * @param {object} cx The context.
+   * @returns {void}
+   */
+  renameViewTo(id, name, cx) {
+    this.runViewChange(cx, (views) => {
+      const next = renameView(views, id, name);
+      return next === views ? null : { views: next };
+    });
+  }
+
+  /**
+   * Moves a view to another place, from a tab dragged or Move left and right: saved at once.
+   * @param {string} id The view.
+   * @param {number} toIndex Its place afterwards.
+   * @param {object} cx The context.
+   * @returns {void}
+   */
+  moveViewTo(id, toIndex, cx) {
+    this.runViewChange(cx, (views) => {
+      const next = moveView(views, id, toIndex);
+      return next === views ? null : { views: next };
+    });
+  }
+
+  /**
+   * Duplicate view: a copy right after it, "<name> copy", with its dashboard layouts (the
+   * Overview's default ones written out for the copy, so it doesn't start empty), saved at once
+   * and shown.
+   * @param {string} id The view.
+   * @param {object} cx The context.
+   * @returns {void}
+   */
+  duplicateViewOf(id, cx) {
+    const config = this.config;
+    this.runViewChange(
+      cx,
+      (views, dashboards) => {
+        const view = views.find((each) => each.id === id);
+        if (!view) return null;
+        const filled = view.layout === "dashboard" ? withDefaultLayouts(dashboards, view, config) : dashboards;
+        const result = duplicateView(views, id, filled);
+        if (!result) return null;
+        // The view copied keeps its layouts as they were: only the copy's are written out.
+        if (dashboards[id] === undefined) delete result.dashboards[id];
+        else result.dashboards[id] = dashboards[id];
+        return result;
+      },
+      (result, cx) => {
+        if (result) this.selectView(result.id, cx);
+      },
+    );
+  }
+
+  /**
+   * Delete view: goes at once, its layouts too, with "Deleted "<name>" · Undo" over the view
+   * until another view is shown. The view next to it shows. The last view can't be deleted.
+   * @param {string} id The view.
+   * @param {object} cx The context.
+   * @returns {void}
+   */
+  deleteViewOf(id, cx) {
+    const shown = this.view()?.id === id;
+    this.runViewChange(
+      cx,
+      (views, dashboards) => deleteView(views, id, dashboards),
+      (result, cx) => {
+        if (!result) return;
+        this.viewDrafts.delete(id);
+        this.tables.delete(id);
+        if (this.edit?.viewId === id) this.cancelEdit(cx);
+        if (shown) {
+          const next = result.views[Math.min(result.undo.index, result.views.length - 1)];
+          if (next) this.selectView(next.id, cx);
+        }
+        this.deleted = { name: result.undo.view.name, undo: result.undo };
+      },
+    );
+  }
+
+  /**
+   * Undo, from the strip after a delete: the view back at its place, with its layouts, shown.
+   * @param {object} cx The context.
+   * @returns {void}
+   */
+  undoDeleteView(cx) {
+    const deleted = this.deleted;
+    if (!deleted) return;
+    this.runViewChange(
+      cx,
+      (views, dashboards) => undoDelete(views, dashboards, deleted.undo),
+      (result, cx) => {
+        this.deleted = null;
+        const back = result?.views[Math.min(deleted.undo.index, result.views.length - 1)];
+        if (back) this.selectView(back.id, cx);
+      },
+    );
+  }
+
+  /**
+   * A Board or Table view's Save: writes its draft (the filter and columns, or the rows, columns
+   * and sort) into the view, and the dot goes.
+   * @param {string} id The view.
+   * @param {object} cx The context.
+   * @returns {void}
+   */
+  saveViewDraft(id, cx) {
+    const draft = this.viewDrafts.get(id);
+    if (!draft) return;
+    this.runViewChange(
+      cx,
+      (views) => {
+        const view = views.find((each) => each.id === id);
+        if (!view) return null;
+        const patch = view.layout === "board" ? { boardView: draft.boardView } : { ...draft };
+        const next = updateView(views, id, patch);
+        return next === views ? null : { views: next };
+      },
+      () => {
+        if (this.viewDrafts.get(id) === draft) this.viewDrafts.delete(id);
+      },
+    );
+  }
+
+  /**
+   * A Board or Table view's Discard: drops its draft, so it shows as saved again.
+   * @param {string} id The view.
+   * @param {object} cx The context.
+   * @returns {void}
+   */
+  discardViewDraft(id, cx) {
+    this.viewDrafts.delete(id);
+    cx.notify();
+  }
+
+  /**
+   * Edit layout, from a Dashboard view's menu: shows the view and turns its edit mode on.
+   * @param {string} id The view.
+   * @param {object} cx The context.
+   * @returns {void}
+   */
+  editViewLayout(id, cx) {
+    if (this.view()?.id !== id) this.selectView(id, cx);
+    if (this.edit?.viewId !== id) this.startEdit(cx);
+  }
+
+  /**
+   * Opens New view, or View settings for a view: the panel, drawn over the view.
+   * @param {"new" | "settings"} mode Which.
+   * @param {string | null} id The view, for View settings.
+   * @param {object} cx The context.
+   * @returns {void}
+   */
+  openViewPanel(mode, id, cx) {
+    this.closeViewPanel(cx);
+    const view = id ? this.viewById(id) : null;
+    if (mode === "settings" && !view) return;
+    this.viewPanel = new ViewPanel({
+      mode,
+      view,
+      views: this.views(),
+      config: this.config,
+      spaces: this.demo ? demoSpaces() : null,
+    });
+    this.viewBar.closeMenus(cx);
+    cx.notify();
+  }
+
+  /**
+   * Closes New view or View settings, letting go of its text fields.
+   * @param {object} cx The context.
+   * @returns {void}
+   */
+  closeViewPanel(cx) {
+    const panel = this.viewPanel;
+    if (!panel) return;
+    this.viewPanel = null;
+    panel.release(cx);
+    cx.notify();
+  }
+
+  /**
+   * New view's Create: adds the view at the end (its layouts copied when it starts as a copy of
+   * another Dashboard) and shows it at once, its name ready to rename (a Blank Dashboard in edit
+   * mode with Add widget open, which wants this press's context for the keyboard), then saves
+   * it. Its id is picked first, so what shows and what is written are the same view.
+   * @param {object} view The view, without an id.
+   * @param {{ copyLayoutsFrom?: string }} options The Dashboard view it copies, if any.
+   * @param {object} cx The context.
+   * @returns {void}
+   */
+  createView(view, { copyLayoutsFrom } = {}, cx) {
+    const config = this.config;
+    const blank = view.layout === "dashboard" && !copyLayoutsFrom;
+    const id = newViewId([...this.views(), ...Object.keys(config?.dashboards ?? {})]);
+    /**
+     * The views with the new one, as shown here and as written to the file.
+     * @param {object[]} views The views.
+     * @param {Record<string, object>} dashboards The layouts by view id.
+     * @returns {{ views: object[], dashboards: Record<string, object> | null, id: string }}
+     */
+    const change = (views, dashboards) => {
+      const next = addView(views, { ...view, id });
+      const added = next[next.length - 1];
+      const from = copyLayoutsFrom ? views.find((each) => each.id === copyLayoutsFrom) : null;
+      return { views: next, dashboards: from ? copyLayouts(dashboards, from, added.id, config) : null, id: added.id };
+    };
+    const shown = change(this.views(), config?.dashboards ?? {});
+    this.showViews(shown);
+    this.closeViewPanel(cx);
+    this.selectView(shown.id, cx);
+    if (blank) this.startEdit(cx, { add: true });
+    this.viewBar.startRename(shown.id, cx);
+    if (!this.demo) this.runViewChange(cx, change);
+  }
+
+  /**
+   * View settings' Save: the view becomes what the panel holds (a field it cleared goes), saved
+   * at once. Its draft goes too: the panel saved its filter or rows.
+   * @param {object} view The view, its id kept.
+   * @param {object} cx The context.
+   * @returns {void}
+   */
+  saveViewSettings(view, cx) {
+    this.runViewChange(
+      cx,
+      (views) => {
+        const old = views.find((each) => each.id === view.id);
+        if (!old) return null;
+        const next = updateView(views, view.id, replacing(old, view));
+        return next === views ? null : { views: next };
+      },
+      (_result, cx) => {
+        this.viewDrafts.delete(view.id);
+        if (this.view()?.id === view.id) this.herdsModeFor = null;
+        this.closeViewPanel(cx);
+      },
+    );
+  }
+
+  /**
+   * The panel's Filter…: the filter dialog on what the panel edits. A Board view's filter opens
+   * the Board's dialog (its types, columns and people) on the workspace it names, or the shown
+   * one; a table's rows open a search's or a board filter's dialog. Its Save hands the filter to
+   * the panel (`takeFilter`); nothing is written.
+   * @param {ViewPanel} panel The panel.
+   * @param {{ kind: "board" | "search", workspace?: string, query: string, statuses?: string[] }} start
+   *   What the dialog starts on (view-bar-model.js `filterStart`).
+   * @returns {void}
+   */
+  openPanelFilter(panel, start) {
+    if (!this.config || !start) return;
+    if (panel.draft.layout === "board") {
+      const named = { id: "panel", workspace: start.workspace };
+      const { base } = boardFor(named, this.config, this.workspaceName);
+      if (!base) return;
+      const ws = withBoardFilter(base, { query: start.query, statuses: start.statuses });
+      this.boardState.openFilter(
+        ws,
+        { query: start.query, statuses: start.statuses ?? [] },
+        {
+          save: async (filter) => {
+            panel.takeFilter(filter);
+          },
+          current: () => ws,
+        },
+      );
+      return;
+    }
+    const source =
+      start.kind === "board"
+        ? { kind: "board", workspace: start.workspace, filter: start.query }
+        : { kind: "search", query: start.query };
+    this.openSourceFilter(source, String(panel.draft.name ?? "").trim() || "New view", async (query) =>
+      panel.takeFilter({ query }),
+    );
+  }
+
+  /**
+   * The filter dialog on a table's rows: a search's chips, or a board filter's milestone and
+   * people chips, with how many it finds now. Save hands the filter to `save`.
+   * @param {{ kind: "search", query: string } | { kind: "board", workspace?: string, filter: string }} source
+   *   The rows' source.
+   * @param {string} title The dialog's title after "Filter:".
+   * @param {(query: string) => Promise<void>} save Takes the filter saved.
+   * @returns {void}
+   */
+  openSourceFilter(source, title, save) {
+    const board = source.kind === "board";
+    const scope = board ? (this.scopeNamed(source.workspace) ?? ALL_SCOPE) : ALL_SCOPE;
+    // A pseudo-widget the widgets' dialog reads: a count for a search, a board's items.
+    const widget = { id: "table", type: board ? "issueList" : "count", name: title, source };
+    const target = filterField(widget);
+    if (!target) return;
+    openFilterDialog({
+      start: { query: target.value },
+      fallback: { query: target.value },
+      spec: (draft) => this.widgetFilterSpec(scope, widget, target, draft),
+      count: (draft) => this.widgetFilterCount(scope, widget, target, draft.query.trim()),
+      save: async (draft) => {
+        await save(draft.query.trim());
+        this.filterDone();
+      },
+    });
+  }
+
+  /**
+   * A Table view's Filter: the dialog on its rows as the draft has them; Save changes the
+   * draft's rows (the dot shows until the view is saved), and they fetch as they show.
+   * @param {object} view The Table view.
+   * @returns {void}
+   */
+  openTableFilter(view) {
+    const { source } = effectiveTable(view, this.viewDrafts.get(view.id));
+    if (!source) return;
+    this.openSourceFilter(source, view.name, async (query) => {
+      const saved = this.viewById(view.id) ?? view;
+      const now = effectiveTable(saved, this.viewDrafts.get(view.id));
+      const rows = now.source.kind === "board" ? { ...now.source, filter: query } : { ...now.source, query };
+      this.setDraft(view.id, tableDraft(saved, { ...now, source: rows }));
+    });
+  }
+
+  /**
+   * The view bar, in the header where the tabs were: a tab per view, its menu, New view and
+   * "⌄ N more" (view-bar.js).
+   * @param {object} t The theme.
+   * @param {boolean} narrow Whether New view shrinks to its +.
+   * @param {number} room About how wide the bar is, until it has measured itself.
+   * @returns {object} The bar.
+   */
+  viewBarFor(t, narrow, room) {
+    return this.viewBar.render({
+      id: `vb-${this.copyId}`,
+      t,
+      views: this.views(),
+      activeId: this.view()?.id ?? null,
+      unsaved: this.unsavedViews(),
+      narrow,
+      width: room,
+      onSelect: (id, cx) => this.selectView(id, cx),
+      onRename: (id, name, cx) => this.renameViewTo(id, name, cx),
+      onMove: (id, toIndex, cx) => this.moveViewTo(id, toIndex, cx),
+      onDuplicate: (id, cx) => this.duplicateViewOf(id, cx),
+      onDelete: (id, cx) => this.deleteViewOf(id, cx),
+      onEditLayout: (id, cx) => this.editViewLayout(id, cx),
+      onViewSettings: (id, cx) => this.openViewPanel("settings", id, cx),
+      onSave: (id, cx) => this.saveViewDraft(id, cx),
+      onDiscard: (id, cx) => this.discardViewDraft(id, cx),
+      onNewView: (cx) => this.openViewPanel("new", null, cx),
+    });
+  }
+
+  /**
+   * The strip after a delete: "Deleted "<name>" · Undo", until another view shows.
+   * @param {object} t The theme.
+   * @returns {object | null} The strip, or null after no delete.
+   */
+  deletedStrip(t) {
+    const deleted = this.deleted;
+    if (!deleted) return null;
+    return h_flex()
+      .id("view-deleted")
+      .w_full()
+      .h(34)
+      .px(12)
+      .gap(8)
+      .items_center()
+      .rounded(8)
+      .border_1()
+      .border_color(t.border)
+      .bg(t.background)
+      .text_size(12)
+      .child(div().min_w(0).truncate().text_color(t.foreground).child(`Deleted "${deleted.name}"`))
+      .child(div().text_color(t.dim).child("·"))
+      .child(
+        div()
+          .id("view-undo")
+          .flex_none()
+          .px(4)
+          .rounded(4)
+          .font_semibold()
+          .text_color(t.accent)
+          .cursor_pointer()
+          .hover((style) => style.bg(t.hover))
+          .tooltip("Put the view back where it was")
+          .on_click((_event, cx) => this.undoDeleteView(cx))
+          .child("Undo"),
+      )
+      .child(div().flex_1())
+      .child(
+        IconButton(
+          "view-deleted-close",
+          ICONS.close,
+          (cx) => {
+            this.deleted = null;
+            cx.notify();
+          },
+          { tooltip: "Hide this" },
+        ),
+      );
+  }
+
+  /**
+   * New view or View settings, drawn over the view under the header, centred, in a scroll area
+   * of its own; a press beside it does nothing (Cancel, × or Esc close it).
+   * @param {object} t The theme.
+   * @returns {object | null} The overlay, or null when no panel is open.
+   */
+  panelOverlay(t) {
+    const panel = this.viewPanel;
+    if (!panel) return null;
+    const top = 18 + (this.headerHeight || 40) + 8;
+    return div()
+      .id("view-panel-overlay")
+      .absolute()
+      .top(top)
+      .left(0)
+      .right(0)
+      .bottom(0)
+      .bg(`${t.canvas}e6`)
+      .on_mouse_down("left", (_event, cx) => cx.stop_propagation())
+      .on_scroll_wheel((_event, cx) => cx.stop_propagation())
+      .child(
+        v_flex()
+          .id(`view-panel-scroll-${this.copyId}`)
+          .size_full()
+          .overflow_y_scrollbar()
+          .px(18)
+          .pt(8)
+          .pb(24)
+          .items_center()
+          .child(
+            panel.render({
+              id: `vp-${this.copyId}`,
+              t,
+              onCreate: (view, options, cx) => this.createView(view, options, cx),
+              onSave: (view, cx) => this.saveViewSettings(view, cx),
+              onCancel: (cx) => this.closeViewPanel(cx),
+              onOpenFilter: (start) => this.openPanelFilter(panel, start),
+            }),
+          ),
+      );
+  }
+
+  //#endregion
 
   /**
    * "Updated 3h ago · Refresh" as one button: orange once the data is over 2 hours old.
@@ -2199,16 +2894,17 @@ export default class AlpView extends View {
   }
 
   /**
-   * The header. In a view: "Alp", the views as underlined tabs, "Updated · Refresh" and
-   * Settings; a narrow tab drops their words before it cuts off a button. On Herds, Refresh reads
-   * the sessions again; elsewhere it fetches from GitHub. With Settings in place: "Back to <view>"
-   * and "Alp settings". The settings copy shows its title alone.
+   * The header. In a view: "Alp", the view bar (a tab per view, New view, and "⌄ N more" for
+   * those that don't fit), "Updated · Refresh" and Settings; a narrow tab drops their words
+   * before it cuts off a button, and New view shrinks to its +. On a Herds view, Refresh reads
+   * the sessions again; elsewhere it fetches from GitHub. With Settings in place: "Back to
+   * <view>" and "Alp settings". The settings copy shows its title alone.
    * @param {object} t The theme.
    * @returns {object} The header row.
    */
   header(t) {
     const title = (text) => div().text_size(18).font_semibold().text_color(t.foreground).child(text);
-    if (this.tab === TABS.settings) {
+    if (this.tab === SETTINGS_TAB) {
       return h_flex()
         .items_center()
         .gap(10)
@@ -2239,32 +2935,34 @@ export default class AlpView extends View {
             .hover((style) => style.bg(t.selected))
             .on_click((_event, cx) => this.closeSettings(cx))
             .child(div().text_color(t.muted).child("←"))
-            .child(`Back to ${VIEW_NAMES[this.tab] ?? "Overview"}`),
+            .child(`Back to ${this.view()?.name ?? "Overview"}`),
         )
         .child(title("Alp settings"));
     }
-    const herds = this.tab === TABS.herds;
+    const layout = this.view()?.layout;
+    const herds = layout === "herds";
     const fetchedAt = herds
       ? this.herds?.loadedAt
-      : this.tab === TABS.board
+      : layout === "board"
         ? this.model?.fetchedAt
         : (this.fetchedAt ?? this.model?.fetchedAt);
     const busy = herds ? this.herdsLoading : this.loading;
     // A narrow tab drops words before it cuts off a button: first "Updated 3m ago ·" (its
-    // tooltip keeps it), then Settings' label, then the views' names.
+    // tooltip keeps it) and New view's label, then Settings' label. Views that don't fit go
+    // into the bar's "⌄ N more".
     const room = this.width / (Number(settings().zoom) || 1) - 36;
-    const fit = { when: room >= HEADER_FULL, settingsLabel: room >= HEADER_NO_WHEN, viewNames: room >= HEADER_ICONS };
+    const fit = { when: room >= HEADER_FULL, settingsLabel: room >= HEADER_NO_WHEN };
+    const right = (fit.when ? 170 : 70) + (fit.settingsLabel ? 90 : 34);
     return h_flex()
       .items_center()
       .gap(18)
       .border_b_1()
       .border_color(t.border)
       .child(title("Alp"))
-      .child(this.tabs(t, fit.viewNames))
-      .child(div().flex_1())
+      .child(this.viewBarFor(t, !fit.when, Math.max(120, room - 60 - right)))
       .child(
         h_flex()
-          .min_w(0)
+          .flex_none()
           .items_center()
           .gap(8)
           .child(this.updated(t, fetchedAt, busy, (cx) => (herds ? this.reloadHerds(cx) : this.refresh(cx)), fit.when))
@@ -2389,7 +3087,7 @@ export default class AlpView extends View {
    */
   addWorkspace({ picker } = {}, cx) {
     this.openSettings({}, cx);
-    if (this.inSettings || this.tab === TABS.settings) this.settings.addWorkspace(cx, { picker });
+    if (this.inSettings || this.tab === SETTINGS_TAB) this.settings.addWorkspace(cx, { picker });
   }
 
   /**
@@ -2475,20 +3173,25 @@ export default class AlpView extends View {
   }
 
   /**
-   * The Board tab: the shown workspace's board, or the first workspace with a board when the
-   * shown one has none. It downloads the avatars its cards lack, then draws them. With no board
-   * anywhere, an "Add a board" button that opens Settings at a board picker.
-   * @param {object} model The fetched model.
+   * A Board view: its workspace's board (the view's own workspace, else the shown one, else the
+   * first with a board), with the view's own filter over the workspace's, and its draft over
+   * that. The workspace switch shows unless the view keeps to its own workspace. A Board view
+   * with a filter of its own shows Discard and Save beside the filter while its draft differs.
+   * It downloads the avatars its cards lack, then draws them. With no board anywhere, an "Add a
+   * board" button that opens Settings at a board picker.
+   * @param {object} view The Board view.
    * @param {object} cx The render's context.
-   * @returns {object} The tab's content.
+   * @returns {object} The view's content.
    */
-  board(model, cx) {
+  board(view, cx) {
     const state = this.boardState;
-    const { boards, ws } = state.workspace();
+    const target = boardFor(view, this.config, this.workspaceName, this.viewDrafts.get(view.id));
+    const ws = target.ws;
     if (!ws) return NoBoard((cx) => this.addBoard(cx));
     const t = theme();
-    const switcher = this.workspaceSwitch(t, { boards, shown: ws.name });
-    const wsModel = model.workspaces?.[ws.name];
+    const switcher = target.pinned ? null : this.workspaceSwitch(t, { boards: target.boards, shown: ws.name });
+    this.ensureViewBoard(ws, cx);
+    const wsModel = this.boardPart(ws);
     const people = (wsModel?.boardView?.items ?? []).flatMap((item) => item.assignees);
     if (this.avatars.missing(people).length) {
       cx.spawn(async (cx) => {
@@ -2496,32 +3199,254 @@ export default class AlpView extends View {
         cx.notify();
       });
     }
+    const owner = target.owned
+      ? {
+          save: (filter) => this.previewBoardFilter(view.id, filter),
+          current: () => {
+            const now = this.viewById(view.id) ?? view;
+            return boardFor(now, this.config, this.workspaceName, this.viewDrafts.get(view.id)).ws;
+          },
+        }
+      : null;
+    const options = state.options(ws, owner);
+    if (isUnsaved(view, this.viewDrafts.get(view.id))) {
+      options.filter = h_flex().gap(6).items_center().child(options.filter).children(this.draftButtons(t, view.id));
+    }
+    const loading = this.loading || Boolean(this.viewBoards.get(viewBoardKey(ws))?.loading);
     return v_flex()
       .gap(14)
+      .when(Boolean(target.lost), (el) =>
+        el.child(Note(`${target.lost} has no board in the settings: this view shows ${ws.name}'s.`, warningColor(t))),
+      )
       .when(Boolean(switcher), (el) => el.child(switcher))
       .child(
         Board(ws, wsModel, {
           ...this.launchActions(),
-          loading: this.loading,
+          loading,
           avatarPath: (login) => this.avatars.path(login),
-          ...state.options(ws),
+          ...options,
           pinFor: (prefix) => this.pinFor(prefix),
         }),
       );
   }
 
   /**
-   * Turns the shown layout's edit mode on: a draft of it to change, the keyboard on its first
-   * widget. Given a widget, its settings open too (a widget missing its source or workspace).
-   * @param {object} cx The context.
-   * @param {{ settingsFor?: string }} [options] The widget whose settings open.
+   * Discard and Save for a view's draft, beside a Board view's filter.
+   * @param {object} t The theme.
+   * @param {string} id The view.
+   * @returns {object[]} The two buttons.
+   */
+  draftButtons(t, id) {
+    const button = (key, label, primary, press, tooltip) =>
+      h_flex()
+        .id(`view-${key}-${id}`.replace(/[^\w-]/g, "_"))
+        .flex_none()
+        .h(24)
+        .px(9)
+        .items_center()
+        .rounded(6)
+        .text_size(11.5)
+        .font_medium()
+        .cursor_pointer()
+        .when(primary, (el) =>
+          el
+            .bg(t.accent)
+            .text_color(t.accent_foreground ?? t.background)
+            .hover((style) => style.opacity(0.85)),
+        )
+        .when(!primary, (el) => el.text_color(t.muted).hover((style) => style.bg(t.hover).text_color(t.foreground)))
+        .tooltip(tooltip)
+        .on_click((_event, cx) => {
+          cx.stop_propagation();
+          press(cx);
+        })
+        .child(label);
+    return [
+      button("discard", "Discard", false, (cx) => this.discardViewDraft(id, cx), "Go back to the view's saved filter"),
+      button("save", "Save", true, (cx) => this.saveViewDraft(id, cx), "Save this filter in the view"),
+    ];
+  }
+
+  /**
+   * The board shown for a workspace whose filter is laid over: the model's when it is the
+   * workspace's own filter (the starting Board's), else the one fetched for that filter
+   * (`viewBoards`). BoardState reads it to find the cards it moves.
+   * @param {object} ws The workspace, its filter as the board reads it.
+   * @returns {object | null | undefined} `loadBoardView()`'s result, or nothing before it loads.
+   */
+  boardViewOf(ws) {
+    const base = this.config?.workspaces.find((each) => each.name === ws.name);
+    if (!base?.board || boardFilter(ws) === boardFilter(base)) return this.model?.workspaces?.[ws.name]?.boardView;
+    return this.viewBoards.get(viewBoardKey(ws))?.boardView ?? null;
+  }
+
+  /**
+   * A workspace's part of the model as the Board draws it, its board fetched with the filter
+   * laid over (`boardViewOf`), and that fetch's error in place of the workspace's own.
+   * @param {object} ws The workspace, its filter as the board reads it.
+   * @returns {object} The part.
+   */
+  boardPart(ws) {
+    const part = this.model?.workspaces?.[ws.name] ?? { errors: {} };
+    const base = this.config?.workspaces.find((each) => each.name === ws.name);
+    if (!base?.board || boardFilter(ws) === boardFilter(base)) return part;
+    const entry = this.viewBoards.get(viewBoardKey(ws));
+    const { boardView: _own, ...errors } = part.errors ?? {};
+    return {
+      ...part,
+      boardView: entry?.boardView ?? null,
+      errors: entry?.error && !entry.boardView ? { ...errors, boardView: entry.error } : errors,
+    };
+  }
+
+  /**
+   * Fetches the board for a filter laid over a workspace's (made up in the demo), and keeps it
+   * in `viewBoards`, the oldest dropped past VIEW_BOARDS_KEPT. A failed fetch keeps the last
+   * board with the error.
+   * @param {object} ws The workspace, its filter as the board reads it.
+   * @param {{ throwing?: boolean }} [options] `throwing`: a refused filter throws (the filter
+   *   dialog's Save shows GitHub's error) and keeps nothing.
+   * @returns {Promise<void>}
+   * @throws {Error} With GitHub's message, when `throwing`.
+   */
+  async loadViewBoard(ws, { throwing = false } = {}) {
+    const key = viewBoardKey(ws);
+    const before = this.viewBoards.get(key) ?? {};
+    this.viewBoards.set(key, { ...before, loading: true });
+    try {
+      const boardView = this.demo ? demoBoardView(ws) : await loadBoardView(ws);
+      this.viewBoards.delete(key);
+      this.viewBoards.set(key, { boardView, error: null, fetchedAt: Date.now(), loading: false, stale: false });
+      while (this.viewBoards.size > VIEW_BOARDS_KEPT) this.viewBoards.delete(this.viewBoards.keys().next().value);
+    } catch (error) {
+      if (throwing) {
+        if (before.boardView || before.error) this.viewBoards.set(key, { ...before, loading: false });
+        else this.viewBoards.delete(key);
+        throw error;
+      }
+      this.viewBoards.set(key, {
+        ...before,
+        error: String(error?.message ?? error),
+        fetchedAt: Date.now(),
+        loading: false,
+        stale: false,
+      });
+    }
+  }
+
+  /**
+   * Fetches the shown Board view's board when its filter isn't the workspace's own and it has
+   * none yet, or only one from before a Refresh. Called from `render`; the fetch starts after it.
+   * @param {object} ws The workspace, its filter as the board reads it.
+   * @param {object} cx The render's context.
    * @returns {void}
    */
-  startEdit(cx, { settingsFor } = {}) {
-    if (!this.config) return;
-    const scope = this.shownWorkspace() ?? ALL_SCOPE;
-    const draft = layoutFor(this.config, OVERVIEW, scope).map((widget) => ({ ...widget }));
+  ensureViewBoard(ws, cx) {
+    const base = this.config?.workspaces.find((each) => each.name === ws.name);
+    if (!base?.board || boardFilter(ws) === boardFilter(base)) return;
+    const entry = this.viewBoards.get(viewBoardKey(ws));
+    if (entry?.loading || (entry && !entry.stale)) return;
+    this.viewBoards.set(viewBoardKey(ws), { ...entry, loading: true });
+    // Kept on the view: a dropped task would not fire.
+    this.viewBoardTask = cx.timer.after(0, (cx) => {
+      cx.spawn(async (cx) => {
+        await this.loadViewBoard(ws);
+        cx.notify();
+      });
+    });
+  }
+
+  /**
+   * Refresh's first part on a Board view: its board, when its own filter isn't the workspace's.
+   * @param {object} config The settings.
+   * @returns {Promise<void>}
+   */
+  async loadShownViewBoard(config) {
+    const view = this.view();
+    if (view?.layout !== "board") return;
+    const { ws, base } = boardFor(view, config, this.workspaceName, this.viewDrafts.get(view.id));
+    if (ws && base && boardFilter(ws) !== boardFilter(base)) await this.loadViewBoard(ws);
+  }
+
+  /**
+   * The filter dialog's Save on a Board view with a filter of its own: the filter becomes the
+   * view's draft (the dot shows until Save), and its board is fetched with it first, so a filter
+   * GitHub refuses stays in the dialog with GitHub's error. Nothing is written.
+   * @param {string} id The view.
+   * @param {{ query: string, statuses: string[] }} filter What the dialog saved.
+   * @returns {Promise<void>}
+   * @throws {Error} With GitHub's message when it refuses the filter.
+   */
+  async previewBoardFilter(id, filter) {
+    const view = this.viewById(id);
+    if (!view || !this.config) return;
+    const { base } = boardFor(view, this.config, this.workspaceName);
+    if (!base) return;
+    const draft = boardDraft(view, base, filter);
+    const { ws } = boardFor(view, this.config, this.workspaceName, draft);
+    if (ws && boardFilter(ws) !== boardFilter(base)) await this.loadViewBoard(ws, { throwing: true });
+    this.setDraft(id, draft);
+  }
+
+  /**
+   * A Table view: its rows (as its draft has them) fetched through the widgets' loader, in a
+   * plain table with its own toolbar, Columns, header sort, and Save and Discard while the draft
+   * differs (table-view.js).
+   * @param {object} view The Table view.
+   * @param {object} config The settings.
+   * @param {boolean} wide Whether the tab is wide.
+   * @param {object} cx The render's context.
+   * @returns {object} The view's content.
+   */
+  table(view, config, wide, cx) {
+    const draft = this.viewDrafts.get(view.id) ?? null;
+    const spec = this.tableSpec(view, draft, config);
+    const missing = spec.missing ? spec : null;
+    const key = missing ? null : sourceKey(spec);
+    if (key) this.ensureFetched(new Map([[key, spec]]), cx);
+    let table = this.tables.get(view.id);
+    if (!table) {
+      table = new TableView();
+      this.tables.set(view.id, table);
+    }
+    return table.render({
+      id: `table-${this.copyId}-${view.id}`.replace(/[^\w-]/g, "_"),
+      t: theme(),
+      view,
+      draft,
+      result: key ? this.results.get(key) : null,
+      missing,
+      unsaved: isUnsaved(view, draft),
+      config,
+      wide,
+      width: this.width / (Number(settings().zoom) || 1) - 36,
+      ctx: { ...this.widgetContext(ALL_SCOPE), now: Date.now() },
+      onDraft: (next, cx) => {
+        this.setDraft(view.id, tableDraft(this.viewById(view.id) ?? view, next));
+        cx.notify();
+      },
+      onSave: (cx) => this.saveViewDraft(view.id, cx),
+      onDiscard: (cx) => this.discardViewDraft(view.id, cx),
+      onOpenFilter: () => this.openTableFilter(view),
+    });
+  }
+
+  /**
+   * Turns the shown Dashboard view's shown layout's edit mode on: a draft of it to change, the
+   * keyboard on its first widget. Given a widget, its settings open too (a widget missing its
+   * source or workspace); with `add`, Add widget opens (a Blank view just made).
+   * @param {object} cx The context.
+   * @param {{ settingsFor?: string, add?: boolean }} [options] The widget whose settings open,
+   *   and whether Add widget opens.
+   * @returns {void}
+   */
+  startEdit(cx, { settingsFor, add = false } = {}) {
+    const view = this.view();
+    if (!this.config || view?.layout !== "dashboard") return;
+    const scope = this.dashScope(view);
+    const draft = layoutFor(this.config, view.id, scope).map((widget) => ({ ...widget }));
     this.edit = {
+      viewId: view.id,
       key: scopeKey(scope),
       scope,
       draft,
@@ -2529,7 +3454,7 @@ export default class AlpView extends View {
       prev: null,
       newId: null,
       undo: null,
-      add: null,
+      add: add ? { open: null, query: "" } : null,
       settings: null,
       renaming: null,
       saving: false,
@@ -2658,7 +3583,7 @@ export default class AlpView extends View {
     cx.notify();
     cx.spawn(async (cx) => {
       try {
-        await this.writeLayout(edit.key, layout);
+        await this.writeLayout(edit.key, layout, edit.viewId);
         if (this.edit === edit) this.edit = null;
       } catch (error) {
         edit.error = String(error?.message ?? error);
@@ -2681,8 +3606,8 @@ export default class AlpView extends View {
     edit.saving = true;
     cx.spawn(async (cx) => {
       try {
-        await this.writeLayout(edit.key, null);
-        const draft = layoutFor(this.config, OVERVIEW, edit.scope).map((widget) => ({ ...widget }));
+        await this.writeLayout(edit.key, null, edit.viewId);
+        const draft = layoutFor(this.config, edit.viewId, edit.scope).map((widget) => ({ ...widget }));
         Object.assign(edit, {
           draft,
           start: JSON.stringify(draft),
@@ -2789,9 +3714,10 @@ export default class AlpView extends View {
    * What every widget is drawn with (widgets.js `WidgetContext`): the settings, the shown
    * workspace, pins, Claude, the filter icon, the Milestone dropdown, the Repos switch and Today.
    * @param {"*" | object} scope The layout's scope.
+   * @param {string} [viewId] The Dashboard view drawn; the shown one by default.
    * @returns {object} The context.
    */
-  widgetContext(scope) {
+  widgetContext(scope, viewId = this.dashId()) {
     const ws = this.wsOf(scope);
     return {
       config: this.config,
@@ -2802,14 +3728,14 @@ export default class AlpView extends View {
       prompt: (kind) => this.prompt(kind),
       openSettings: (cx, options = {}) => this.openSettings(options, cx),
       openWidgetSettings: (widget, cx) => this.openWidgetSettings(widget.id, cx),
-      filter: (widget) => this.widgetFilterIcon(scope, widget),
+      filter: (widget) => this.widgetFilterIcon(scope, widget, viewId),
       avatarPath: (login) => this.avatars.path(login),
       milestone: {
         pick: (widget) => (widget.source?.pick !== undefined ? undefined : this.rememberedPick(widget, scope)),
         menuOpen: (widget) => this.pickerOpen === `ms-${widget.id}`,
         onToggleMenu: (widget, cx) => this.toggleMenu(`ms-${widget.id}`, cx),
         onCloseMenu: (widget, cx) => this.closeMenu(`ms-${widget.id}`, cx),
-        onPick: (widget, pick, cx) => this.pickWidgetMilestone(scope, widget, pick, cx),
+        onPick: (widget, pick, cx) => this.pickWidgetMilestone(scope, widget, pick, cx, viewId),
         noMilestone: (widget) => this.noMilestoneOf(widget, scope),
       },
       repos: {
@@ -2843,12 +3769,14 @@ export default class AlpView extends View {
   }
 
   /**
-   * The workspace row in view mode: the workspace switch (when there are workspaces), then Edit.
+   * The workspace row in view mode: the workspace switch (when the view has one and there are
+   * workspaces), then Edit.
    * @param {object} t The theme.
+   * @param {object} view The Dashboard view.
    * @returns {object} The row.
    */
-  workspaceRow(t) {
-    const switcher = this.workspaceSwitch(t);
+  workspaceRow(t, view) {
+    const switcher = view.switch === false ? null : this.workspaceSwitch(t);
     return h_flex()
       .w_full()
       .items_center()
@@ -2888,6 +3816,7 @@ export default class AlpView extends View {
         AddWidgetPanel({
           id: `dash-add-${this.copyId}`,
           t,
+          viewName: this.viewById(edit.viewId)?.name ?? "Overview",
           layout,
           scope: edit.scope,
           config: this.config,
@@ -2947,32 +3876,34 @@ export default class AlpView extends View {
   }
 
   /**
-   * The Overview: the workspace row (the switch and Edit) or, in edit mode, the edit bar; the
-   * first run's card and GitHub's errors; then the shown layout's widgets on the grid. In edit
-   * mode Add widget and a widget's settings open beside the grid (over it on a narrow tab).
+   * A Dashboard view: the workspace row (the switch, when the view has one, and Edit) or, in
+   * edit mode, the edit bar; the first run's card and GitHub's errors; then the shown layout's
+   * widgets on the grid. In edit mode Add widget and a widget's settings open beside the grid
+   * (over it on a narrow tab).
+   * @param {object} view The Dashboard view.
    * @param {object} config The settings.
    * @param {boolean} wide Whether the tab is wide enough for the 4-column grid.
    * @param {object} cx The render's context, to fetch what the shown widgets lack.
-   * @returns {object} The tab's content.
+   * @returns {object} The view's content.
    */
-  dashboard(config, wide, cx) {
+  dashboard(view, config, wide, cx) {
     const t = theme();
-    const ws = this.shownWorkspace();
-    const scope = ws ?? ALL_SCOPE;
+    const scope = this.dashScope(view);
+    const ws = this.wsOf(scope);
     const key = scopeKey(scope);
-    const edit = this.edit?.key === key ? this.edit : null;
-    const layout = edit ? edit.draft : layoutFor(config, OVERVIEW, scope);
+    const edit = this.edit?.viewId === view.id && this.edit.key === key ? this.edit : null;
+    const layout = edit ? edit.draft : layoutFor(config, view.id, scope);
     const specs = this.layoutSpecs(layout, scope, config);
     this.ensureFetched(specs, cx);
     this.loadAvatars(specs, cx);
-    const ctx = this.widgetContext(scope);
+    const ctx = this.widgetContext(scope, view.id);
     const props = {
       id: "dash",
       layout,
       editing: Boolean(edit),
       wide,
-      title: "Overview",
-      subtitle: ws ? ws.name : "All repos",
+      title: view.name,
+      subtitle: view.switch === false ? undefined : ws ? ws.name : "All repos",
       renderWidget: (widget, size) => this.drawWidget(widget, size, scope, ctx),
       contentRows: (widget, { w }) => contentRows(widget, this.resultOf(widget, scope), w, ctx),
       newId: edit?.newId ?? null,
@@ -3034,11 +3965,14 @@ export default class AlpView extends View {
       .on_size_change((size) => {
         this.aboveGridHeight = size.height / (Number(settings().zoom) || 1);
       })
-      .child(edit ? this.dashView.editBar(props) : this.workspaceRow(t));
+      .child(edit ? this.dashView.editBar(props) : this.workspaceRow(t, view));
     if (edit?.error) above = above.child(Note(`Not saved: ${edit.error}`, t.blocked));
     if (this.layoutError) above = above.child(Note(`Not saved: ${this.layoutError}`, t.blocked));
+    if (!edit && !layout.length) {
+      above = above.child(Note("No widgets here yet: Edit adds them.", t.dim));
+    }
     if (!ws) {
-      const firstRun = this.firstRunCard(t);
+      const firstRun = view.id === OVERVIEW ? this.firstRunCard(t) : null;
       if (firstRun) above = above.child(firstRun);
     } else {
       for (const [part, error] of Object.entries(this.model?.workspaces?.[ws.name]?.errors ?? {})) {
@@ -3107,8 +4041,9 @@ export default class AlpView extends View {
    * @returns {void}
    */
   fetchIfStale(cx) {
-    if (this.demo || this.loading || this.tab === TABS.settings || this.tab === TABS.herds) return;
-    const fetchedAt = this.tab === TABS.board ? this.model?.fetchedAt : this.fetchedAt;
+    const layout = this.view()?.layout;
+    if (this.demo || this.loading || this.tab === SETTINGS_TAB || layout === "herds") return;
+    const fetchedAt = layout === "board" ? this.model?.fetchedAt : this.fetchedAt;
     if (!fetchedAt || Date.now() - fetchedAt <= STALE_AFTER || this.staleFetchFor === fetchedAt) return;
     if (window()?.visible === false) return;
     this.staleFetchFor = fetchedAt;
@@ -3167,7 +4102,7 @@ export default class AlpView extends View {
    */
   toastOverlay(t) {
     const state = this.boardState;
-    if (this.tab !== TABS.board || !state.toast) return null;
+    if (this.view()?.layout !== "board" || !state.toast) return null;
     const toast = MoveToast(t, state.toast, (cx) => state.toast?.undo?.(cx));
     // The page's padding, the card's border and padding, and a column's padding. The toast's own
     // fill is see-through, so an opaque one under it keeps the cards behind from showing; a
@@ -3197,7 +4132,8 @@ export default class AlpView extends View {
   revealAnchor(cx) {
     const reveal = this.reveal;
     if (!reveal) return null;
-    if (!this.edit || this.tab !== TABS.dashboard || !this.edit.draft.some((widget) => widget.id === reveal.id)) {
+    const shown = this.view()?.id === this.edit?.viewId;
+    if (!this.edit || !shown || !this.edit.draft.some((widget) => widget.id === reveal.id)) {
       this.reveal = null;
       return null;
     }
@@ -3229,9 +4165,10 @@ export default class AlpView extends View {
   }
 
   /**
-   * Draws the header and the shown view, or Settings in place of it. Settings scrolls only its
-   * page: the header, its side list and its save bar stay put. The Board's toast after a move
-   * floats over the scroll area (`toastOverlay`).
+   * Draws the header and the shown view by its layout (Dashboard, Board, Table or Herds), or
+   * Settings in place of it. Settings scrolls only its page: the header, its side list and its
+   * save bar stay put. The Board's toast after a move floats over the scroll area
+   * (`toastOverlay`), and New view or View settings over the view (`panelOverlay`).
    * @param {object} cx The render's context.
    * @returns {object} The tab.
    */
@@ -3262,7 +4199,7 @@ export default class AlpView extends View {
       this.settings.scrollTop = false;
       this.scrollToPart(0, cx);
     }
-    if (this.tab === TABS.settings || this.inSettings) {
+    if (this.tab === SETTINGS_TAB || this.inSettings) {
       return root
         .child(
           div()
@@ -3275,8 +4212,17 @@ export default class AlpView extends View {
         .child(this.settingsView(cx));
     }
     const page = v_flex().id("alp-page").size_full().overflow_y_scrollbar().track_scroll(this.scroll);
+    const view = this.view();
+    const layout = view?.layout ?? "dashboard";
+    const herdsMode = layout === "herds" ? `${view.id}:${view.herds?.mode ?? ""}` : null;
+    if (herdsMode && this.herdsModeFor !== herdsMode) {
+      // A Herds view's own Map or Cards, as it opens (or once the settings that set it are
+      // read); the switch changes it while it shows.
+      this.herdsCanvas.useMode(view.herds?.mode);
+      this.herdsModeFor = herdsMode;
+    }
     // The Herds canvas in full tab hides the header too: the canvas takes the whole tab.
-    const fullCanvas = this.tab === TABS.herds && this.herdsCanvas.full;
+    const fullCanvas = layout === "herds" && this.herdsCanvas.full;
     let content = v_flex()
       .w_full()
       .p(18)
@@ -3292,11 +4238,17 @@ export default class AlpView extends View {
             .child(this.header(t)),
         ),
       );
-    if (this.tab === TABS.herds) {
+    if (this.viewsError) content = content.child(Note(`Views not saved: ${this.viewsError}`, t.blocked));
+    const strip = fullCanvas ? null : this.deletedStrip(t);
+    if (strip) content = content.child(strip);
+    if (layout === "herds") {
       if (this.herdsFailure) content = content.child(Note(`Reading sessions failed: ${this.herdsFailure}`, t.blocked));
+      // A view of some spaces shows the sessions whose tab is in one of them.
+      const live = liveTabs(this.herds);
+      const herds = herdsInSpaces(this.herds, view.herds?.spaces, (terminal) => live.get(terminal)?.space_name);
       content = content.child(
-        Herds(this.herds, {
-          model: this.herds,
+        Herds(herds, {
+          model: herds,
           loading: this.herdsLoading,
           picking: this.picking,
           pick: (sessionId, cx) => {
@@ -3331,16 +4283,21 @@ export default class AlpView extends View {
         );
       }
       if (this.failure) content = content.child(Note(`Refresh failed: ${this.failure}`, t.blocked));
-      // The Overview draws from the settings at once (each widget says it's loading); the Board
-      // needs the boards fetched.
-      if (!config || (this.tab === TABS.board && !model)) {
+      // A Dashboard or a Table draws from the settings at once (each widget, or the table, says
+      // it's loading); a Board needs the boards fetched.
+      if (!config || (layout === "board" && !model)) {
         if (!this.configError) content = content.child(Note(this.loading ? "Loading from GitHub…" : "No data yet."));
+      } else if (layout === "board") {
+        content = content.child(this.board(view, cx));
+      } else if (layout === "table") {
+        content = content.child(this.table(view, config, wide, cx));
       } else {
-        content = content.child(this.tab === TABS.board ? this.board(model, cx) : this.dashboard(config, wide, cx));
+        content = content.child(this.dashboard(view, config, wide, cx));
       }
     }
     const toast = this.toastOverlay(t);
     const anchor = this.revealAnchor(cx);
+    const overlay = this.panelOverlay(t);
     return root
       .child(
         page
@@ -3348,6 +4305,7 @@ export default class AlpView extends View {
           // The page's second child, which `revealAnchor` scrolls to: where the new widget is.
           .when(Boolean(anchor), (el) => el.child(div().absolute().left(0).top(anchor.top).w(1).h(anchor.height))),
       )
-      .when(Boolean(toast), (el) => el.child(toast));
+      .when(Boolean(toast), (el) => el.child(toast))
+      .when(Boolean(overlay), (el) => el.child(overlay));
   }
 }

@@ -487,13 +487,15 @@ const TYPE_TAGS = { milestone: "Workspace", action: "Workspace", repoList: "Acco
  * @param {{ id: string, t?: object, layout: object[], scope: "*" | string | object, config: object,
  *   open: string | null, query: string, onQuery(text: string, cx: object): void,
  *   onToggleType(type: string, cx: object): void, onAdd(widget: object, cx: object): void,
- *   onClose(cx: object): void }} props `open` is the type shown open (null for none); `query` the
- *   search's text; `onAdd` gets an unplaced widget (no `id`, at 0,0) from `presetWidget`, or a Blank.
+ *   onClose(cx: object): void, viewName?: string }} props `open` is the type shown open (null for
+ *   none); `query` the search's text; `onAdd` gets an unplaced widget (no `id`, at 0,0) from
+ *   `presetWidget`, or a Blank. `viewName`: the Dashboard view it adds to ("Overview" by default).
  * @returns {object} The drawer.
  */
 export function AddWidgetPanel({
   id,
   t = theme(),
+  viewName = "Overview",
   layout,
   scope,
   config,
@@ -695,7 +697,7 @@ export function AddWidgetPanel({
           .truncate()
           .text_size(11.5)
           .text_color(t.dim)
-          .child(`to Overview · ${scopeName(scope)}`),
+          .child(`to ${viewName} · ${scopeName(scope)}`),
       ),
     IconButton(`${id}-close`, ICONS.close, (cx) => close(cx), { tooltip: "Close (Esc)", label: "Close" }),
   ];

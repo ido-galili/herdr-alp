@@ -505,13 +505,14 @@ export function rememberWorkspaceNames(workspaces) {
 
 /**
  * The settings with each renamed workspace's dashboard layouts moved to its new name, in every
- * view (`dashboards.<view>.<old name>` becomes `<new name>`). A renamed workspace's layout wins
- * over one already stored under its new name (a workspace that was removed, say); names swapped
- * between two workspaces swap their layouts.
+ * view (`dashboards.<view>.<old name>` becomes `<new name>`), and the saved views that name it
+ * (a Board view's `workspace`, a Table view's board rows) naming it by its new name. A renamed
+ * workspace's layout wins over one already stored under its new name (a workspace that was
+ * removed, say); names swapped between two workspaces swap their layouts.
  * @param {object} settings The settings to save (normalizeConfig), its workspaces in the draft's order.
  * @param {object[]} draftWorkspaces The draft's workspaces, with `savedName` from
  *   `rememberWorkspaceNames` (a workspace added since has none).
- * @returns {object} The settings, a new object when a layout moved, else `settings` itself.
+ * @returns {object} The settings, a new object when a layout or a view changed, else `settings` itself.
  */
 export function withWorkspaceRenames(settings, draftWorkspaces) {
   const renames = new Map();
@@ -519,10 +520,12 @@ export function withWorkspaceRenames(settings, draftWorkspaces) {
     const now = settings.workspaces?.[index]?.name;
     if (typeof ws?.savedName === "string" && now && ws.savedName !== now) renames.set(ws.savedName, now);
   });
-  if (!renames.size || !plain(settings.dashboards)) return settings;
+  if (!renames.size) return settings;
+  const moved = withViewRenames(settings, renames);
+  if (!plain(moved.dashboards)) return moved;
   const targets = new Set(renames.values());
   const dashboards = {};
-  for (const [viewId, scopes] of Object.entries(settings.dashboards)) {
+  for (const [viewId, scopes] of Object.entries(moved.dashboards)) {
     const view = {};
     for (const [key, widgets] of Object.entries(scopes ?? {})) {
       if (!renames.has(key) && !targets.has(key)) view[key] = widgets;
@@ -532,7 +535,32 @@ export function withWorkspaceRenames(settings, draftWorkspaces) {
     }
     dashboards[viewId] = view;
   }
-  return { ...settings, dashboards };
+  return { ...moved, dashboards };
+}
+
+/**
+ * The settings with the saved views that name a renamed workspace naming it by its new name: a
+ * Board view's `workspace`, and a Table view's board rows (`source.workspace`). The starting
+ * views, when not saved, name none.
+ * @param {object} settings The settings (normalizeConfig).
+ * @param {Map<string, string>} renames Old name to new name.
+ * @returns {object} The settings, a new object when a view changed, else `settings` itself.
+ */
+function withViewRenames(settings, renames) {
+  if (!settings.viewsSaved || !Array.isArray(settings.views)) return settings;
+  let changed = false;
+  const views = settings.views.map((view) => {
+    if (view.layout === "board" && renames.has(view.workspace)) {
+      changed = true;
+      return { ...view, workspace: renames.get(view.workspace) };
+    }
+    if (view.layout === "table" && view.source?.kind === "board" && renames.has(view.source.workspace)) {
+      changed = true;
+      return { ...view, source: { ...view.source, workspace: renames.get(view.source.workspace) } };
+    }
+    return view;
+  });
+  return changed ? { ...settings, views } : settings;
 }
 
 /**
