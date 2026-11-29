@@ -6,10 +6,10 @@
 // Iteration menu offers the last completed iterations and every open one, the Milestone menu the
 // repository's open milestones; the card's own are ticked.
 
-import { div, svg } from "gpui-kit";
+import { div } from "gpui-kit";
 import { h_flex } from "gpui-base";
 import { theme } from "herdr";
-import { CARET, CONTROL, ICONS, Menu, TYPE } from "./ui.js";
+import { CARET, CONTROL, ICONS, Menu, MenuItem, TYPE } from "./ui.js";
 
 const DAY = 86400000;
 /** How many completed iterations the menu offers, the latest last. */
@@ -26,22 +26,12 @@ const SUBMENU_GAP = 4;
 const NO_STATUS = "No status";
 
 /**
- * A key-down handler for a menu row: Enter or Space presses it, → opens its menu when it has
- * one, ← goes back to the main menu.
- * @param {{ press(cx: object): void, right?: boolean, onBack?: (cx: object) => void }} keys
- * @returns {(event: object, cx: object) => void}
+ * Keeps a press on a menu row from reaching the card under the menu.
+ * @param {object} _event The mouse-down event.
+ * @param {object} cx The context.
+ * @returns {void}
  */
-const rowKeys =
-  ({ press, right = false, onBack }) =>
-  (event, cx) => {
-    if (event.key === "enter" || event.key === "space" || (right && event.key === "right")) {
-      cx.stop_propagation();
-      press(cx);
-    } else if (event.key === "left" && onBack) {
-      cx.stop_propagation();
-      onBack(cx);
-    }
-  };
+const keepPress = (_event, cx) => cx.stop_propagation();
 
 /**
  * Whether an iteration holds today.
@@ -66,58 +56,29 @@ function offeredIterations(field) {
 }
 
 /**
- * A menu row's frame, with ui.js `MenuItem`'s numbers: 28 high, 8 side padding, 8 between its
- * parts, radius 5, 12 px words; hover and focus fill. It is a Tab stop. (The rows stay their own
- * here: they track focus handles, take ← and →, and open on hover, which MenuItem doesn't.)
- * @param {object} t The theme.
- * @param {string} id A unique element id.
- * @param {object | null | undefined} focus The focus handle it tracks, if any.
- * @returns {object} The frame.
- */
-const RowFrame = (t, id, focus) =>
-  h_flex()
-    .id(id)
-    .flex_none()
-    .h(CONTROL.field)
-    .px(8)
-    .gap(8)
-    .items_center()
-    .rounded(5)
-    .text_size(TYPE.body)
-    .cursor_pointer()
-    .tab_index(0)
-    .when(Boolean(focus), (el) => el.track_focus(focus))
-    .hover((style) => style.bg(t.hover))
-    .focus((style) => style.bg(t.hover))
-    .on_mouse_down("left", (_event, cx) => cx.stop_propagation());
-
-/**
- * A menu row: the label and a dim note; the card's own is picked, as a dropdown shows its pick
- * (on `selected`, its words in the accent).
- * @param {object} t The theme.
+ * A submenu's row, a ui.js `MenuItem`: the label and a dim note on the right; the card's own is
+ * picked, as a dropdown shows its pick (on `selected`, its words in the accent). Enter or Space
+ * picks it, ← goes back to the main menu.
  * @param {string} id A unique element id.
  * @param {{ label: string, note?: string, ticked: boolean, onPick(cx: object): void,
  *   focus?: object | null, onBack?: (cx: object) => void }} row `focus` is the focus handle the
  *   first row of a submenu tracks; `onBack` goes back to the main menu (←).
  * @returns {object} The row.
  */
-function Row(t, id, { label, note, ticked, onPick, focus, onBack }) {
-  return RowFrame(t, id, focus)
-    .when(ticked, (el) => el.bg(t.selected))
-    .on_key_down(rowKeys({ press: onPick, onBack }))
-    .on_click((_event, cx) => {
+function Row(id, { label, note, ticked, onPick, focus, onBack }) {
+  return MenuItem(id, {
+    label,
+    hint: note || undefined,
+    picked: ticked,
+    focus: focus ?? undefined,
+    onPress: (cx) => onPick(cx),
+    onMouseDown: keepPress,
+    onKeyDown: (event, cx) => {
+      if (event.key !== "left" || !onBack) return;
       cx.stop_propagation();
-      onPick(cx);
-    })
-    .child(
-      div()
-        .flex_1()
-        .min_w(0)
-        .truncate()
-        .text_color(ticked ? t.accent : t.foreground)
-        .child(label),
-    )
-    .when(Boolean(note), (el) => el.child(div().flex_none().text_size(TYPE.small).text_color(t.dim).child(note)));
+      onBack(cx);
+    },
+  });
 }
 
 /**
@@ -144,42 +105,49 @@ const Line = (t, text, color) =>
     .child(text);
 
 /**
- * A top-level row: its name, the card's current value, and a chevron. Pointing at it or
- * clicking it opens its menu; from the keyboard, Enter, Space or → opens it and moves the
- * keyboard into it.
+ * A top-level row, a ui.js `MenuItem`: its icon, name, the card's current value, and a ▸.
+ * Pointing at it or clicking it opens its menu; from the keyboard, Enter, Space or → opens it and
+ * moves the keyboard into it.
  * @param {object} t The theme.
  * @param {string} id A unique element id.
  * @param {{ icon?: string, label: string, value: string, open: boolean,
  *   onOpen(cx: object, keyboard?: boolean): void, focus?: object | null }} row Its icon (a status
- *   dot without one), name, current value, whether its menu is open, what opens it, and the focus
+ *   ring without one), name, current value, whether its menu is open, what opens it, and the focus
  *   handle the main menu's first row tracks.
  * @returns {object} The row.
  */
 function SubmenuRow(t, id, { icon, label, value, open, onOpen, focus }) {
-  return RowFrame(t, id, focus)
-    .when(open, (el) => el.bg(t.hover))
-    .on_key_down(rowKeys({ press: (cx) => onOpen(cx, true), right: true }))
-    .on_hover((hovered, cx) => {
+  return MenuItem(id, {
+    icon:
+      icon ??
+      div()
+        .flex_none()
+        .size(13)
+        .flex()
+        .items_center()
+        .justify_center()
+        .child(div().size(8).rounded_full().border_1().border_color(t.muted)),
+    label: h_flex()
+      .w_full()
+      .min_w(0)
+      .gap(8)
+      .items_center()
+      .child(div().flex_none().child(label))
+      .child(div().flex_1().min_w(0).truncate().text_size(TYPE.small).text_color(t.dim).child(value)),
+    hint: CARET.closed,
+    lit: open,
+    focus: focus ?? undefined,
+    onPress: (cx, { keyboard }) => onOpen(cx, keyboard),
+    onMouseDown: keepPress,
+    onHover: (hovered, cx) => {
       if (hovered) onOpen(cx);
-    })
-    .on_click((_event, cx) => {
+    },
+    onKeyDown: (event, cx) => {
+      if (event.key !== "right") return;
       cx.stop_propagation();
-      onOpen(cx);
-    })
-    .child(
-      icon
-        ? svg(icon).flex_none().size(13).text_color(t.muted)
-        : div()
-            .flex_none()
-            .size(13)
-            .flex()
-            .items_center()
-            .justify_center()
-            .child(div().size(8).rounded_full().border_1().border_color(t.muted)),
-    )
-    .child(div().flex_none().text_color(t.foreground).child(label))
-    .child(div().flex_1().min_w(0).truncate().text_size(TYPE.small).text_color(t.dim).child(value))
-    .child(div().flex_none().text_size(TYPE.small).text_color(t.dim).child(CARET.closed));
+      onOpen(cx, true);
+    },
+  });
 }
 
 /**
@@ -195,7 +163,7 @@ function MoveMenu(t, id, item, options) {
   const own = item.status ?? NO_STATUS;
   return Panel(id).children(
     options.columns.map((column, index) =>
-      Row(t, `${id}-${column}`, {
+      Row(`${id}-${column}`, {
         label: column,
         ticked: column === own,
         onPick: (cx) => options.onMove(column, cx),
@@ -219,7 +187,7 @@ function IterationMenu(t, id, item, options) {
   const now = Date.now();
   return Panel(id)
     .child(
-      Row(t, `${id}-none`, {
+      Row(`${id}-none`, {
         label: "No iteration",
         ticked: !item.iterationId,
         onPick: (cx) => options.onIteration(null, cx),
@@ -229,7 +197,7 @@ function IterationMenu(t, id, item, options) {
     )
     .children(
       offeredIterations(options.meta.iteration).map((iteration) =>
-        Row(t, `${id}-${iteration.id}`, {
+        Row(`${id}-${iteration.id}`, {
           label: iteration.title,
           note: isCurrent(iteration, now) ? "current" : iteration.completed ? "done" : "",
           ticked: item.iterationId === iteration.id,
@@ -257,7 +225,7 @@ function MilestoneMenu(t, id, item, options) {
     list.unshift({ ...item.milestone, dueOn: null });
   return Panel(id)
     .child(
-      Row(t, `${id}-none`, {
+      Row(`${id}-none`, {
         label: "No milestone",
         ticked: !item.milestone,
         onPick: (cx) => options.onMilestone(null, cx),
@@ -267,7 +235,7 @@ function MilestoneMenu(t, id, item, options) {
     )
     .children(
       list.map((milestone) =>
-        Row(t, `${id}-${milestone.id}`, {
+        Row(`${id}-${milestone.id}`, {
           label: milestone.title,
           note: milestone.dueOn ? `due ${milestone.dueOn.slice(5, 10)}` : "",
           ticked: item.milestone?.id === milestone.id,

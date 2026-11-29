@@ -311,9 +311,9 @@ function ItemCard(t, item, options) {
 }
 
 /**
- * The ⋯ on a card: it opens the card menu where it was pressed. It always shows, muted until the
- * pointer is on it or its menu is open; it is a Tab stop, and Enter or Space opens the menu (at
- * the card's top-left) with the keyboard in it.
+ * The ⋯ on a card, a small icon `Button` (24 px): it opens the card menu where it was pressed. It
+ * always shows, dim until the pointer is on it and in the accent while its menu is open; it is a
+ * Tab stop, and Enter or Space opens the menu (at the card's top-left) with the keyboard in it.
  * @param {object} t The theme.
  * @param {object} item The board item.
  * @param {string} id The card's element id.
@@ -321,36 +321,16 @@ function ItemCard(t, item, options) {
  * @returns {object} The button.
  */
 function MoreButton(t, item, id, options) {
-  const open = options.menuFor === item.itemId;
-  return div()
-    .id(`${id}-more`)
-    .flex_none()
-    .w(22)
-    .h(20)
-    .flex()
-    .items_center()
-    .justify_center()
-    .rounded(5)
-    .text_size(TYPE.heading)
-    .text_color(open ? t.foreground : t.muted)
-    .when(open, (el) => el.bg(t.hover))
-    .cursor_pointer()
-    .tab_index(0)
-    .when(Boolean(options.focus) && options.dotsFor === item.itemId, (el) => el.track_focus(options.focus.dots))
-    .hover((style) => style.bg(t.hover).text_color(t.foreground))
-    .focus((style) => style.bg(t.hover).text_color(t.foreground))
-    .tooltip("Move, iteration, milestone")
-    .on_mouse_down("left", (_event, cx) => cx.stop_propagation())
-    .on_click((_event, cx) => {
-      cx.stop_propagation();
-      options.onCardMenu(item, cx);
-    })
-    .on_key_down((event, cx) => {
-      if (event.key !== "enter" && event.key !== "space") return;
-      cx.stop_propagation();
-      options.onCardMenu(item, cx, true);
-    })
-    .child("⋯");
+  return Button(`${id}-more`, {
+    variant: "icon",
+    size: "sm",
+    icon: ICONS.more,
+    lit: options.menuFor === item.itemId,
+    tooltip: "Move, iteration, milestone",
+    focus: options.focus && options.dotsFor === item.itemId ? options.focus.dots : undefined,
+    keepPress: true,
+    onPress: (cx, { keyboard }) => options.onCardMenu(item, cx, keyboard),
+  });
 }
 
 /**
