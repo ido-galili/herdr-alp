@@ -32,9 +32,9 @@ import {
   withStored,
 } from "./filter-picker.js";
 import { toggleTerm } from "./search-terms.js";
-import { ICONS, IconButton, TYPE, Toggle } from "./ui.js";
+import { Button, CARET, ICONS, Menu, MenuItem, Pills, TYPE, Toggle } from "./ui.js";
 import { searchChips, workspaceChoices } from "./widget-edit.js";
-import { Button, Field, FilterTrigger, PanelFrame, Pills, Section, TextField, releaseLater } from "./widget-panels.js";
+import { Field, FilterTrigger, PanelFrame, Section, TextField, releaseLater } from "./widget-panels.js";
 
 /** A deep copy of plain JSON data. */
 const copy = (value) => (value === undefined ? undefined : JSON.parse(JSON.stringify(value)));
@@ -381,7 +381,6 @@ export class FilterEditor {
           "Board",
           names.length
             ? Pills(
-                t,
                 `${id}-board-ws`,
                 [
                   { value: null, label: "The shown workspace's", tooltip: "The board of the workspace on show" },
@@ -460,7 +459,6 @@ export class FilterEditor {
     const names = workspaceChoices(this.config, "search");
     const current = where === undefined ? "view" : named ? "named" : where;
     const pills = Pills(
-      t,
       `${id}-where`,
       [
         {
@@ -470,7 +468,11 @@ export class FilterEditor {
         },
         { value: "all", label: "Every repo", tooltip: "Every repo in scope" },
         { value: "workspace", label: "This workspace", tooltip: "The workspace on show; nothing on All repos" },
-        { value: "named", label: `${named ?? "A workspace"} ▾`, tooltip: "One workspace, wherever it shows" },
+        {
+          value: "named",
+          label: `${named ?? "A workspace"} ${CARET.menu}`,
+          tooltip: "One workspace, wherever it shows",
+        },
       ],
       current,
       (value, cx) => {
@@ -485,38 +487,23 @@ export class FilterEditor {
     );
     const list =
       this.open === "workspace"
-        ? v_flex()
-            .w_full()
-            .p(4)
-            .gap(1)
-            .rounded(6)
-            .border_1()
-            .border_color(t.border)
-            .bg(t.background)
-            .when(!names.length, (el) =>
-              el.child(div().px(6).py(4).text_size(TYPE.small).text_color(t.dim).child("No workspaces yet.")),
-            )
-            .children(
-              names.map((name, index) =>
-                h_flex()
-                  .id(`${id}-where-ws-${index}`)
-                  .h(24)
-                  .px(6)
-                  .items_center()
-                  .rounded(5)
-                  .text_size(TYPE.body)
-                  .text_color(name === named ? t.accent : t.foreground)
-                  .cursor_pointer()
-                  .hover((style) => style.bg(t.hover))
-                  .on_click((_event, cx) => {
-                    cx.stop_propagation();
-                    this.open = null;
-                    this.draft.where = { workspace: name };
-                    cx.notify();
-                  })
-                  .child(name),
-              ),
-            )
+        ? Menu(
+            `${id}-where-list`,
+            names.length
+              ? names.map((name, index) =>
+                  MenuItem(`${id}-where-ws-${index}`, {
+                    label: name,
+                    picked: name === named,
+                    onPress: (cx) => {
+                      this.open = null;
+                      this.draft.where = { workspace: name };
+                      cx.notify();
+                    },
+                  }),
+                )
+              : [div().px(8).py(4).text_size(TYPE.small).text_color(t.dim).child("No workspaces yet.")],
+            { fill: true, floating: false },
+          )
         : null;
     return Field(
       t,
@@ -612,48 +599,32 @@ export class FilterEditor {
     const picked = choices.find((filter) => filter.id === this.replaceWith) ?? null;
     const open = this.open === "replace";
     const list = open
-      ? v_flex()
-          .w_full()
-          .p(4)
-          .gap(1)
-          .rounded(6)
-          .border_1()
-          .border_color(t.border)
-          .bg(t.background)
-          .when(!choices.length, (el) =>
-            el.child(
-              div().px(6).py(4).text_size(TYPE.small).text_color(t.dim).child("No other filter returns the same kind."),
-            ),
-          )
-          .children(
-            choices.map((filter) =>
-              h_flex()
-                .id(`${id}-rep-${filter.id}`)
-                .h(24)
-                .px(6)
-                .gap(6)
-                .items_center()
-                .rounded(5)
-                .text_size(TYPE.body)
-                .text_color(filter.id === this.replaceWith ? t.accent : t.foreground)
-                .cursor_pointer()
-                .hover((style) => style.bg(t.hover))
-                .on_click((_event, cx) => {
-                  cx.stop_propagation();
-                  this.replaceWith = filter.id;
-                  this.open = null;
-                  this.message = null;
-                  cx.notify();
-                })
-                .child(
-                  div()
-                    .flex_none()
-                    .w(11)
-                    .when(Boolean(filter.builtin), (el) => el.child(svg(ICONS.lock).size(10).text_color(t.dim))),
-                )
-                .child(div().flex_1().min_w(0).truncate().child(filter.name)),
-            ),
-          )
+      ? Menu(
+          `${id}-rep-list`,
+          choices.length
+            ? choices.map((filter) =>
+                MenuItem(`${id}-rep-${filter.id}`, {
+                  label: filter.name,
+                  icon: filter.builtin ? ICONS.lock : undefined,
+                  picked: filter.id === this.replaceWith,
+                  onPress: (cx) => {
+                    this.replaceWith = filter.id;
+                    this.open = null;
+                    this.message = null;
+                    cx.notify();
+                  },
+                }),
+              )
+            : [
+                div()
+                  .px(8)
+                  .py(4)
+                  .text_size(TYPE.small)
+                  .text_color(t.dim)
+                  .child("No other filter returns the same kind."),
+              ],
+          { fill: true, floating: false },
+        )
       : null;
     return v_flex()
       .id(`${id}-replace`)
@@ -710,19 +681,26 @@ export class FilterEditor {
           .items_center()
           .child(div().flex_1())
           .child(
-            Button(t, `${id}-rep-cancel`, "Cancel", (cx) => {
-              this.removing = false;
-              this.replaceWith = null;
-              this.open = null;
-              cx.notify();
+            Button(`${id}-rep-cancel`, {
+              label: "Cancel",
+              size: "sm",
+              onPress: (cx) => {
+                this.removing = false;
+                this.replaceWith = null;
+                this.open = null;
+                cx.notify();
+              },
             }),
           )
           .child(
-            Button(t, `${id}-rep-go`, "Replace and remove", (cx) => this.remove(onRemove, cx), {
-              kind: "primary",
+            Button(`${id}-rep-go`, {
+              label: "Replace and remove",
+              size: "sm",
+              variant: "primary",
               tooltip: picked
                 ? `Move the ${count === 1 ? "widget" : "widgets"} to ${picked.name}, then remove this filter`
                 : "Pick the filter they move to first",
+              onPress: (cx) => this.remove(onRemove, cx),
             }),
           ),
       );
@@ -754,10 +732,13 @@ export class FilterEditor {
       .items_start()
       .when(Boolean(back), (el) =>
         el.child(
-          IconButton(`${id}-back`, null, (cx) => onCancel?.(cx), {
+          Button(`${id}-back`, {
+            variant: "icon",
+            size: "sm",
             mark: div().text_size(14).child("←"),
             tooltip: `Back to ${back}, without saving (Esc)`,
             label: "Back",
+            onPress: (cx) => onCancel?.(cx),
           }),
         ),
       )
@@ -784,9 +765,13 @@ export class FilterEditor {
           ),
       )
       .child(
-        IconButton(`${id}-close`, ICONS.close, (cx) => onCancel?.(cx), {
+        Button(`${id}-close`, {
+          variant: "icon",
+          size: "sm",
+          icon: ICONS.close,
           tooltip: "Close without saving (Esc)",
           label: "Close",
+          onPress: (cx) => onCancel?.(cx),
         }),
       );
     const body = [];
@@ -802,7 +787,6 @@ export class FilterEditor {
             t,
             "Returns",
             Pills(
-              t,
               `${id}-returns`,
               [
                 { value: "prs", label: "PRs" },
@@ -841,41 +825,38 @@ export class FilterEditor {
           .items_center()
           .when(!this.isNew && !this.gone(), (el) =>
             el.child(
-              h_flex()
-                .id(`${id}-remove`)
-                .flex_none()
-                .h(24)
-                .px(6)
-                .items_center()
-                .rounded(6)
-                .text_size(TYPE.small)
-                .text_color(t.blocked)
-                .cursor_pointer()
-                .hover((style) => style.bg(t.hover))
-                .tooltip(count ? `Used by ${count}: asks for a replacement first` : "Remove it now")
-                .on_click((_event, cx) => {
-                  cx.stop_propagation();
-                  this.remove(onRemove, cx);
-                })
-                .child("Remove"),
+              Button(`${id}-remove`, {
+                label: "Remove",
+                variant: "text",
+                size: "sm",
+                color: t.blocked,
+                tooltip: count ? `Used by ${count}: asks for a replacement first` : "Remove it now",
+                onPress: (cx) => this.remove(onRemove, cx),
+              }),
             ),
           )
           .when(edited, (el) =>
             el.child(
-              Button(t, `${id}-reset`, "Reset to Alp's", (cx) => this.reset(onSave, cx), {
-                kind: "quiet",
+              Button(`${id}-reset`, {
+                label: "Reset to Alp's",
+                size: "sm",
+                variant: "quiet",
                 tooltip: "Put this filter back as Alp ships it",
+                onPress: (cx) => this.reset(onSave, cx),
               }),
             ),
           )
           .child(div().flex_1())
           .when(!this.isNew && !this.gone(), (el) =>
             el.child(
-              Button(t, `${id}-dup`, "Duplicate and edit", (cx) => this.duplicate(onDuplicate, cx), {
-                kind: "quiet",
+              Button(`${id}-dup`, {
+                label: "Duplicate and edit",
+                size: "sm",
+                variant: "quiet",
                 tooltip: this.from
                   ? `A copy of your own, with this ${this.from.widgetId ? "widget" : "view"} moved onto it; the others stay`
                   : "A copy of your own; nothing moves onto it",
+                onPress: (cx) => this.duplicate(onDuplicate, cx),
               }),
             ),
           ),
@@ -886,11 +867,14 @@ export class FilterEditor {
           .gap(6)
           .items_center()
           .child(div().flex_1())
-          .child(Button(t, `${id}-cancel`, "Cancel", (cx) => onCancel?.(cx)))
+          .child(Button(`${id}-cancel`, { label: "Cancel", size: "sm", onPress: (cx) => onCancel?.(cx) }))
           .child(
-            Button(t, `${id}-save`, this.isNew ? "Save filter" : saveLabel(count), (cx) => this.save(onSave, cx), {
-              kind: "primary",
+            Button(`${id}-save`, {
+              label: this.isNew ? "Save filter" : saveLabel(count),
+              size: "sm",
+              variant: "primary",
               tooltip: this.problem() ?? (changed ? "Save the filter" : "Nothing changed yet"),
+              onPress: (cx) => this.save(onSave, cx),
             }),
           ),
       );
