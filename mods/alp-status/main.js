@@ -45,6 +45,8 @@ export default class AlpStatus extends View {
   /**
    * The Runs button: shows or hides the bottom panel with the runs' output, as the Output button
    * in Basecamp's Run tab does. Lit while it shows; the count of runs still running follows the icon.
+   * It is 20 px high (radius 5, a chip's numbers in Alp) rather than a 24 px small button: the bar
+   * is 28 px with a 1 px top border, and a 24 px fill would all but touch it.
    * @param {object} t The theme.
    * @param {object} panel The layout's `bottom-panel` node.
    * @returns {object}
@@ -56,11 +58,11 @@ export default class AlpStatus extends View {
     ).length;
     return h_flex()
       .id("runs-toggle")
-      .h(24)
-      .px(8)
+      .h(20)
+      .px(6)
       .gap(5)
       .items_center()
-      .rounded(7)
+      .rounded(5)
       .cursor_pointer()
       .bg(open ? t.selected : t.chrome)
       .text_color(open ? t.foreground : t.dim)

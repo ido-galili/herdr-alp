@@ -188,8 +188,20 @@ in `alp-view`, shown from the pinned tab; it also opens as a tab with
     `hover` fill, 11.5px words, an optional ×), `Segmented` (26px in all: 20px parts in a 1px
     frame and 2px padding), `Pill`/`Pills` (24px, radius 6, the picked one framed in `accent`),
     `Dropdown` with its `Menu`, `MenuItem`, `MenuHeading` and `MenuSeparator` (the Workspace
-    switch's look; floating, or in place with `inline`), `Row` (28px, 48 with a second line) and
-    `Card` (12px padding, 8 under the title, radius 10, as a widget's frame).
+    switch's look; floating 4px under its trigger, or in place with `inline`), `Row` (28px, 48
+    with a second line) and `Card` (12px padding, 8 under the title, radius 10, as a widget's
+    frame).
+  - What the controls take, so no view builds its own: `Button`'s `square` (a stepper's − and +),
+    `focus` (a focus handle, to give it the keyboard back) and `onPress(cx, { keyboard })` (Enter
+    or Space, so a button that opens a menu moves the keyboard into it); `Dropdown`'s `size: "sm"`
+    (a 24px trigger with 11.5px words: the Milestone widget's), `icon`, `focus`, `anchor`, and
+    headings and coloured notes among its options, with `DropdownTrigger` alone for a list drawn
+    elsewhere (the filter picker); `MenuItem`'s element `label`, `noteColor` (an overdue
+    milestone's red), `lit`, `focus`, `onKeyDown`, `onHover` and `onMouseDown` (the Board card
+    menu's ←/→ and hover submenus, the Table's Columns drag); `Pill`'s `dashed` ("+ Label");
+    `MenuHeading`'s `truncate`; `CheckMark`, the menus' tick. The ⋯ is an icon button with
+    `more.svg`; the filter icon, the session icon and the Board's "Filter: …" are small (24px)
+    buttons with a dot while the filter is saved; a filter toggle is 24px.
   - Chip words in sentence case, GitHub's meaning: "Checks failing", "Checks pass", "Checks
     running", "Changes requested", "In review", "Approved", "Dev build".
   - Carets (`CARET`), one per meaning: ▾ on anything that opens a menu or a dropdown (and on
@@ -865,7 +877,8 @@ in `alp-view`, shown from the pinned tab; it also opens as a tab with
   terminal name, stop (SIGINT to the foreground process group; a second press within 4 s sends
   TERM), restart (with the answers it started with, `shared("alp.runs.started")`) and hide.
 - **Status bar:** `mods/alp-status/`, cloned from `workspace-status` (0.1.16), adds the Runs button
-  (`mods/alp-runs/terminal.svg` and the running count) after the commands hint, that runs
+  (`mods/alp-runs/terminal.svg` and the running count; 20px high with radius 5, a chip's numbers,
+  as a 24px fill would all but touch the 28px bar's border) after the commands hint, that runs
   `layout.toggle {id: "bottom-panel"}`, as the Run tab's Output button does ("Show the runs'
   output" on both).
 - **Agents:** the plugin's `alp-runs` skill: `hc ls --label alp.workspace=<root>` and `hc read
