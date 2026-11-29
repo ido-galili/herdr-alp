@@ -1,24 +1,23 @@
 // Fetches the Alp tab's data through the `gh` CLI and shapes it for the widgets.
 // Read-only: nothing here writes to GitHub.
 //
-// The Overview's widgets fetch through sources.js, which calls the pieces here: the account
-// (every repository in scope and the @me searches, also the Daypack's), a workspace's milestones,
-// counts and nightly run, and its board (the Board tab's items).
+// The Overview's widgets fetch through sources.js, which calls the pieces here: the account's
+// repositories, a search's rows (the Daypack's shapes), a workspace's milestones and a workflow's
+// runs; and the Board's: a board's iteration, its issues in flight and the items a filter keeps.
 
 import { exec } from "herdr";
 import { inScope, workspaceOfBoard } from "./config.js";
+import { DEFAULT_BOARD_VIEW, DEFAULT_PRIORITY_FIELD, guessRoles } from "./defaults.js";
 import {
-  ACCOUNT,
+  ACCOUNT_REPOS,
   ACCOUNT_SEARCHES,
   BOARD_VIEW_PAGE,
   BUGS_PAGE,
-  CUSTOMER_LABELS,
-  ISSUE_COUNT,
   NO_MILESTONE_ISSUES,
   WORKSPACE_BOARD,
-  WORKSPACE_REPO,
   pickStates,
 } from "./queries.js";
+import { focusIssues, onHoldOf } from "./widget-layout.js";
 
 const DAY = 86400000;
 const BUG_PAGES = 10;
@@ -83,31 +82,26 @@ export const searchUrl = (repo, query) =>
     : `https://github.com/search?type=issues&q=${encodeURIComponent(query)}`;
 
 /**
- * Every search a workspace runs, scoped to its repository.
- * @param {object} ws The workspace.
- * @returns {Record<string, string>} The searches by name; repository searches are absent without a repository.
+ * The board filter that keeps a board's open issues in flight: the statuses its names most likely
+ * mean as started and not done (defaults.js `guessRoles`). The Board's people and milestones,
+ * and a board-only workspace's repositories, are read from them.
+ * @param {object} ws The workspace, with its board's statuses.
+ * @returns {string} The filter.
  */
-export function workspaceQueries(ws) {
-  const repo = ws.repo ? `repo:${ws.repo}` : "";
-  const inFlightParts = [repo, "is:issue", "is:open", valueList("status", ws.inFlight.statuses)].filter(Boolean);
-  if (ws.inFlight.excludeTypes.length) inFlightParts.push(valueList("-type", ws.inFlight.excludeTypes));
-  if (!ws.repo) return { inFlightFilter: inFlightParts.join(" ") };
-  return {
-    inFlightFilter: inFlightParts.join(" "),
-    triageQuery: `${repo} ${ws.queries.triage}`,
-    bugsQuery: `${repo} ${ws.bugs.query}`,
-  };
+export function inFlightFilter(ws) {
+  return ["is:issue", "is:open", valueList("status", guessRoles(ws.statuses).inFlight)].join(" ");
 }
 
 /**
- * Open bugs counted by the priority issue field, in the configured order, then "Unset" for a
- * missing or unknown value. Reads at most BUG_PAGES pages of 100.
- * @param {object} ws The workspace.
- * @param {string} bugsQuery The bugs search.
+ * A search's issues counted by an issue field, in the order given, then "Unset" for a missing or
+ * unknown value: Open bugs by priority. Reads at most BUG_PAGES pages of 100.
+ * @param {{ field: string, values: string[] }} by The issue field and its values, in order.
+ * @param {string} bugsQuery The search.
  * @returns {Promise<{ total: number, read: number, counts: Record<string, number> }>}
  */
-export async function bugsByPriority(ws, bugsQuery) {
-  const counts = Object.fromEntries([...ws.bugs.priorities, "Unset"].map((priority) => [priority, 0]));
+export async function bugsByPriority(by, bugsQuery) {
+  const ws = { priorityField: by.field };
+  const counts = Object.fromEntries([...by.values, "Unset"].map((priority) => [priority, 0]));
   let after = null;
   let total = 0;
   let read = 0;
@@ -164,9 +158,15 @@ function currentIteration(iterations, now) {
   return null;
 }
 
-/** An issue's value for the configured priority field, or null. */
+/**
+ * An issue's value for the workspace's priority field, or null.
+ * @param {{ priorityField?: string }} ws The workspace, or just its priority field.
+ * @param {object} issue An issue with `issueFieldValues`.
+ * @returns {string | null}
+ */
 function priorityOf(ws, issue) {
-  return issue.issueFieldValues?.nodes?.find((field) => field.field?.name === ws.bugs.priorityField)?.name ?? null;
+  const field = ws.priorityField || DEFAULT_PRIORITY_FIELD;
+  return issue.issueFieldValues?.nodes?.find((value) => value.field?.name === field)?.name ?? null;
 }
 
 /** A milestone's issue, shaped for the Milestone card. */
@@ -188,34 +188,10 @@ export function milestoneIssue(ws, issue) {
 }
 
 /**
- * The issues the Milestone card lists under "Issues": the open ones with a priority value, a
- * prioritizing label or a feature type, most urgent first, then by feature type. Issues on hold
- * are left out (they have their own group).
- * @param {object} ws The workspace.
- * @param {object[]} issues The milestone's issues, from `milestoneIssue`.
- * @returns {object[]} The issues to list.
- */
-function focusIssues(ws, issues) {
-  const settings = ws.spotlight;
-  const levels = ws.bugs.priorities;
-  const types = settings.featureTypes;
-  const rank = (issue) => (levels.includes(issue.priority) ? levels.indexOf(issue.priority) : levels.length);
-  const typeRank = (issue) => (types.includes(issue.type) ? types.indexOf(issue.type) : types.length);
-  const isPrioritized = (issue) =>
-    Boolean(issue.priority) || issue.labels.some((label) => settings.labels.includes(label));
-  return issues
-    .filter((issue) => !issue.closed && issue.status !== settings.holdStatus)
-    .filter((issue) => isPrioritized(issue) || types.includes(issue.type))
-    .sort(
-      (first, second) =>
-        rank(first) - rank(second) || typeRank(first) - typeRank(second) || first.number - second.number,
-    );
-}
-
-/**
  * What the Milestone card shows of a set of issues: the counts by board status (with a board,
- * else open and closed), the open ones, the issues it lists, and the ones on hold (null without a
- * board, where nothing can be on hold).
+ * else open and closed), the open ones, and the issues it lists and those on hold by the default
+ * choices (null without a board, where nothing can be on hold). A Milestone widget lists them by
+ * its own choices, from `open` (widget-layout.js `milestoneView`).
  * @param {object} ws The workspace.
  * @param {object[]} issues The issues, from `milestoneIssue`.
  * @returns {{ byStatus: Record<string, number>, open: object[], issues: object[],
@@ -226,11 +202,12 @@ export function milestoneParts(ws, issues) {
   const bucket = (issue) => (ws.board ? (issue.status ?? "No status") : issue.closed ? "Closed" : "Open");
   for (const issue of issues) byStatus[bucket(issue)] = (byStatus[bucket(issue)] ?? 0) + 1;
   const open = issues.filter((issue) => !issue.closed);
+  const holdStatus = guessRoles(ws.statuses).holdStatus;
   return {
     byStatus,
     open,
-    issues: focusIssues(ws, issues),
-    onHold: ws.board ? open.filter((issue) => issue.status === ws.spotlight.holdStatus) : null,
+    issues: focusIssues(open, { holdStatus: ws.board ? holdStatus : "" }),
+    onHold: ws.board ? onHoldOf(open, holdStatus) : null,
   };
 }
 
@@ -387,22 +364,6 @@ export async function nightly(ws, { runs: wanted = 0 } = {}) {
 }
 
 /**
- * Open issues with any label whose name contains `customer.labelMatch`, ignoring case: the
- * matching labels, their count, and the search that lists them.
- */
-async function customerIssues(ws) {
-  const match = ws.customer.labelMatch.toLowerCase();
-  const [owner, name] = ws.repo.split("/");
-  const data = await graphql(CUSTOMER_LABELS, { owner, name, labelQuery: match });
-  const labels = data.repository.labels.nodes
-    .map((label) => label.name)
-    .filter((labelName) => labelName.toLowerCase().includes(match));
-  if (!labels.length) return { labels, count: 0, query: null };
-  const query = `repo:${ws.repo} is:issue is:open ${valueList("label", labels)}`;
-  return { labels, count: (await graphql(ISSUE_COUNT, { searchQuery: query })).search.issueCount, query };
-}
-
-/**
  * One board item for the Board tab: an issue, a PR or a draft, with its status, iteration and
  * assignees with their avatar URLs. A PR keeps its own review decision; an issue keeps the PRs that would close it.
  * `since` is when its status was last set (the status value's `updatedAt`, already in the page),
@@ -465,20 +426,31 @@ function boardMeta(project) {
 }
 
 /**
- * The Board tab's statuses that the workspace still has, in its order.
- * @param {object} ws The workspace.
- * @returns {string[]} The statuses ticked for the Board, or none for every status.
+ * A Board's filter as a workspace carries it while the Board reads it (view-state.js
+ * `withBoardFilter` lays a Board view's over it): its own, else the default.
+ * @param {{ boardView?: { query?: string, statuses?: string[] } }} ws The workspace.
+ * @returns {{ query: string, statuses: string[] }}
  */
-export const boardStatuses = (ws) => ws.statuses.filter((status) => ws.boardView.statuses.includes(status));
+const filterOf = (ws) => ({
+  query: typeof ws.boardView?.query === "string" ? ws.boardView.query : DEFAULT_BOARD_VIEW.query,
+  statuses: Array.isArray(ws.boardView?.statuses) ? ws.boardView.statuses : [...DEFAULT_BOARD_VIEW.statuses],
+});
 
 /**
- * The Board tab's whole filter: the workspace's filter, then its ticked statuses.
- * @param {object} ws The workspace.
+ * The Board's columns that the workspace's board still has, in its order.
+ * @param {object} ws The workspace, its Board filter laid over.
+ * @returns {string[]} The statuses ticked for the Board, or none for every status.
+ */
+export const boardStatuses = (ws) => ws.statuses.filter((status) => filterOf(ws).statuses.includes(status));
+
+/**
+ * The Board's whole filter: its filter, then its ticked statuses.
+ * @param {object} ws The workspace, its Board filter laid over.
  * @returns {string} The filter, or "" when neither is set.
  */
 export function boardFilter(ws) {
   const statuses = boardStatuses(ws);
-  return [ws.boardView.query.trim(), statuses.length ? valueList("status", statuses) : ""].filter(Boolean).join(" ");
+  return [filterOf(ws).query.trim(), statuses.length ? valueList("status", statuses) : ""].filter(Boolean).join(" ");
 }
 
 /**
@@ -548,36 +520,20 @@ const part = (errors, key, promise) =>
   });
 
 /**
- * Loads one workspace: its repository's milestones, bugs, triage, customer issues and nightly
- * run, and its board's iterations, items in flight and the Board tab's items. A part the
- * workspace has no repository or board for is null.
- * @param {object} ws The workspace.
- * @returns {Promise<object>} The workspace's model, with failures in `errors`.
+ * Loads one workspace's board for the Board: its iterations, its issues in flight
+ * (`inFlightFilter`) and the items the Board's filter keeps.
+ * @param {object} ws The workspace, with a board, its Board filter laid over.
+ * @returns {Promise<object>} The workspace's part of the Board's model, with failures in `errors`.
  */
-export async function loadWorkspace(ws) {
+export async function loadBoard(ws) {
   const now = Date.now();
-  const queries = workspaceQueries(ws);
   const errors = {};
   const fields = {
     statusField: ws.board?.statusField ?? "Status",
     iterationField: ws.board?.iterationField ?? "Iteration",
   };
-  const [owner, name] = ws.repo ? ws.repo.split("/") : [];
   const none = Promise.resolve(null);
-  const [repo, board, nightlyRun, bugs, customer, boardView] = await Promise.all([
-    ws.repo
-      ? part(
-          errors,
-          "github",
-          graphql(WORKSPACE_REPO, {
-            owner,
-            name,
-            ...fields,
-            triageQuery: queries.triageQuery,
-            noMilestoneQuery: noMilestoneQuery(ws),
-          }),
-        )
-      : none,
+  const [board, boardView] = await Promise.all([
     ws.board
       ? part(
           errors,
@@ -586,20 +542,13 @@ export async function loadWorkspace(ws) {
             projectOwner: ws.board.owner,
             projectNumber: ws.board.number,
             ...fields,
-            inFlightFilter: queries.inFlightFilter,
+            inFlightFilter: inFlightFilter(ws),
           }),
         )
       : none,
-    ws.repo ? part(errors, "nightly", nightly(ws)) : none,
-    ws.repo ? part(errors, "bugs", bugsByPriority(ws, queries.bugsQuery)) : none,
-    ws.repo ? part(errors, "customer", customerIssues(ws)) : none,
     ws.board && boardFilter(ws) ? part(errors, "boardView", loadBoardView(ws)) : none,
   ]);
-  const model = { fetchedAt: now, errors, nightly: nightlyRun, bugs, customer, queries, boardView };
-  if (repo?.repository) {
-    model.milestones = workspaceMilestones(ws, repo.repository, repo.noMilestone, now);
-    model.counts = { triage: repo.triage.issueCount };
-  }
+  const model = { fetchedAt: now, errors, boardView };
   const project = board?.owner?.projectV2;
   if (project) {
     model.boardUrl = project.url;
@@ -623,29 +572,6 @@ export async function loadWorkspace(ws) {
     errors.board = `Board ${ws.board.owner} #${ws.board.number} not found, or gh lacks the read:project scope.`;
   }
   return model;
-}
-
-/**
- * Fetches one of a workspace's Overview cards again, for a filter edited on the card, and puts
- * its result into a copy of the workspace's model: Open bugs, Triage bugs or Customer issues.
- * The other cards stay as they were.
- * @param {object} ws The workspace, with the card's edited search in place.
- * @param {object} model The workspace's model, from `loadWorkspace`.
- * @param {"bugs" | "triage" | "customer"} key The card.
- * @returns {Promise<object>} The workspace's model with that card's result and searches.
- * @throws {Error} With GitHub's message when it refuses the search.
- */
-export async function loadWorkspaceCard(ws, model, key) {
-  const queries = workspaceQueries(ws);
-  const next = { ...model, queries: { ...model.queries, ...queries }, errors: { ...model.errors } };
-  delete next.errors[key];
-  if (key === "bugs") next.bugs = await bugsByPriority(ws, queries.bugsQuery);
-  if (key === "triage") {
-    const count = (await graphql(ISSUE_COUNT, { searchQuery: queries.triageQuery })).search.issueCount;
-    next.counts = { ...model.counts, triage: count };
-  }
-  if (key === "customer") next.customer = await customerIssues(ws);
-  return next;
 }
 
 /** Whether a check state is a failure. */
@@ -697,13 +623,14 @@ const cardCount = (config, rows, search) =>
   Array.isArray(config.account.repos) ? rows.length : (search?.issueCount ?? rows.length);
 
 /**
- * Fetches one Daypack card again with another search, for a filter edited on the card, and
- * puts its rows into a copy of the account's model. The other cards stay as they were.
+ * Runs a search the way one of the Daypack's searches runs, for a widget's rows, and puts its
+ * rows and count into a copy of the account's model under that search's list.
  * @param {object} config The settings.
- * @param {object} account The account's model, from `loadAccount`.
- * @param {"review" | "myPrs" | "mine"} key The card's search.
+ * @param {{ repos: Array<{ repo: string }>, counts: object }} account The repositories in scope,
+ *   whose rows are kept with picked repositories.
+ * @param {"review" | "myPrs" | "mine"} key The Daypack search whose rows it shapes.
  * @param {string} query The search to run.
- * @returns {Promise<object>} The account's model with that card's rows, count and search.
+ * @returns {Promise<object>} The account's model with that list's rows and count.
  * @throws {Error} With GitHub's message when it refuses the search.
  */
 export async function loadCardSearch(config, account, key, query) {
@@ -715,30 +642,20 @@ export async function loadCardSearch(config, account, key, query) {
     ...account,
     [list]: rows,
     counts: { ...account.counts, [list]: cardCount(config, rows, data.search) },
-    queries: { ...account.queries, [key]: query },
   };
   if (key === "myPrs") next.redPrs = rows.filter((pr) => failing(pr.checks)).length;
   return next;
 }
 
 /**
- * Loads the account: every repository in scope with its open counts and checks, your review
- * requests, your PRs and your issues. With picked repositories, the searches keep only theirs.
+ * Loads the account's repositories: every one in scope with its open counts and its default
+ * branch's checks, for the Repository list and Red default branches.
  * @param {object} config The settings.
- * @returns {Promise<object>} The account's model, with a failure in `error`.
+ * @returns {Promise<{ viewer: string, reposTotal: number, repos: object[], redRepos: number }>}
  */
-export async function loadAccount(config) {
-  const { queries } = config.account;
-  const data = await graphql(
-    ACCOUNT,
-    { reviewQuery: queries.review, mineQuery: queries.mine, myPrsQuery: queries.myPrs },
-    { partial: true },
-  );
+export async function loadRepos(config) {
+  const data = await graphql(ACCOUNT_REPOS, {}, { partial: true });
   const repos = data.viewer.repositories.nodes.filter((repo) => inScope(config.account, repo));
-  const scoped = new Set(repos.map((repo) => repo.nameWithOwner));
-  const reviews = cardRows(config, "review", data.reviews, scoped);
-  const myPrs = cardRows(config, "myPrs", data.myPrs, scoped);
-  const mine = cardRows(config, "mine", data.mine, scoped);
   return {
     viewer: data.viewer.login,
     reposTotal: data.viewer.repositories.totalCount,
@@ -753,17 +670,7 @@ export async function loadAccount(config) {
       branch: repo.defaultBranchRef?.name ?? null,
       checks: repo.defaultBranchRef?.target?.statusCheckRollup?.state ?? null,
     })),
-    reviews,
-    myPrs,
-    mine,
-    counts: {
-      reviews: cardCount(config, reviews, data.reviews),
-      myPrs: cardCount(config, myPrs, data.myPrs),
-      mine: cardCount(config, mine, data.mine),
-    },
     redRepos: repos.filter((repo) => failing(repo.defaultBranchRef?.target?.statusCheckRollup?.state)).length,
-    redPrs: myPrs.filter((pr) => failing(pr.checks)).length,
-    queries: { review: queries.review, myPrs: queries.myPrs, mine: queries.mine },
   };
 }
 

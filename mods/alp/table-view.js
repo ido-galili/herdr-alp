@@ -692,7 +692,7 @@ export class TableView {
       ? ClaudeButton(id, item, {
           launch: (each, options) => ctx.launch?.(each, options),
           prompt: (kind) => ctx.prompt?.(kind) ?? "",
-          openSettings: (cx) => ctx.openSettings?.(cx),
+          openSettings: (cx) => ctx.openSettings?.(cx, { page: "agents", tab: "claude" }),
         })
       : null;
     return [pin, claude].filter(Boolean);

@@ -40,6 +40,7 @@
 //                       and `url`, the board's page with the filter
 
 import { boardTerm } from "./board-terms.js";
+import { DEFAULT_PRIORITIES, DEFAULT_PRIORITY_FIELD } from "./defaults.js";
 import { CUSTOMER_LABELS, ISSUE_COUNT, ISSUE_COUNT_FIRST, NO_MILESTONE_ISSUES, WORKSPACE_REPO } from "./queries.js";
 import { matchesSearch, tokenize } from "./search-terms.js";
 import { TILE_ROWS_MAX, tileRows } from "./tile-layout.js";
@@ -60,14 +61,14 @@ const SEARCH_AS = { count: "count", prList: "prs", issueList: "issues", statisti
 export const TABLE_ROWS = 100;
 
 /**
- * The issue field a table reads as the priority: the workspace's Bugs `priorityField`, else the
+ * The issue field a table reads as the priority: the workspace's `priorityField`, else the
  * first workspace's, else "Priority".
  * @param {object | null} ws The workspace the source is about, if any.
  * @param {object} config The settings.
  * @returns {string}
  */
 const priorityFieldOf = (ws, config) =>
-  ws?.bugs?.priorityField ?? config.workspaces?.[0]?.bugs?.priorityField ?? "Priority";
+  ws?.priorityField || config.workspaces?.[0]?.priorityField || DEFAULT_PRIORITY_FIELD;
 
 /**
  * What a Count card adds at 2×1 when its Show leaves `wide` out, as widget-schema.js's
@@ -198,18 +199,15 @@ export function fillTokens(text, fill) {
  * What a statistics widget breaks its search down by, from its Show options (widget-schema.js):
  * `show.by` is `{ kind: "field", field }`, `{ kind: "labelPrefix", prefix }`, `{ kind: "status" }`,
  * `{ kind: "reviewDecision" }`, `{ kind: "assignee" }`, or null for no breakdown (the total only).
- * `show.values` orders a field's values; left out, the workspace's priorities when the field is its
- * priority field, else the values the first 100 issues hold.
+ * `show.values` orders a field's values; left out, the values the first 100 issues hold.
  * @param {object | undefined} show The widget's Show options.
- * @param {object | null} ws The workspace the search is about, for its priority field.
  * @returns {object} `{ by: "field", field, values }` (`values` null for the issues' own),
  *   `{ by: "label", prefix }`, or `{ by: "status" | "review" | "assignee" | "none" }`.
  */
-function breakdownOf(show, ws) {
+function breakdownOf(show) {
   const by = show?.by;
   if (by?.kind === "field" && by.field) {
-    const own = by.field === ws?.bugs?.priorityField ? ws.bugs.priorities : null;
-    return { by: "field", field: by.field, values: Array.isArray(show.values) ? show.values : own };
+    return { by: "field", field: by.field, values: Array.isArray(show.values) ? show.values : null };
   }
   if (by?.kind === "labelPrefix" && typeof by.prefix === "string") return { by: "label", prefix: by.prefix };
   if (by?.kind === "status") return { by: "status" };
@@ -270,7 +268,7 @@ function resolveSearch(widget, source, shown, config, known) {
   };
   if (labels) spec.labelMatch = source.labelMatch.trim().toLowerCase();
   if (filled.needsNext || labels) spec.repo = about.repo;
-  if (as === "breakdown") spec.by = breakdownOf(widget.show, about);
+  if (as === "breakdown") spec.by = breakdownOf(widget.show);
   if (as === "table") {
     spec.table = true;
     spec.priorityField = priorityFieldOf(about, config);
@@ -783,7 +781,7 @@ export async function loadOne(spec, config, { memo = new Map() } = {}) {
   /** One Daypack search's rows and count, kept to the picked repositories as the Daypack keeps them. */
   const rowsOf = async (key, query) => {
     const rowsConfig = spec.scope ? config : { ...config, account: { ...config.account, repos: "all" } };
-    const account = { repos: (spec.scope ?? []).map((repo) => ({ repo })), counts: {}, queries: {} };
+    const account = { repos: (spec.scope ?? []).map((repo) => ({ repo })), counts: {} };
     const next = await data.loadCardSearch(rowsConfig, account, key, query);
     return { rows: next[ROW_LISTS[key]], count: next.counts[ROW_LISTS[key]] };
   };
@@ -833,14 +831,13 @@ export async function loadOne(spec, config, { memo = new Map() } = {}) {
         name,
         statusField: ws.board?.statusField ?? "Status",
         iterationField: ws.board?.iterationField ?? "Iteration",
-        triageQuery: data.workspaceQueries(ws).triageQuery,
         noMilestoneQuery: data.noMilestoneQuery(ws),
       });
       if (!result.repository) throw new Error(`Repository ${ws.repo} not found.`);
       return data.workspaceMilestones(ws, result.repository, result.noMilestone, Date.now());
     }
     case "repos": {
-      const account = await data.loadAccount(config);
+      const account = await data.loadRepos(config);
       return { viewer: account.viewer, reposTotal: account.reposTotal, repos: account.repos, red: account.redRepos };
     }
     case "focus": {
@@ -940,8 +937,7 @@ async function breakdown(data, spec, query, empty, rowsOf) {
   const { by } = spec;
   if (empty) return { total: 0, read: 0, counts: {}, order: [] };
   if (by.by === "field" && by.values) {
-    const ws = { bugs: { priorityField: by.field, priorities: by.values } };
-    const result = await data.bugsByPriority(ws, withScope(query, spec.scope));
+    const result = await data.bugsByPriority({ field: by.field, values: by.values }, withScope(query, spec.scope));
     return { ...result, order: [...by.values, UNSET] };
   }
   if (by.by === "status" || by.by === "review") {
@@ -953,7 +949,7 @@ async function breakdown(data, spec, query, empty, rowsOf) {
     statusField: "Status",
     iterationField: "Iteration",
   });
-  const plain = { repo: null, board: null, bugs: { priorityField: by.field ?? "Priority" } };
+  const plain = { repo: null, board: null, priorityField: by.field ?? DEFAULT_PRIORITY_FIELD };
   const rows = result.search.nodes.filter((node) => node.number).map((issue) => data.milestoneIssue(plain, issue));
   return { total: result.search.issueCount, read: rows.length, ...countRows(rows, rowValues(by)) };
 }
@@ -1126,9 +1122,8 @@ const DEMO_PEOPLE = ["mara-v", "lena-k", "tobi-s", "demo-lead"];
  */
 function demoTableRow(row, config, now) {
   const n = Number(row.number) || 0;
-  const ws = config.workspaces.find((each) => each.repo === row.repo);
-  const priorities = ws?.bugs?.priorities ?? [];
-  const madeUpPriority = row.type === "Bug" && priorities.length ? priorities[n % priorities.length] : null;
+  const known = config.workspaces.some((each) => each.repo === row.repo);
+  const madeUpPriority = row.type === "Bug" && known ? DEFAULT_PRIORITIES[n % DEFAULT_PRIORITIES.length] : null;
   const updatedAt = row.updatedAt ?? now - ((n % 17) + 1) * 3600000;
   return {
     ...row,

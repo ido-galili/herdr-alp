@@ -40,13 +40,7 @@ function workspace(fields) {
     repo: null,
     board: null,
     statuses: ["Todo", "In Progress", "Done"],
-    queries: { triage: "is:issue is:open label:triage" },
-    bugs: { query: "is:issue is:open type:Bug", priorityField: "Priority", priorities: ["P0", "P1"] },
-    spotlight: { milestones: 2, labels: [], featureTypes: [], holdStatus: "On Hold" },
-    customer: { labelMatch: "customer" },
-    inFlight: { statuses: ["In Progress"], excludeTypes: [] },
-    boardView: { query: "", statuses: [] },
-    nightly: null,
+    priorityField: "Priority",
     ...fields,
   };
 }
@@ -56,12 +50,12 @@ const WEB = workspace({
   name: "Website",
   repo: "acme/web",
   board: { owner: "acme", number: 4, statusField: "Status", iterationField: "Iteration" },
-  bugs: { query: "is:issue is:open type:Bug", priorityField: "Urgency", priorities: ["Blocker", "Major", "Minor"] },
+  priorityField: "Urgency",
 });
 
 /** Settings with two workspaces and two picked repositories. */
 const CONFIG = {
-  account: { repos: ["acme/web", "acme/core"], exclude: [], archived: false, folders: {}, queries: {} },
+  account: { repos: ["acme/web", "acme/core"], exclude: [], archived: false, folders: {} },
   workspaces: [CORE, WEB],
 };
 
@@ -168,7 +162,7 @@ describe("sort", () => {
     assert.equal(rows[0].title, "b");
   });
 
-  it("sorts priorities in the workspace's order, not by name, with unset ones last both ways", () => {
+  it("sorts priorities in Alp's order, not by name, with unset ones last both ways", () => {
     const data = {
       rows: [
         row({ number: 1, priority: "Minor" }),
@@ -491,7 +485,7 @@ describe("loading a table, through data.js with gh stubbed", () => {
     assert.match(data.url, /github\.com\/search/);
     const [issue, pr] = tableRows(data, where, CONFIG);
     assert.equal(issue.priority, "Major");
-    assert.equal(issue.priorityRank, 1);
+    assert.equal(issue.priorityRank, 2);
     assert.deepEqual(issue.labels, ["ui"]);
     assert.equal(issue.author, "ana");
     assert.equal(issue.comments, 4);

@@ -7,12 +7,19 @@
 // failing nightly, milestones in every state (overdue, next and behind schedule, later, without a
 // due date), issues on hold, cards in every status and iteration, and PRs in every review state. Nothing here calls GitHub or reads your files, and
 // the demo writes nothing back: not the settings, not the cache, not today's focus.
+//
+// The settings are in the shape a file had before the widgets and views carried their own
+// searches (Website's triage search, Milestone labels, in-flight statuses and Board columns are
+// tuned), so the demo always shows them as they load after migrate.js has moved them: Website's
+// and Alphorn's Overview layouts written out with those, the Board views with the filters.
 
 import { normalizeConfig } from "./config.js";
-import { MODEL_VERSION, boardFilter, workspaceQueries } from "./data.js";
+import { MODEL_VERSION, boardFilter } from "./data.js";
+import { DEFAULT_PRIORITIES, DEFAULT_QUERIES, DEFAULT_SEARCHES, guessRoles } from "./defaults.js";
 import { today } from "./focus.js";
 import { matchesSearch } from "./search-terms.js";
 import { matchesBoard } from "./board-terms.js";
+import { boardBase } from "./view-state.js";
 import { STARTING_VIEWS } from "./views.js";
 import { OVERVIEW, presetWidget } from "./widget-schema.js";
 
@@ -25,7 +32,7 @@ const CORE = `${ORG}/herdr-core`;
 const HORN = `${ORG}/alphorn`;
 const VIEWER = "demo-lead";
 
-/** The demo settings, in the file's shape. */
+/** The demo settings, in the file's shape from before the widgets carried their own searches. */
 const RAW_CONFIG = {
   account: {
     repos: [WEB, CORE, HORN, `${ORG}/design-tokens`, `${ORG}/infra`],
@@ -325,6 +332,7 @@ function milestone(
     closed,
     openCount: total - closed,
     byStatus,
+    open: [...issues, ...(onHold ?? [])],
     issues,
     onHold,
   };
@@ -433,9 +441,27 @@ const REPO_LABELS = {
   [CORE]: ["docs", "good first issue", "layouts", "terminal", "triage"],
 };
 
+/** The demo workspaces' triage searches, where the demo settings tuned one. */
+const DEMO_TRIAGE = { Website: "is:issue is:open type:Bug label:triage" };
+
 /**
- * A demo repository's Open bugs, Triage bugs and Customer issues, from the workspace's searches,
- * as `loadWorkspace()` would count them: nothing is fetched.
+ * The searches a demo workspace's tiles stand for, as their widgets resolve them (the
+ * repository added), so the demo's search results find the tiles' counts.
+ * @param {object} ws The workspace.
+ * @returns {{ triageQuery?: string, bugsQuery?: string }} None without a repository.
+ */
+function demoQueries(ws) {
+  if (!ws.repo) return {};
+  const repo = `repo:${ws.repo}`;
+  return {
+    triageQuery: `${repo} ${DEMO_TRIAGE[ws.name] ?? DEFAULT_SEARCHES.triage}`,
+    bugsQuery: `${repo} ${DEFAULT_SEARCHES.bugs}`,
+  };
+}
+
+/**
+ * A demo repository's Open bugs, Triage bugs and Customer issues, from the widgets' searches,
+ * as GitHub would count them: nothing is fetched.
  * @param {object} ws The normalized workspace.
  * @returns {{ bugs: object, triage: number, customer: object }} Open bugs by priority, the
  *   triage count, and the customer labels with their count and search.
@@ -448,10 +474,10 @@ function repoTiles(ws) {
     priority,
     labels,
   }));
-  const bugs = pool.filter((item) => matchesSearch(item, ws.bugs.query, VIEWER));
-  const counts = Object.fromEntries([...ws.bugs.priorities, "Unset"].map((priority) => [priority, 0]));
-  for (const bug of bugs) counts[ws.bugs.priorities.includes(bug.priority) ? bug.priority : "Unset"] += 1;
-  const match = ws.customer.labelMatch.toLowerCase();
+  const bugs = pool.filter((item) => matchesSearch(item, DEFAULT_SEARCHES.bugs, VIEWER));
+  const counts = Object.fromEntries([...DEFAULT_PRIORITIES, "Unset"].map((priority) => [priority, 0]));
+  for (const bug of bugs) counts[DEFAULT_PRIORITIES.includes(bug.priority) ? bug.priority : "Unset"] += 1;
+  const match = DEFAULT_SEARCHES.customer;
   const labels = (REPO_LABELS[ws.repo] ?? []).filter((label) => label.toLowerCase().includes(match));
   const customers = pool.filter((item) => item.labels.some((label) => labels.includes(label)));
   const query = labels.length
@@ -459,7 +485,7 @@ function repoTiles(ws) {
     : null;
   return {
     bugs: { total: bugs.length, read: bugs.length, counts },
-    triage: pool.filter((item) => matchesSearch(item, ws.queries.triage, VIEWER)).length,
+    triage: pool.filter((item) => matchesSearch(item, DEMO_TRIAGE[ws.name] ?? DEFAULT_SEARCHES.triage, VIEWER)).length,
     customer: { labels, count: customers.length, query },
   };
 }
@@ -560,7 +586,7 @@ function website(ws, now) {
   ];
   const tiles = repoTiles(ws);
   const inFlight = items
-    .filter((item) => ws.inFlight.statuses.includes(item.status) && item.kind === "issue")
+    .filter((item) => guessRoles(ws.statuses).inFlight.includes(item.status) && item.kind === "issue")
     .map((item, index) => ({
       repo: item.repo,
       number: item.number,
@@ -612,7 +638,7 @@ function website(ws, now) {
   return {
     fetchedAt: now,
     errors: {},
-    queries: workspaceQueries(ws),
+    queries: demoQueries(ws),
     nightly: {
       overall: "failure",
       checks: [
@@ -714,7 +740,7 @@ function herdrCore(ws, now) {
   return {
     fetchedAt: now,
     errors: {},
-    queries: workspaceQueries(ws),
+    queries: demoQueries(ws),
     nightly: null,
     bugs: tiles.bugs,
     customer: tiles.customer,
@@ -794,7 +820,7 @@ function alphorn(ws, now) {
     card(HORN, 55, "Read a terminal's last 200 lines", { status: "Done", iteration: current, assignees: [VIEWER] }),
   ];
   const inFlight = items
-    .filter((item) => ws.inFlight.statuses.includes(item.status))
+    .filter((item) => guessRoles(ws.statuses).inFlight.includes(item.status))
     .map((item, index) => ({
       repo: item.repo,
       number: item.number,
@@ -810,7 +836,7 @@ function alphorn(ws, now) {
   return {
     fetchedAt: now,
     errors: {},
-    queries: workspaceQueries(ws),
+    queries: demoQueries(ws),
     nightly: null,
     bugs: null,
     customer: null,
@@ -959,7 +985,7 @@ function account(config, now) {
     assignees: me,
     ...row,
   }));
-  const { queries } = config.account;
+  const queries = DEFAULT_QUERIES;
   const pool = [...prs, ...issues];
   const reviews = demoSearch(pool, queries.review);
   const myPrs = demoSearch(pool, queries.myPrs);
@@ -981,7 +1007,6 @@ function account(config, now) {
     counts: { reviews: reviews.length, myPrs: myPrs.length, mine: mine.length },
     redRepos: repos.filter((repo) => repo.checks === "FAILURE").length,
     redPrs: myPrs.filter((row) => row.checks === "FAILURE").length,
-    queries: { ...config.account.queries },
     pool,
   };
 }
@@ -994,53 +1019,14 @@ function account(config, now) {
  */
 const demoSearch = (pool, query) => pool.filter((item) => matchesSearch(item, query, VIEWER));
 
-/**
- * One Daypack card filtered again with another search, in the demo: `loadCardSearch()` on the
- * made-up data. Nothing is fetched.
- * @param {object} account The demo account's model.
- * @param {"review" | "myPrs" | "mine"} key The card's search.
- * @param {string} query The search.
- * @returns {object} The account's model with that card's rows, count and search.
- */
-export function demoCardSearch(account, key, query) {
-  const list = { review: "reviews", myPrs: "myPrs", mine: "mine" }[key];
-  const rows = demoSearch(account.pool ?? [], query);
-  const next = {
-    ...account,
-    [list]: rows,
-    counts: { ...account.counts, [list]: rows.length },
-    queries: { ...account.queries, [key]: query },
-  };
-  if (key === "myPrs") next.redPrs = rows.filter((row) => row.checks === "FAILURE").length;
-  return next;
-}
-
 /** Each demo workspace's model, by its name. */
 const WORKSPACES = { Website: website, "Herdr core": herdrCore, Alphorn: alphorn };
 
 /**
- * One of a demo workspace's Overview cards counted again with another search, in the demo:
- * `loadWorkspaceCard()` on the made-up data. Nothing is fetched.
- * @param {object} ws The normalized workspace, with the card's edited search in place.
- * @param {object} model The workspace's model.
- * @param {"bugs" | "triage" | "customer"} key The card.
- * @returns {object} The workspace's model with that card's result and searches.
- */
-export function demoWorkspaceCard(ws, model, key) {
-  const fresh = WORKSPACES[ws.name]?.(ws, Date.now());
-  if (!fresh) return model;
-  const next = { ...model, queries: fresh.queries };
-  if (key === "bugs") next.bugs = fresh.bugs;
-  if (key === "triage") next.counts = { ...model.counts, triage: fresh.counts?.triage };
-  if (key === "customer") next.customer = fresh.customer;
-  return next;
-}
-
-/**
- * A demo workspace's model with its board's cards filtered by the workspace's Board filter, as
+ * A demo workspace's model with its board's cards filtered by the Board filter it carries, as
  * GitHub would: `loadBoardView()` on the made-up cards.
  * @param {object} model The workspace's model, as built.
- * @param {object} ws The normalized workspace.
+ * @param {object} ws The workspace, its Board filter laid over (view-state.js `withBoardFilter`).
  * @returns {object} The model, its `boardView` holding only the matching cards.
  */
 function filteredBoard(model, ws) {
@@ -1063,23 +1049,28 @@ export function demoBoardView(ws) {
 }
 
 /**
- * The whole demo model: the account and each workspace's part, as GitHub's would load.
+ * The whole demo model: the account and each workspace's part, as GitHub's would load, each
+ * board filtered by the starting Board's filter (view-state.js `boardBase`), as `loadBoards` does.
  * @param {object} config The demo settings, from `demoConfig()`.
  * @returns {object} `{ version, fetchedAt, account, workspaces, errors }`.
  */
 export function demoModel(config) {
   const now = Date.now();
+  /**
+   * One workspace's part.
+   * @param {object} ws The workspace, as the settings have it.
+   * @returns {object}
+   */
+  const part = (ws) => {
+    const base = boardBase(ws, config);
+    return WORKSPACES[ws.name] ? filteredBoard(WORKSPACES[ws.name](base, now), base) : { fetchedAt: now, errors: {} };
+  };
   return {
     version: MODEL_VERSION,
     fetchedAt: now,
     errors: {},
     account: account(config, now),
-    workspaces: Object.fromEntries(
-      config.workspaces.map((ws) => [
-        ws.name,
-        WORKSPACES[ws.name] ? filteredBoard(WORKSPACES[ws.name](ws, now), ws) : { fetchedAt: now, errors: {} },
-      ]),
-    ),
+    workspaces: Object.fromEntries(config.workspaces.map((ws) => [ws.name, part(ws)])),
   };
 }
 

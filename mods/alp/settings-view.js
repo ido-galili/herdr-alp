@@ -1,10 +1,15 @@
 // The Settings tab: every setting in ~/.config/alp/settings.json as a form, with the choices
-// read from GitHub (your repositories, boards, a board's statuses and fields, a repository's
-// workflows) and from your disk (local clones). Edits stay in a draft until Save.
+// read from GitHub (your repositories, boards, a board's statuses and fields) and from your disk
+// (local clones). Edits stay in a draft until Save.
 //
-// A side list picks the page: You (GitHub, Local folders, Claude buttons, Card filters, Files), then a
-// page per workspace, then Alp's Views and Updates (updates-view.js). The save bar stays at the
-// bottom, under the page, which scrolls; Updates has no settings to save, so it has none.
+// A side list picks the page: You (GitHub, Agents, Files), then a page per workspace, then
+// Alp's Views and Updates (updates-view.js). GitHub and Agents have tabs inside them, drawn like
+// the view bar (`tabStrip`): GitHub's Repositories (the repos in scope) and Local folders (where
+// they are cloned), Agents' Claude (the prompts its buttons type). Each page remembers its tab on
+// this computer. A workspace's page holds its repository, its board and the board's fields: what
+// each widget lists is in the widget's own settings, and each Board view's filter is the view's.
+// The save bar stays at the bottom, under the page, which scrolls; Updates has no settings to
+// save, so it has none.
 //
 // Views lists the Alp tab's views (the view bar in the header adds, renames, reorders and deletes
 // them, and saves at once) and has Restore default views, which puts back any starting view you
@@ -17,9 +22,6 @@ import {
   AUTO_SAVE_DELAY_RANGE,
   DEFAULT_ISSUE_PROMPT,
   DEFAULT_PR_PROMPT,
-  DEFAULT_QUERIES,
-  IN_FLIGHT_DEFAULT,
-  WORKSPACE_QUERY_DEFAULTS,
   inScope,
   normalizeConfig,
   normalizeWorkspace,
@@ -27,45 +29,24 @@ import {
   tildePath,
   withWorkspaceRenames,
 } from "./config.js";
-import { inFlightWords } from "./in-flight.js";
-import { summaryWords } from "./search-terms.js";
-import { boardFields, discover, findClones, guessRoles, repoDetails, saveSettings } from "./settings-data.js";
-import { Chip, Note, TextButton, Toggle, statusColor, warningColor } from "./ui.js";
+import { DEFAULT_PRIORITY_FIELD } from "./defaults.js";
+import { boardFields, discover, findClones, repoDetails, saveSettings } from "./settings-data.js";
+import { Chip, ICONS, Note, TextButton, Toggle, pressOnKey, statusColor, warningColor } from "./ui.js";
+import { BAR } from "./view-bar-model.js";
 import { UpdatesPage } from "./updates-view.js";
 import { LAYOUTS, missingStartingViews, normalizeViews, restoreDefaultViews } from "./views.js";
-import { widgetFilterRows } from "./widget-edit.js";
 
 /** A deep copy of plain JSON data. */
 const copy = (value) => JSON.parse(JSON.stringify(value));
 
-/**
- * Sets one value deep in plain JSON data, by its path.
- * @param {object} target The data; changed in place.
- * @param {(string | number)[]} path The keys down to the value.
- * @param {unknown} value The value.
- * @returns {void}
- */
-function setPath(target, path, value) {
-  let holder = target;
-  for (const key of path.slice(0, -1)) holder = holder[key] ??= {};
-  holder[path[path.length - 1]] = value;
-}
-
-/** A comma-separated field's values. */
-const splitList = (text) =>
-  text
-    .split(",")
-    .map((part) => part.trim())
-    .filter(Boolean);
-
-/** How a list setting shows in its text field. */
-const joinList = (values) => (values ?? []).join(", ");
-
 /** How many options an open dropdown lists before asking you to type to narrow it. */
 const PICKER_ROWS = 8;
 
-/** The nightly run triggers a workflow can be counted from. */
-const NIGHTLY_EVENTS = ["schedule", "workflow_dispatch", "push"];
+/** A tab's height in a page's tab strip, as the view bar's. */
+const TAB_H = 34;
+
+/** Where each page's tab is remembered, per copy: a JSON object of page key to tab key. */
+const TABS_KEY = "alp.settingsTabs";
 
 /**
  * The text fields: which part of the settings each one edits. `account` fields edit the
@@ -91,59 +72,11 @@ const FIELDS = {
     get: (ws) => ws.name,
     set: (ws, value) => (ws.name = value),
   },
-  triage: {
-    scope: "workspace",
-    get: (ws) => ws.queries.triage,
-    set: (ws, value) => (ws.queries.triage = value),
-  },
-  bugsQuery: {
-    scope: "workspace",
-    get: (ws) => ws.bugs.query,
-    set: (ws, value) => (ws.bugs.query = value),
-  },
   priorityField: {
     scope: "workspace",
-    get: (ws) => ws.bugs.priorityField,
-    set: (ws, value) => (ws.bugs.priorityField = value),
-  },
-  priorities: {
-    scope: "workspace",
-    placeholder: "Most urgent first, comma-separated",
-    get: (ws) => joinList(ws.bugs.priorities),
-    set: (ws, value) => (ws.bugs.priorities = splitList(value)),
-  },
-  spotlightLabels: {
-    scope: "workspace",
-    placeholder: "Labels that put an issue under the Milestone card's Issues",
-    get: (ws) => joinList(ws.spotlight.labels),
-    set: (ws, value) => (ws.spotlight.labels = splitList(value)),
-  },
-  featureTypes: {
-    scope: "workspace",
-    get: (ws) => joinList(ws.spotlight.featureTypes),
-    set: (ws, value) => (ws.spotlight.featureTypes = splitList(value)),
-  },
-  customer: {
-    scope: "workspace",
-    get: (ws) => ws.customer.labelMatch,
-    set: (ws, value) => (ws.customer.labelMatch = value),
-  },
-  boardView: {
-    scope: "workspace",
-    placeholder: "The board's filter syntax, such as type:Bug iteration:@current",
-    get: (ws) => ws.boardView.query,
-    set: (ws, value) => (ws.boardView.query = value),
-  },
-  excludeTypes: {
-    scope: "workspace",
-    placeholder: "Issue types left out of the team in flight",
-    get: (ws) => joinList(ws.inFlight.excludeTypes),
-    set: (ws, value) => (ws.inFlight.excludeTypes = splitList(value)),
-  },
-  nightlyBranch: {
-    scope: "workspace",
-    get: (ws) => ws.nightly?.branch ?? "",
-    set: (ws, value) => ws.nightly && (ws.nightly.branch = value),
+    placeholder: DEFAULT_PRIORITY_FIELD,
+    get: (ws) => ws.priorityField ?? DEFAULT_PRIORITY_FIELD,
+    set: (ws, value) => (ws.priorityField = value.trim() || DEFAULT_PRIORITY_FIELD),
   },
   autoSaveDelay: {
     scope: "files",
@@ -159,11 +92,42 @@ const FIELDS = {
 /** The side list's You pages, in order. */
 const ACCOUNT_PAGES = [
   { key: "github", label: "GitHub" },
-  { key: "folders", label: "Local folders" },
-  { key: "claude", label: "Claude buttons" },
-  { key: "filters", label: "Card filters" },
+  { key: "agents", label: "Agents" },
   { key: "files", label: "Files" },
 ];
+
+/**
+ * The tabs inside a page, by the page's key, in order: each `{ key, label, icon }`. A page
+ * without tabs isn't here; another tab is one more entry (and its case in `pageParts`).
+ */
+const PAGE_TABS = {
+  github: [
+    { key: "repos", label: "Repositories", icon: ICONS.github },
+    { key: "folders", label: "Local folders", icon: ICONS.folder },
+  ],
+  agents: [{ key: "claude", label: "Claude", icon: ICONS.claude }],
+};
+
+/** The pages of earlier Alps, by their key: the page and tab they are now. */
+const MOVED_PAGES = {
+  folders: ["github", "folders"],
+  claude: ["agents", "claude"],
+  filters: ["github", "repos"],
+};
+
+/**
+ * The tab each page showed last in this copy, from localStorage.
+ * @returns {Record<string, string>} Tab keys by page key; empty when none is remembered.
+ */
+function rememberedTabs() {
+  try {
+    const tabs = JSON.parse(localStorage.getItem(TABS_KEY) ?? "{}");
+    return tabs && typeof tabs === "object" && !Array.isArray(tabs) ? tabs : {};
+  } catch (error) {
+    console.log(`alp: Settings' tabs not read: ${error}`);
+    return {};
+  }
+}
 
 /** The Files editor's auto save choices, as the Files page offers them. */
 const AUTO_SAVE_CHOICES = [
@@ -226,15 +190,6 @@ export class SettingsForm {
     this.inputs.autoSaveDelay.set_step(100);
     this.inputs.autoSaveDelay.set_min(AUTO_SAVE_DELAY_RANGE.min);
     this.inputs.autoSaveDelay.set_max(AUTO_SAVE_DELAY_RANGE.max);
-    /** Opens the filter dialog on a Card filters row; set by the view: `(row, cx) => void`. */
-    this.onEditFilter = null;
-    /**
-     * Opens the filter dialog on a saved layout's widget, from its Card filters row; set by the
-     * view: `(row, cx) => void`, with `row` from `widgetFilterRows()`. Its Save writes the
-     * widget's search into its layout (widget-edit.js's `withWidgetSearch`) and then calls
-     * `widgetFilterSaved`. Unset, those rows have no Edit button.
-     */
-    this.onEditWidgetFilter = null;
     this.draft = null;
     this.saved = null;
     this.snapshot = null;
@@ -254,10 +209,8 @@ export class SettingsForm {
     this.page = "github";
     /** The Updates page, which edits no settings: it has its own buttons and no save bar. */
     this.updates = new UpdatesPage();
-    /** The folded sections that are open, by key: the board's columns start open. */
-    this.folds = new Set(["board"]);
-    /** Whether the status table shows its extra columns. */
-    this.moreStatus = false;
+    /** The tab each page with tabs shows (`PAGE_TABS`), by the page's key, as this copy last left it. */
+    this.tabs = rememberedTabs();
     /** Set when the page changes, so the view scrolls it back to its top. */
     this.scrollTop = false;
   }
@@ -325,19 +278,16 @@ export class SettingsForm {
 
   /**
    * Shows a workspace's page by its name, and optionally opens one of its dropdowns, such as the
-   * board picker ("ws-board"), and unfolds one of its sections alone, such as "nightly". Unsaved
-   * edits stay.
+   * board picker ("ws-board"). Unsaved edits stay.
    * @param {string} name The workspace's name.
-   * @param {{ picker?: string, section?: string }} [options] The dropdown to open and the section to unfold.
+   * @param {{ picker?: string }} [options] The dropdown to open.
    * @returns {boolean} Whether the draft has that workspace.
    */
-  showWorkspace(name, { picker, section } = {}) {
+  showWorkspace(name, { picker } = {}) {
     const index = this.draft?.workspaces.findIndex((ws) => ws.name === name) ?? -1;
     if (index < 0) return false;
     this.turnTo("workspace", index);
     this.open = picker ?? null;
-    // Only that section unfolded, so it shows right under the board picker.
-    if (section) this.folds = new Set([section]);
     return true;
   }
 
@@ -358,14 +308,48 @@ export class SettingsForm {
   }
 
   /**
-   * Shows one of the You pages.
-   * @param {string} page One of ACCOUNT_PAGES' keys.
-   * @param {object} cx The context, to redraw.
+   * Shows one of the You pages, on one of its tabs when `tab` names one, else on the tab it
+   * showed last. A page of an earlier Alp ("folders", "claude", "filters") shows the page and tab
+   * it is now.
+   * @param {string} page One of ACCOUNT_PAGES' keys, "views" or "updates".
+   * @param {object} [cx] The context, to redraw.
+   * @param {string} [tab] One of the page's tabs (`PAGE_TABS`).
    * @returns {void}
    */
-  showPage(page, cx) {
-    this.turnTo(page);
-    cx.notify();
+  showPage(page, cx, tab) {
+    const [now, moved] = MOVED_PAGES[page] ?? [page, tab];
+    this.turnTo(now);
+    if (moved) this.pickTab(now, moved);
+    cx?.notify();
+  }
+
+  /**
+   * The tab a page shows: the one picked last, else its first. Null for a page without tabs.
+   * @param {string} page The page's key.
+   * @returns {string | null}
+   */
+  tabOf(page) {
+    const tabs = PAGE_TABS[page];
+    if (!tabs) return null;
+    return tabs.some((tab) => tab.key === this.tabs[page]) ? this.tabs[page] : tabs[0].key;
+  }
+
+  /**
+   * Shows one of a page's tabs and remembers it for this copy.
+   * @param {string} page The page's key.
+   * @param {string} tab The tab's key.
+   * @returns {void}
+   */
+  pickTab(page, tab) {
+    if (!PAGE_TABS[page]?.some((each) => each.key === tab)) return;
+    this.tabs = { ...this.tabs, [page]: tab };
+    this.open = null;
+    this.inputs.filter.set_value("");
+    try {
+      localStorage.setItem(TABS_KEY, JSON.stringify(this.tabs));
+    } catch (error) {
+      console.log(`alp: Settings' tab not remembered: ${error}`);
+    }
   }
 
   /** The workspace shown, or null on a You page. */
@@ -520,33 +504,15 @@ export class SettingsForm {
   }
 
   /**
-   * Takes the board's statuses, in board order. Roles already set keep where the names still
-   * exist; a workspace with none of them gets them guessed from the names. (A `notStarted` an
-   * older file holds is kept as it is and not used.)
+   * Takes the board's statuses, in board order: the Board's columns and the widgets' status groups
+   * follow them, and the widgets guess from their names which mean in flight, not started, done
+   * and on hold (defaults.js `guessRoles`).
+   * @param {object} ws The workspace's draft.
+   * @returns {void}
    */
   useBoardStatuses(ws) {
     const options = this.boardStatuses(ws);
-    if (!options) return;
-    const kept = (values) => values.filter((value) => options.includes(value));
-    const guess = guessRoles(options);
-    const known = kept(ws.inFlight.statuses).length;
-    ws.statuses = [...options];
-    ws.inFlight.statuses = known ? kept(ws.inFlight.statuses) : guess.inFlight;
-    ws.mineHidden = known ? kept(ws.mineHidden) : guess.mineHidden;
-    if (!options.includes(ws.spotlight.holdStatus)) ws.spotlight.holdStatus = guess.holdStatus;
-  }
-
-  /**
-   * Sets a status's role: "in-flight" or "other".
-   * @param {object} ws The workspace's draft.
-   * @param {string} status The status.
-   * @param {"in-flight" | "other"} role The role.
-   * @returns {void}
-   */
-  setRole(ws, status, role) {
-    const inFlight = ws.inFlight.statuses.filter((value) => value !== status);
-    if (role === "in-flight") inFlight.push(status);
-    ws.inFlight.statuses = ws.statuses.filter((value) => inFlight.includes(value));
+    if (options) ws.statuses = [...options];
   }
 
   /**
@@ -595,131 +561,6 @@ export class SettingsForm {
       this.saving = false;
       cx.notify();
     });
-  }
-
-  // --- card filters ----------------------------------------------------------------------------
-
-  /**
-   * Every card's filter, as Card filters lists them: your three lists, then each workspace's
-   * Open bugs and Triage bugs (with a repository) and Team in flight (with a board). Each row
-   * reads the draft.
-   * @returns {{ id: string, key: string, workspace: string | null, group: string, groupKey: string,
-   *   label: string, value: string, saved: string, fallback: string, path: (string | number)[] }[]}
-   *   `workspace` is the workspace's name (null for your lists'), `saved` the file's value,
-   *   `fallback` the default and `path` where the settings keep it.
-   */
-  filterRows() {
-    if (!this.draft) return [];
-    const file = this.saved ? JSON.parse(this.saved) : { account: { queries: {} }, workspaces: [] };
-    const account = this.draft.account;
-    const rows = [
-      ["review", "Waiting for your review"],
-      ["myPrs", "Your open PRs"],
-      ["mine", "Your issues"],
-    ].map(([key, label]) => ({
-      id: `stf-${key}`,
-      key,
-      workspace: null,
-      group: "Your GitHub",
-      groupKey: "daypack",
-      label,
-      value: account.queries[key] ?? DEFAULT_QUERIES[key],
-      saved: file.account?.queries?.[key] ?? DEFAULT_QUERIES[key],
-      fallback: DEFAULT_QUERIES[key],
-      path: ["account", "queries", key],
-    }));
-    this.draft.workspaces.forEach((ws, index) => {
-      if (!ws.repo) return;
-      const before = file.workspaces?.[index];
-      const row = (key, label, value, saved, path) => ({
-        id: `stf-ws${index}-${key}`,
-        key,
-        workspace: ws.name,
-        group: ws.name || "Unnamed",
-        groupKey: `ws${index}`,
-        label,
-        value,
-        saved: saved ?? WORKSPACE_QUERY_DEFAULTS[key],
-        fallback: WORKSPACE_QUERY_DEFAULTS[key],
-        path: ["workspaces", index, ...path],
-      });
-      rows.push(row("bugs", "Open bugs", ws.bugs.query, before?.bugs?.query, ["bugs", "query"]));
-      rows.push(row("triage", "Triage bugs", ws.queries.triage, before?.queries?.triage, ["queries", "triage"]));
-    });
-    // Team in flight, on every workspace with a board.
-    this.draft.workspaces.forEach((ws, index) => {
-      if (!ws.board) return;
-      const before = file.workspaces?.[index];
-      rows.push({
-        id: `stf-ws${index}-inFlight`,
-        key: "inFlight",
-        workspace: ws.name,
-        group: ws.name || "Unnamed",
-        groupKey: `ws${index}`,
-        label: "Team in flight",
-        value: ws.inFlight.filter ?? IN_FLIGHT_DEFAULT,
-        saved: before?.inFlight?.filter ?? IN_FLIGHT_DEFAULT,
-        fallback: IN_FLIGHT_DEFAULT,
-        path: ["workspaces", index, "inFlight", "filter"],
-      });
-    });
-    return rows;
-  }
-
-  /**
-   * Takes a filter the filter dialog saved from one row: the row's value in the draft and, when
-   * it was written (or in the demo), in the saved settings and the file's text too, so the Save
-   * bar doesn't count it as unsaved. The rest of the draft stays as it was.
-   * @param {string} id The row's id, from `filterRows()`.
-   * @param {string} value The search saved.
-   * @param {string | null} written The file's text after the write, or null when nothing was written.
-   * @returns {void}
-   */
-  filterSaved(id, value, written) {
-    const row = this.filterRows().find((entry) => entry.id === id);
-    if (!row) return;
-    setPath(this.draft, row.path, value);
-    if (written === null && !this.demo) return;
-    const saved = JSON.parse(this.saved);
-    setPath(saved, row.path, value);
-    this.saved = JSON.stringify(saved);
-    if (written !== null) this.snapshot = written;
-  }
-
-  /**
-   * Card filters' rows for the saved dashboard layouts: each widget whose source is a search or a
-   * board filter, by dashboard and scope. A saved layout keeps its own searches, so the rows
-   * above (which fill the default layouts) don't reach these.
-   * @returns {object[]} The rows, as widget-edit.js's `widgetFilterRows` gives them.
-   */
-  widgetFilterRows() {
-    if (!this.draft) return [];
-    return widgetFilterRows(this.draft, this.saved ? JSON.parse(this.saved) : null);
-  }
-
-  /**
-   * Takes a search the filter dialog saved for a saved layout's widget: the widget's search (or
-   * board filter) in the draft and, when it was written (or in the demo), in the saved settings
-   * and the file's text, so the Save bar doesn't count it as unsaved.
-   * @param {string} id The row's id, from `widgetFilterRows()`.
-   * @param {string} value The search saved.
-   * @param {string | null} written The file's text after the write, or null when nothing was written.
-   * @returns {void}
-   */
-  widgetFilterSaved(id, value, written) {
-    const row = this.widgetFilterRows().find((entry) => entry.id === id);
-    if (!row) return;
-    /** Writes the search into a settings object's copy of the widget, when it has one. */
-    const put = (settings) => {
-      const widget = settings?.dashboards?.[row.viewId]?.[row.scopeKey]?.find((each) => each?.id === row.widgetId);
-      if (widget?.source) widget.source[row.field] = value;
-    };
-    put(this.draft);
-    if (written === null && !this.demo) return;
-    const saved = JSON.parse(this.saved);
-    put(saved);
-    this.saved = JSON.stringify(saved);
-    if (written !== null) this.snapshot = written;
   }
 
   /** Toggles a picker open or shut, clearing its filter. */
@@ -818,7 +659,7 @@ export class SettingsForm {
   }
 
   /**
-   * The side list: You (GitHub, Local folders, Claude buttons, Card filters, Files), then each workspace
+   * The side list: You (GitHub, Agents, Files), then each workspace
    * and "+ Add workspace"; at its foot, Reload choices.
    * @param {object} t The theme.
    * @returns {object} The list.
@@ -882,18 +723,69 @@ export class SettingsForm {
   pageParts(t) {
     const ws = this.workspace();
     if (ws) return this.workspacePage(t, ws);
-    if (this.page === "folders") return [this.pageTitle(t, "Local folders"), this.foldersSection(t)];
-    if (this.page === "claude") return [this.pageTitle(t, "Claude buttons"), this.claudeSection(t)];
-    if (this.page === "filters") return [this.pageTitle(t, "Card filters"), this.filtersSection(t)];
+    if (this.page === "agents") return [this.pageTitle(t, "Agents"), this.tabStrip(t, "agents"), this.claudeSection(t)];
     if (this.page === "files") return [this.pageTitle(t, "Files"), this.filesSection(t)];
     if (this.page === "views") return [this.pageTitle(t, "Views"), this.viewsSection(t)];
     if (this.page === "updates") return this.updates.parts(t, this);
     return [
-      this.pageTitle(t, "Your GitHub", [
+      this.pageTitle(t, "GitHub", [
         Chip(this.discovery ? `signed in as ${this.discovery.login}` : "gh", { color: t.dim }),
       ]),
-      this.githubSection(t),
+      this.tabStrip(t, "github"),
+      this.tabOf("github") === "folders" ? this.foldersSection(t) : this.githubSection(t),
     ];
+  }
+
+  /**
+   * A page's tabs (`PAGE_TABS`), drawn like the view bar: each its icon and label, the one shown
+   * underlined in the accent, over a line the width of the page. A click shows that tab and
+   * remembers it for this copy.
+   * @param {object} t The theme.
+   * @param {string} page The page's key.
+   * @returns {object} The strip.
+   */
+  tabStrip(t, page) {
+    const current = this.tabOf(page);
+    return h_flex()
+      .id(`st-tabs-${page}`)
+      .w_full()
+      .flex_none()
+      .gap(BAR.gap)
+      .border_b_1()
+      .border_color(t.border)
+      .children(
+        (PAGE_TABS[page] ?? []).map((tab) => {
+          const active = tab.key === current;
+          return h_flex()
+            .id(`st-tab-${page}-${tab.key}`)
+            .flex_none()
+            .h(TAB_H)
+            .px(BAR.pad)
+            .gap(BAR.inner)
+            .items_center()
+            .border_b_2()
+            .border_color(active ? t.accent : "#00000000")
+            .text_size(12.5)
+            .font_medium()
+            .cursor_pointer()
+            .text_color(active ? t.foreground : t.muted)
+            .hover((style) => style.text_color(t.foreground))
+            .tab_index(0)
+            .on_key_down(
+              pressOnKey((cx) => {
+                this.pickTab(page, tab.key);
+                cx.notify();
+              }),
+            )
+            .on_click((_event, cx) => {
+              cx.stop_propagation();
+              this.pickTab(page, tab.key);
+              cx.notify();
+            })
+            .child(svg(tab.icon).size(BAR.icon).flex_none())
+            .child(tab.label);
+        }),
+      );
   }
 
   /**
@@ -1403,8 +1295,17 @@ export class SettingsForm {
     });
   }
 
-  /** One repository and its folder, or a clone found for it, with what can be done about it. */
-  folderRow(t, repo, folder, found) {
+  /**
+   * One repository and its folder, or a clone found for it, with what can be done about it.
+   * @param {object} t The theme.
+   * @param {string} repo `owner/name`.
+   * @param {string | null} folder The folder set, or null.
+   * @param {string | null} found A clone found for it, when no folder is set.
+   * @param {{ named?: boolean }} [options] `named`: the repository's name leads the row (false on
+   *   its workspace's page, which names it already).
+   * @returns {object} The row.
+   */
+  folderRow(t, repo, folder, found, { named = true } = {}) {
     const account = this.draft.account;
     return h_flex()
       .id(`st-folder-row-${repo}`)
@@ -1415,7 +1316,9 @@ export class SettingsForm {
       .items_center()
       .rounded(6)
       .hover((style) => style.bg(t.hover))
-      .child(div().w(260).flex_none().truncate().text_size(12).text_color(t.foreground).child(repo))
+      .when(named, (el) =>
+        el.child(div().w(260).flex_none().truncate().text_size(12).text_color(t.foreground).child(repo)),
+      )
       .child(
         div()
           .flex_1()
@@ -1555,7 +1458,7 @@ export class SettingsForm {
   }
 
   /**
-   * The Claude buttons page: the prompt typed on an issue and on a PR.
+   * Agents › Claude: the prompt its buttons type on an issue and on a PR.
    * @param {object} t The theme.
    * @returns {object} The page's body.
    */
@@ -1731,195 +1634,24 @@ export class SettingsForm {
       );
   }
 
-  /**
-   * The Card filters page: every card's filter in one list, grouped by where the card is, each
-   * with its summary, its search and an Edit button that opens the filter dialog, the same one
-   * the cards open. The dialog's Save writes that one filter to the file at once, as on the
-   * cards; it doesn't wait for the Save bar. Under them, each edited dashboard layout's widget
-   * searches, by dashboard and scope (`widgetFilterRows`), with Edit when the view set
-   * `onEditWidgetFilter`.
-   * @param {object} t The theme.
-   * @returns {object} The page's body.
-   */
-  filtersSection(t) {
-    const rows = this.filterRows();
-    const groups = [...new Set(rows.map((row) => row.groupKey))];
-    const widgetRows = this.widgetFilterRows();
-    const layouts = [...new Set(widgetRows.map((row) => row.groupKey))];
-    /** A row's filter in words; Team in flight's, and a board widget's, are in the Board's syntax. */
-    const wordsOf = (row) => (row.key === "inFlight" || row.board ? inFlightWords(row.value) : summaryWords(row.value));
-    const line = (row) => {
-      const unsaved = row.value !== row.saved;
-      const widget = Boolean(row.widgetId);
-      const color = unsaved ? warningColor(t) : widget || row.value === row.fallback ? t.muted : t.accent;
-      const edit = widget ? this.onEditWidgetFilter : this.onEditFilter;
-      return h_flex()
-        .h(30)
-        .gap(12)
-        .items_center()
-        .child(div().flex_none().w(180).truncate().text_size(12).text_color(t.foreground).child(row.label))
-        .child(
-          div()
-            .flex_none()
-            .max_w(280)
-            .truncate()
-            .text_size(11.5)
-            .text_color(color)
-            .child(unsaved ? `${wordsOf(row)} · not saved yet` : wordsOf(row)),
-        )
-        .child(
-          div()
-            .flex_1()
-            .min_w(0)
-            .truncate()
-            .text_size(11.5)
-            .text_color(t.dim)
-            .child(row.value || "(empty)"),
-        )
-        .when(Boolean(edit), (el) =>
-          el.child(
-            TextButton(`${row.id}-edit`, "Edit", (cx) => edit?.(row, cx), {
-              tooltip: `Change what ${row.label} shows`,
-            }),
-          ),
-        );
-    };
-    return v_flex()
-      .gap(14)
-      .child(
-        Note(
-          "What each card lists, as a GitHub search. The Overview's cards open the same filter from their corner. " +
-            "Its Save writes that filter at once. The workspace cards add their repository.",
-        ),
-      )
-      .children(
-        groups.map((key) => {
-          const members = rows.filter((row) => row.groupKey === key);
-          return v_flex().gap(2).child(this.heading(t, members[0].group)).children(members.map(line));
-        }),
-      )
-      .when(!this.draft.workspaces.some((ws) => ws.repo || ws.board), (el) =>
-        el.child(
-          Note(
-            "A workspace with a repository adds its Open bugs and Triage bugs here; one with a board, its Team in flight.",
-          ),
-        ),
-      )
-      .when(layouts.length > 0, (el) =>
-        el
-          .child(
-            Note(
-              "Edited dashboards keep their own searches: the filters above fill only the layouts you haven't edited. " +
-                "Each widget's search is here, by dashboard; its Save writes that widget at once.",
-            ),
-          )
-          .children(
-            layouts.map((key) => {
-              const members = widgetRows.filter((row) => row.groupKey === key);
-              return v_flex().gap(2).child(this.heading(t, members[0].group)).children(members.map(line));
-            }),
-          ),
-      );
-  }
-
   // --- workspaces ------------------------------------------------------------------------------
 
   /**
-   * A section that folds: a header with its title and, folded, a one-line summary of what it is
-   * set to; open, its body under the header.
-   * @param {object} t The theme.
-   * @param {string} key The section's key in `folds`.
-   * @param {string} title The section's title.
-   * @param {string} summary What it is set to, in a line.
-   * @param {() => object} body Draws the body, called only while open.
-   * @returns {object} The section.
-   */
-  fold(t, key, title, summary, body) {
-    const open = this.folds.has(key);
-    return v_flex()
-      .w_full()
-      .rounded(9)
-      .border_1()
-      .border_color(t.border)
-      .bg(t.background)
-      .child(
-        h_flex()
-          .id(`st-fold-${key}`)
-          .h(36)
-          .px(12)
-          .gap(10)
-          .items_center()
-          .rounded(8)
-          .cursor_pointer()
-          .hover((style) => style.bg(t.hover))
-          .on_click((_event, cx) => {
-            cx.stop_propagation();
-            if (open) this.folds.delete(key);
-            else this.folds.add(key);
-            this.open = null;
-            cx.notify();
-          })
-          .child(
-            div()
-              .flex_none()
-              .w(10)
-              .text_size(11.5)
-              .text_color(t.dim)
-              .child(open ? "▾" : "▸"),
-          )
-          .child(div().flex_none().text_size(12.5).font_semibold().text_color(t.foreground).child(title))
-          .when(!open, (el) => el.child(div().min_w(0).truncate().text_size(11.5).text_color(t.dim).child(summary))),
-      )
-      .when(open, (el) => el.child(v_flex().px(12).pt(4).pb(12).gap(10).child(body())));
-  }
-
-  /**
-   * One workspace's page: its title, name, repository and board, then its sections, folded:
-   * Board columns (open at first), Nightly, Bugs and triage, Milestone issues and Customer issues, and
-   * "Remove this workspace" last.
+   * One workspace's page: its name, repository and the repository's local folder, its project
+   * board with the board's Status and Iteration fields and its statuses, and the issue field
+   * read as the priority; "Remove this workspace" last. What its widgets list and what a Board
+   * view shows are each widget's and each view's own.
    * @param {object} t The theme.
    * @param {object} ws The workspace.
    * @returns {object[]} The page's parts.
    */
   workspacePage(t, ws) {
-    const details = ws.repo ? this.details[ws.repo] : null;
-    const parts = [this.pageTitle(t, `Workspace: ${ws.name || "Unnamed"}`), this.workspaceForm(t, ws)];
-    if (ws.board) {
-      const shown = ws.boardView.statuses.length;
-      parts.push(
-        this.fold(
-          t,
-          "board",
-          "Board columns",
-          shown
-            ? `${shown} of ${counted(ws.statuses.length, "status", "statuses")} on the board`
-            : "every status with an item on the board",
-          () => this.boardSection(t, ws),
-        ),
-      );
-    }
-    if (ws.repo) {
-      const nightly = ws.nightly
-        ? `${ws.nightly.workflow} on ${ws.nightly.branch} · ${ws.nightly.checks.length ? counted(ws.nightly.checks.length, "check") : "the run's result"}`
-        : "No nightly workflow";
-      const priorities = ws.bugs.priorities;
-      const bugs = [
-        priorities.length ? `${priorities[0]}–${priorities[priorities.length - 1]}` : "No priorities",
-        `triage: ${summaryWords(ws.queries.triage)}`,
-      ].join(" · ");
-      const labels = ws.spotlight.labels.length;
-      const spotlight = `${labels ? counted(labels, "label") : "no labels"} · ${ws.spotlight.featureTypes.join(", ") || "no feature types"}`;
-      const customer = ws.customer.labelMatch ? `labels containing "${ws.customer.labelMatch}"` : "No customer label";
-      parts.push(
-        this.fold(t, "nightly", "Nightly", nightly, () => this.nightlySection(t, ws, details)),
-        this.fold(t, "bugs", "Bugs and triage", bugs, () => this.bugsSection(t, ws)),
-        this.fold(t, "spotlight", "Milestone issues", spotlight, () => this.spotlightSection(t, ws)),
-        this.fold(t, "customer", "Customer issues", customer, () =>
-          this.field(t, "Label contains", this.text(t, "customer"), "Open issues with a label that contains this"),
-        ),
-      );
-    }
-    parts.push(
+    return [
+      this.pageTitle(t, `Workspace: ${ws.name || "Unnamed"}`),
+      this.workspaceForm(t, ws),
+      Note(
+        "What each widget lists is in its own settings (Edit on the Overview), and each Board view's filter is the view's.",
+      ),
       h_flex()
         .pt(6)
         .child(
@@ -1939,8 +1671,7 @@ export class SettingsForm {
             })
             .child(this.removeArmed ? "Click again to remove this workspace" : "Remove this workspace"),
         ),
-    );
-    return parts;
+    ];
   }
 
   /** The repository options: active ones first, archived last. */
@@ -2003,7 +1734,8 @@ export class SettingsForm {
   }
 
   /**
-   * A workspace's name, repository and project board.
+   * A workspace's fields: its name, repository, the repository's local folder, project board,
+   * the board's fields and statuses, and the priority field.
    * @param {object} t The theme.
    * @param {object} ws The workspace.
    * @returns {object} The fields.
@@ -2023,11 +1755,11 @@ export class SettingsForm {
               ws.name = repo.split("/")[1];
               this.inputs.name.set_value(ws.name);
             }
-            if (ws.nightly && !repo) ws.nightly = null;
           }),
-          "Milestones, bugs, triage, customer issues and nightly come from it.",
+          "Milestones, bugs, triage and workflows come from it.",
         ),
       )
+      .when(Boolean(ws.repo), (el) => el.child(this.field(t, "Local folder", this.workspaceFolder(t, ws.repo))))
       .child(
         this.field(
           t,
@@ -2037,55 +1769,74 @@ export class SettingsForm {
           ),
           "Statuses, iterations and the team in flight come from it.",
         ),
+      )
+      .when(Boolean(ws.board), (el) => el.child(this.boardFields(t, ws)))
+      .child(
+        this.field(
+          t,
+          "Priority field",
+          this.text(t, "priorityField"),
+          "The issue field read as an issue's priority: Open bugs counts by it, tables sort by it.",
+        ),
       );
   }
 
   /**
-   * Board columns: how each status reads and whether the Board shows it, then the board's status
-   * and iteration fields and the in-flight and Board tab settings.
+   * A repository's local clone on its workspace's page: the folder set (Change, ×), a clone found
+   * for it (Use), or Choose…. The same folders as GitHub › Local folders.
    * @param {object} t The theme.
-   * @param {object} ws The workspace.
-   * @returns {object} The section's body.
+   * @param {string} repo `owner/name`.
+   * @returns {object} The row.
    */
-  boardSection(t, ws) {
+  workspaceFolder(t, repo) {
+    const folder = this.draft.account.folders[repo] ?? null;
+    const found = folder ? null : (this.clones?.[repo] ?? null);
+    if (folder || found) return this.folderRow(t, repo, folder, found, { named: false });
+    return h_flex()
+      .gap(10)
+      .items_center()
+      .child(div().text_size(11.5).text_color(t.dim).child("None: Claude tabs open in the space's folder"))
+      .child(TextButton(`st-ws-folder-${repo}`, "Choose…", (cx) => this.chooseFolder(repo, cx)));
+  }
+
+  /**
+   * A board's fields on its workspace's page: the Status field (when the board has more than
+   * one), the Iteration field, and the board's statuses in its order, which the Board's columns
+   * and the widgets' status groups follow, with "Use the board's statuses" when they changed.
+   * @param {object} t The theme.
+   * @param {object} ws The workspace, with a board.
+   * @returns {object} The fields.
+   */
+  boardFields(t, ws) {
     const fields = this.fields[boardKey(ws.board)];
-    const options = this.boardStatuses(ws);
-    const differs = options && JSON.stringify(options) !== JSON.stringify(ws.statuses);
     const section = v_flex().gap(10);
-    if (!fields || fields.loading) return section.child(Note("Reading the board's fields…"));
+    if (!fields || fields.loading)
+      return section.child(this.field(t, "Board fields", Note("Reading the board's fields…")));
     if (fields.error) {
       return section.child(
         Note(`${fields.error}. The board needs gh's read:project scope: gh auth refresh -s read:project`, t.blocked),
       );
     }
-    return section
-      .when(Boolean(differs), (el) =>
-        el.child(
+    const options = this.boardStatuses(ws);
+    const differs = options && JSON.stringify(options) !== JSON.stringify(ws.statuses);
+    const statuses = h_flex()
+      .flex_wrap()
+      .gap(6)
+      .children(
+        ws.statuses.map((status, index) =>
           h_flex()
-            .gap(8)
+            .id(`st-status-${index}`)
+            .h(22)
+            .px(8)
+            .gap(6)
             .items_center()
-            .child(Note("The board's statuses differ from these.", warningColor(t)))
-            .child(
-              TextButton("st-use-statuses", "Use the board's statuses", (cx) => {
-                this.useBoardStatuses(ws);
-                cx.notify();
-              }),
-            ),
+            .rounded(6)
+            .bg(t.hover)
+            .child(div().size(7).rounded(4).bg(statusColor(t, status)))
+            .child(div().text_size(11.5).text_color(t.foreground).child(status)),
         ),
-      )
-      .child(this.statusTable(t, ws))
-      .child(
-        h_flex().child(
-          TextButton(
-            "st-more-status",
-            this.moreStatus ? "Fewer per-status options" : "More per-status options…",
-            (cx) => {
-              this.moreStatus = !this.moreStatus;
-              cx.notify();
-            },
-          ),
-        ),
-      )
+      );
+    return section
       .when(fields.selects.length > 1, (el) =>
         el.child(
           this.field(
@@ -2124,223 +1875,29 @@ export class SettingsForm {
           ),
         ),
       )
-      .child(this.field(t, "Leave out of in flight", this.text(t, "excludeTypes")))
-      .child(this.field(t, "Board tab filter", this.text(t, "boardView")));
-  }
-
-  /**
-   * One row per status: what it means and whether the Board shows it; with "More per-status
-   * options", whether Your issues hides it and which one means on hold.
-   * @param {object} t The theme.
-   * @param {object} ws The workspace.
-   * @returns {object} The table.
-   */
-  statusTable(t, ws) {
-    const role = (status) => (ws.inFlight.statuses.includes(status) ? "in-flight" : "other");
-    const roles = [
-      { value: "in-flight", label: "In flight", tooltip: "Listed in the team in flight" },
-      { value: "other", label: "Other" },
-    ];
-    return v_flex()
-      .gap(2)
-      .child(
-        h_flex()
-          .gap(12)
-          .px(6)
-          .text_size(11.5)
-          .text_color(t.dim)
-          .child(div().w(150).child("Status"))
-          .child(div().w(230).child("Means"))
-          .child(div().w(100).child("Show on board"))
-          .when(this.moreStatus, (el) =>
-            el.child(div().w(130).child("Hide in Your issues")).child(div().child("On hold")),
-          ),
-      )
-      .children(
-        ws.statuses.map((status, index) =>
-          h_flex()
-            .id(`st-status-${index}`)
-            .gap(12)
-            .px(6)
-            .h(28)
-            .items_center()
-            .rounded(6)
-            .hover((style) => style.bg(t.hover))
-            .child(
-              h_flex()
-                .w(150)
-                .gap(6)
-                .items_center()
-                .child(div().size(7).rounded(4).bg(statusColor(t, status)))
-                .child(div().min_w(0).truncate().text_size(12).text_color(t.foreground).child(status)),
-            )
-            .child(
-              div()
-                .w(230)
-                .child(
-                  this.pills(t, `st-role-${index}`, roles, role(status), (value, cx) => {
-                    this.setRole(ws, status, value);
-                    cx.notify();
-                  }),
-                ),
-            )
-            .child(
-              h_flex()
-                .w(100)
-                .child(
-                  this.check(
-                    t,
-                    `st-board-${index}`,
-                    ws.boardView.statuses.includes(status),
-                    (cx) => {
-                      ws.boardView.statuses = ws.boardView.statuses.includes(status)
-                        ? ws.boardView.statuses.filter((value) => value !== status)
-                        : ws.statuses.filter((value) => value === status || ws.boardView.statuses.includes(value));
-                      cx.notify();
-                    },
-                    { tooltip: "A column on the Board tab. With none ticked, every status that holds an item" },
-                  ),
-                ),
-            )
-            .when(this.moreStatus, (el) =>
-              el
-                .child(
-                  h_flex()
-                    .w(130)
-                    .child(
-                      this.check(t, `st-hide-${index}`, ws.mineHidden.includes(status), (cx) => {
-                        ws.mineHidden = ws.mineHidden.includes(status)
-                          ? ws.mineHidden.filter((value) => value !== status)
-                          : ws.statuses.filter((value) => value === status || ws.mineHidden.includes(value));
-                        cx.notify();
-                      }),
-                    ),
-                )
-                .child(
-                  this.check(
-                    t,
-                    `st-hold-${index}`,
-                    ws.spotlight.holdStatus === status,
-                    (cx) => {
-                      ws.spotlight.holdStatus = ws.spotlight.holdStatus === status ? "" : status;
-                      cx.notify();
-                    },
-                    { tooltip: "The Milestone card lists these issues apart, under this status" },
-                  ),
-                ),
-            ),
-        ),
-      );
-  }
-
-  /**
-   * Nightly: the workflow whose runs the nightly tile shows, its branch, the runs that count and
-   * the checks.
-   * @param {object} t The theme.
-   * @param {object} ws The workspace.
-   * @param {object | null} details The repository's details, once read.
-   * @returns {object} The section's body.
-   */
-  nightlySection(t, ws, details) {
-    const workflows = details?.workflows ?? [];
-    const workflowOptions = [
-      { value: null, label: "None", sub: "no nightly tile" },
-      ...workflows.map((workflow) => ({ value: workflow.file, label: workflow.name, sub: workflow.file })),
-    ];
-    if (ws.nightly && !workflows.some((workflow) => workflow.file === ws.nightly.workflow)) {
-      workflowOptions.push({ value: ws.nightly.workflow, label: ws.nightly.workflow });
-    }
-    return v_flex()
-      .gap(10)
-      .when(Boolean(details?.loading), (el) => el.child(Note("Reading the repository's workflows…")))
       .child(
         this.field(
           t,
-          "Workflow",
-          this.picker(t, "ws-nightly", ws.nightly?.workflow ?? null, workflowOptions, (file) => {
-            ws.nightly = file
-              ? {
-                  workflow: file,
-                  branch: ws.nightly?.branch || details?.branch || "main",
-                  events: ws.nightly?.events ?? ["schedule", "workflow_dispatch"],
-                  checks: ws.nightly?.workflow === file ? ws.nightly.checks : [],
-                }
-              : null;
-            this.inputs.nightlyBranch.set_value(ws.nightly?.branch ?? "");
-          }),
-        ),
-      )
-      .when(Boolean(ws.nightly), (el) =>
-        el
-          .child(this.field(t, "Branch", this.text(t, "nightlyBranch")))
-          .child(
-            this.field(
-              t,
-              "Runs that count",
-              h_flex()
-                .gap(6)
-                .children(
-                  NIGHTLY_EVENTS.map((event) =>
-                    Toggle(`st-event-${event}`, event, ws.nightly.events.includes(event), (cx) => {
-                      ws.nightly.events = ws.nightly.events.includes(event)
-                        ? ws.nightly.events.filter((value) => value !== event)
-                        : [...ws.nightly.events, event];
+          "Statuses",
+          v_flex()
+            .gap(6)
+            .child(statuses)
+            .when(Boolean(differs), (el) =>
+              el.child(
+                h_flex()
+                  .gap(8)
+                  .items_center()
+                  .child(Note("The board's statuses differ from these.", warningColor(t)))
+                  .child(
+                    TextButton("st-use-statuses", "Use the board's statuses", (cx) => {
+                      this.useBoardStatuses(ws);
                       cx.notify();
                     }),
                   ),
-                ),
-            ),
-          )
-          .child(
-            this.field(
-              t,
-              "Checks",
-              Note(
-                ws.nightly.checks.length
-                  ? ws.nightly.checks.map((check) => check.name).join(" · ")
-                  : "None: the tile shows the run's overall result.",
               ),
-              "One row per job or step: edit them in settings.json (see settings.example.json).",
             ),
-          ),
-      );
-  }
-
-  /**
-   * Bugs and triage: the Open bugs search, the field and priorities they are counted by, and the
-   * Triage bugs search.
-   * @param {object} t The theme.
-   * @param {object} ws The workspace.
-   * @returns {object} The section's body.
-   */
-  bugsSection(t, ws) {
-    return v_flex()
-      .gap(10)
-      .child(
-        this.field(t, "Open bugs search", this.text(t, "bugsQuery"), `Scoped to ${ws.repo}; also under Card filters`),
-      )
-      .child(this.field(t, "Priority field", this.text(t, "priorityField"), "The issue field the bugs are counted by"))
-      .child(this.field(t, "Priorities", this.text(t, "priorities")))
-      .child(this.field(t, "Triage search", this.text(t, "triage")));
-  }
-
-  /**
-   * Milestone issues: the labels and issue types that put an issue under the Milestone card's
-   * Issues (with any priority value). The card shows one milestone, picked on the card, so
-   * there is no count of milestones any more (`spotlight.milestones` stays in the file, unused).
-   * @param {object} t The theme.
-   * @param {object} ws The workspace.
-   * @returns {object} The section's body.
-   */
-  spotlightSection(t, ws) {
-    return v_flex()
-      .gap(10)
-      .child(
-        Note(
-          "The Milestone card lists, under Issues, the open issues with a priority, one of these labels or one of these types.",
+          "In the board's order: the Board's columns and the widgets' status groups follow it.",
         ),
-      )
-      .child(this.field(t, "Labels", this.text(t, "spotlightLabels")))
-      .child(this.field(t, "Feature types", this.text(t, "featureTypes"), "Issue types always shown, in this order"));
+      );
   }
 }

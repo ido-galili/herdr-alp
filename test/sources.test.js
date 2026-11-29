@@ -33,13 +33,7 @@ function workspace(fields) {
     repo: null,
     board: null,
     statuses: ["Todo", "In Progress", "Done"],
-    queries: { triage: "is:issue is:open label:triage" },
-    bugs: { query: "is:issue is:open type:Bug", priorityField: "Priority", priorities: ["P0", "P1"] },
-    spotlight: { milestones: 2, labels: [], featureTypes: [], holdStatus: "On Hold" },
-    customer: { labelMatch: "customer" },
-    inFlight: { statuses: ["In Progress"], excludeTypes: [] },
-    boardView: { query: "", statuses: [] },
-    nightly: null,
+    priorityField: "Priority",
     ...fields,
   };
 }
@@ -62,7 +56,7 @@ const BOARD_ONLY = workspace({
  */
 function settings(account = {}) {
   return {
-    account: { repos: "all", exclude: [], archived: false, folders: {}, queries: {}, ...account },
+    account: { repos: "all", exclude: [], archived: false, folders: {}, ...account },
     workspaces: [CORE, WEB, BOARD_ONLY],
   };
 }
@@ -282,11 +276,8 @@ describe("resolveSource", () => {
       field: "Priority",
       values: ["P0", "P1", "P2"],
     });
-    // No values: the workspace's priorities for its priority field, else the issues' own.
-    assert.deepEqual(resolveSource(widget({ by: { kind: "field", field: "Priority" } }), CORE, config).by.values, [
-      "P0",
-      "P1",
-    ]);
+    // No values: the values the issues hold, the priority field's too.
+    assert.equal(resolveSource(widget({ by: { kind: "field", field: "Priority" } }), CORE, config).by.values, null);
     assert.equal(resolveSource(widget({ by: { kind: "field", field: "Size" } }), CORE, config).by.values, null);
     assert.deepEqual(resolveSource(widget({ by: { kind: "reviewDecision" } }), CORE, config).by, { by: "review" });
     assert.deepEqual(resolveSource(widget({ by: { kind: "labelPrefix", prefix: "area:" } }), CORE, config).by, {

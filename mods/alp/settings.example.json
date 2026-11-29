@@ -9,11 +9,6 @@
     },
     "folders": {
       "your-org/your-repo": "~/code/your-repo"
-    },
-    "queries": {
-      "review": "is:pr draft:false is:open review-requested:@me sort:updated-desc",
-      "mine": "is:issue is:open assignee:@me sort:updated-desc",
-      "myPrs": "is:pr is:open author:@me draft:false sort:updated-desc"
     }
   },
   "workspaces": [
@@ -28,43 +23,7 @@
         "iterationField": "Iteration"
       },
       "statuses": ["Backlog", "Todo", "In Progress", "In Review", "QA", "Done", "On Hold"],
-      "inFlight": {
-        "statuses": ["In Progress", "In Review", "QA"],
-        "excludeTypes": ["Epic"]
-      },
-      "mineHidden": ["Backlog", "Done", "On Hold"],
-      "boardView": {
-        "query": "type:Task,Bug,Story iteration:@current,@previous",
-        "statuses": ["Todo", "In Progress", "In Review", "QA", "Done"]
-      },
-      "queries": {
-        "triage": "is:issue is:open type:Bug label:triage"
-      },
-      "bugs": {
-        "query": "is:issue is:open type:Bug",
-        "priorityField": "Priority",
-        "priorities": ["Blocker", "Critical", "Major", "Minor"]
-      },
-      "spotlight": {
-        "milestones": 2,
-        "labels": ["product-prioritized"],
-        "featureTypes": ["Epic", "Story", "Improvement"],
-        "holdStatus": "On Hold"
-      },
-      "customer": {
-        "labelMatch": "customer"
-      },
-      "nightly": {
-        "workflow": "nightly.yml",
-        "branch": "main",
-        "events": ["schedule", "workflow_dispatch"],
-        "checks": [
-          { "name": "Deploy", "exceptJobs": ["API Tests", "E2E Tests"] },
-          { "name": "Unit tests", "job": "Build", "step": "Unit Tests" },
-          { "name": "API tests", "job": "API Tests" },
-          { "name": "E2E tests", "job": "E2E Tests" }
-        ]
-      }
+      "priorityField": "Priority"
     },
     {
       "name": "side-project",
@@ -77,12 +36,158 @@
   },
   "dashboards": {
     "dashboard": {
+      "Your team": [
+        {
+          "id": "openBugs",
+          "type": "statistics",
+          "preset": "openBugs",
+          "source": {
+            "kind": "search",
+            "query": "is:issue is:open type:Bug",
+            "where": "workspace"
+          },
+          "show": {
+            "by": {
+              "kind": "field",
+              "field": "Priority"
+            },
+            "values": ["Blocker", "Critical", "Major", "Minor"]
+          },
+          "x": 0,
+          "y": 0,
+          "w": 1,
+          "h": 1
+        },
+        {
+          "id": "triage",
+          "type": "count",
+          "preset": "triage",
+          "source": {
+            "kind": "search",
+            "query": "is:issue is:open type:Bug label:triage",
+            "where": "workspace"
+          },
+          "show": {
+            "line": "waiting for triage"
+          },
+          "x": 1,
+          "y": 0,
+          "w": 1,
+          "h": 1
+        },
+        {
+          "id": "customer",
+          "type": "count",
+          "preset": "customer",
+          "source": {
+            "kind": "search",
+            "query": "is:issue is:open",
+            "where": "workspace",
+            "labelMatch": "customer"
+          },
+          "x": 2,
+          "y": 0,
+          "w": 1,
+          "h": 1
+        },
+        {
+          "id": "nightly",
+          "type": "action",
+          "preset": "nightly",
+          "source": {
+            "kind": "workflow",
+            "workflow": "nightly.yml",
+            "branch": "main",
+            "events": ["schedule", "workflow_dispatch"],
+            "checks": [
+              {
+                "name": "Deploy",
+                "exceptJobs": ["API Tests", "E2E Tests"]
+              },
+              {
+                "name": "Unit tests",
+                "job": "Build",
+                "step": "Unit Tests"
+              },
+              {
+                "name": "API tests",
+                "job": "API Tests"
+              },
+              {
+                "name": "E2E tests",
+                "job": "E2E Tests"
+              }
+            ]
+          },
+          "x": 3,
+          "y": 0,
+          "w": 1,
+          "h": 1
+        },
+        {
+          "id": "milestone",
+          "type": "milestone",
+          "preset": "milestone",
+          "source": {
+            "kind": "milestone"
+          },
+          "show": {
+            "labels": ["product-prioritized"],
+            "featureTypes": ["Epic", "Story", "Improvement"],
+            "holdStatus": "On Hold"
+          },
+          "x": 0,
+          "y": 1,
+          "w": 2,
+          "h": 3
+        },
+        {
+          "id": "inFlight",
+          "type": "issueList",
+          "preset": "inFlight",
+          "source": {
+            "kind": "board",
+            "filter": "milestone:@next"
+          },
+          "show": {
+            "rows": ["faces", "pr", "since"],
+            "statuses": ["In Progress", "In Review", "QA"],
+            "excludeTypes": ["Epic"],
+            "sort": "inStatus"
+          },
+          "x": 2,
+          "y": 1,
+          "w": 2,
+          "h": 4
+        },
+        {
+          "id": "mine",
+          "type": "issueList",
+          "preset": "mine",
+          "source": {
+            "kind": "search",
+            "query": "is:issue is:open assignee:@me sort:updated-desc",
+            "where": "workspace"
+          },
+          "show": {
+            "hideGroups": ["Backlog", "Done", "On Hold"]
+          },
+          "x": 0,
+          "y": 4,
+          "w": 2,
+          "h": 5
+        }
+      ],
       "side-project": [
         {
           "id": "openBugs",
           "type": "statistics",
           "preset": "openBugs",
-          "source": { "kind": "search", "query": "is:issue is:open type:Bug", "where": "workspace" },
+          "source": {
+            "kind": "search",
+            "query": "is:issue is:open type:Bug",
+            "where": "workspace"
+          },
           "x": 0,
           "y": 0,
           "w": 2,
@@ -93,8 +198,15 @@
           "type": "count",
           "preset": "customer",
           "name": "Escalations",
-          "source": { "kind": "search", "query": "is:issue is:open", "where": "workspace", "labelMatch": "escalation" },
-          "show": { "redAbove": 0 },
+          "source": {
+            "kind": "search",
+            "query": "is:issue is:open",
+            "where": "workspace",
+            "labelMatch": "escalation"
+          },
+          "show": {
+            "redAbove": 0
+          },
           "x": 2,
           "y": 0,
           "w": 2,
@@ -104,7 +216,11 @@
           "id": "myPrs",
           "type": "prList",
           "preset": "myPrs",
-          "source": { "kind": "search", "query": "is:pr is:open author:@me draft:false", "where": "workspace" },
+          "source": {
+            "kind": "search",
+            "query": "is:pr is:open author:@me draft:false",
+            "where": "workspace"
+          },
           "x": 0,
           "y": 1,
           "w": 4,
@@ -118,7 +234,11 @@
           "id": "reviews",
           "type": "prList",
           "preset": "reviews",
-          "source": { "kind": "search", "query": "is:pr is:open review-requested:@me", "where": "all" },
+          "source": {
+            "kind": "search",
+            "query": "is:pr is:open review-requested:@me",
+            "where": "all"
+          },
           "x": 0,
           "y": 0,
           "w": 4,
@@ -128,24 +248,59 @@
     }
   },
   "views": [
-    { "id": "dashboard", "name": "Overview", "layout": "dashboard", "switch": true },
-    { "id": "board", "name": "Board", "layout": "board" },
-    { "id": "herds", "name": "Herds", "layout": "herds", "herds": { "mode": "map", "spaces": "all" } },
-    { "id": "vrel", "name": "Release week", "layout": "dashboard", "switch": false },
+    {
+      "id": "dashboard",
+      "name": "Overview",
+      "layout": "dashboard",
+      "switch": true
+    },
+    {
+      "id": "board",
+      "name": "Board",
+      "layout": "board",
+      "boardView": {
+        "query": "type:Task,Bug,Story iteration:@current,@previous",
+        "statuses": ["Todo", "In Progress", "In Review", "QA", "Done"]
+      }
+    },
+    {
+      "id": "herds",
+      "name": "Herds",
+      "layout": "herds",
+      "herds": {
+        "mode": "map",
+        "spaces": "all"
+      }
+    },
+    {
+      "id": "vrel",
+      "name": "Release week",
+      "layout": "dashboard",
+      "switch": false
+    },
     {
       "id": "v7k2",
       "name": "Bugs board",
       "layout": "board",
       "workspace": "Your team",
-      "boardView": { "query": "type:Bug", "statuses": [] }
+      "boardView": {
+        "query": "type:Bug",
+        "statuses": []
+      }
     },
     {
       "id": "t3m9",
       "name": "Bugs table",
       "layout": "table",
-      "source": { "kind": "search", "query": "is:issue is:open type:Bug" },
+      "source": {
+        "kind": "search",
+        "query": "is:issue is:open type:Bug"
+      },
       "columns": ["title", "repo", "priority", "assignees", "labels", "updated"],
-      "sort": { "by": "priority", "dir": "asc" }
+      "sort": {
+        "by": "priority",
+        "dir": "asc"
+      }
     }
   ]
 }

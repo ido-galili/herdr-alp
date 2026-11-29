@@ -1,13 +1,23 @@
 // The custom dashboards' widgets, as data: the eight widget types (their sizes, the sources they
-// take, and their own "Show" options), the presets (today's Overview cards, and a few new ones,
-// each a type with its source filled in from your settings), and the default layouts. No UI.
+// take, and their own "Show" options), the presets (the Overview's first cards, and a few new
+// ones, each a type with its source filled in from Alp's built-in searches, defaults.js), and the
+// default layouts. No UI.
 //
 // A stored widget is `{ id, type, preset?, name?, source?, show?, x, y, w, h }` (see
-// `validateWidget`). The default layouts draw today's Overview, card for card, from the settings
-// keys the cards read now (`account.queries`, a workspace's `queries`, `bugs`, `customer`,
-// `nightly` and `inFlight`), so nothing looks different until a layout is edited.
+// `validateWidget`). Each widget carries its own search and Show options: a workspace holds only
+// its repository, board and fields, which the presets read (the board's statuses, the priority
+// field). A file from before that kept the searches in the settings: migrate.js moves them into
+// the widgets when it loads.
 
-import { DEFAULT_QUERIES, normalizeWorkspace, workspaceFilter } from "./config.js";
+import {
+  DEFAULT_FEATURE_TYPES,
+  DEFAULT_PRIORITIES,
+  DEFAULT_PRIORITY_FIELD,
+  DEFAULT_QUERIES,
+  DEFAULT_SEARCHES,
+  DEFAULT_STATUSES,
+  guessRoles,
+} from "./defaults.js";
 
 /** The Overview's view id: its layouts are under `dashboards.dashboard`. */
 export const OVERVIEW = "dashboard";
@@ -42,8 +52,9 @@ const sizes = (min, max, fallback) => ({ min: size(...min), max: size(...max), d
  *
  * - prList: `columns` (review, checks, author, repo, age), `sort` (updated, oldest, created),
  *   `rowAction` ("review" or null), `oldAfterDays` (the age turns orange after it).
- * - issueList: `groupBy` (status, milestone, assignee, label, or null), `hideGroups` (null: each
- *   workspace's own `mineHidden`), `rows` (faces, pr, type, priority, since: how long a board
+ * - issueList: `groupBy` (status, milestone, assignee, label, or null), `hideGroups` (null: the
+ *   statuses each workspace's board most likely means as not started or done, defaults.js
+ *   `guessRoles`), `rows` (faces, pr, type, priority, since: how long a board
  *   item has been in its status), `rowAction` ("start" or null), `statuses` (null: every status;
  *   a list keeps only the open issues in those statuses, in that order, as Team in flight does),
  *   `excludeTypes` (issue types left out; null for none), `sort` (null: the source's order;
@@ -57,7 +68,11 @@ const sizes = (min, max, fallback) => ({ min: size(...min), max: size(...max), d
  *   ("field" or "count"), `redWhen` (values that turn it red above 0).
  * - action: `runs` (how many past runs it fetches from 2 rows high: the strip, then the earlier
  *   ones as a list when there is room).
- * - milestone: `groupBy` ("status" or null), `closed` ("hidden" or "bottom").
+ * - milestone: `groupBy` ("status" or null), `closed` ("hidden" or "bottom"), and what it lists
+ *   under Issues: the open issues with a priority, one of `labels` or one of `featureTypes`, the
+ *   most urgent first by `priorities` (null: defaults.js's), then by feature type; those in
+ *   `holdStatus` apart, under On hold (null: the board's status named like "hold", else "On
+ *   Hold"; "" for none).
  * - today: `sections` (todos, prs, issues), `done` ("untilTomorrow" or "hide").
  * - repoList: `columns` (issues, prs, checks, pushed, local), `activeOnly`.
  */
@@ -109,7 +124,14 @@ export const TYPES = {
     label: "Milestone",
     sizes: sizes([2, 2], [4, 6], [2, 3]),
     sources: ["milestone"],
-    showDefaults: { groupBy: "status", closed: "hidden" },
+    showDefaults: {
+      groupBy: "status",
+      closed: "hidden",
+      labels: [],
+      featureTypes: [...DEFAULT_FEATURE_TYPES],
+      priorities: null,
+      holdStatus: null,
+    },
   },
   today: {
     label: "Today",
@@ -126,20 +148,15 @@ export const TYPES = {
 };
 
 /**
- * A workspace to read a preset's settings from: the one given, or a workspace with every
- * default (All repos, where a workspace preset has none until one is picked).
+ * The board fields a preset reads of a workspace: its statuses and its priority field, the
+ * defaults on All repos (where a workspace preset has none until one is picked).
  * @param {object | null | undefined} ws A normalized workspace, or none.
- * @returns {object} A normalized workspace.
+ * @returns {{ statuses: string[], priorityField: string }}
  */
-const settingsOf = (ws) => ws ?? normalizeWorkspace({});
-
-/**
- * One of the account's @me searches, as `account.queries` holds it, or its default.
- * @param {object} config The settings.
- * @param {"review" | "myPrs" | "mine"} key The search's key.
- * @returns {string} The search.
- */
-const accountQuery = (config, key) => config?.account?.queries?.[key] ?? DEFAULT_QUERIES[key];
+const fieldsOf = (ws) => ({
+  statuses: Array.isArray(ws?.statuses) && ws.statuses.length ? ws.statuses : [...DEFAULT_STATUSES],
+  priorityField: ws?.priorityField || DEFAULT_PRIORITY_FIELD,
+});
 
 /**
  * Where an account search looks: every repo in scope on All repos, the shown workspace on a
@@ -159,7 +176,7 @@ const accountWhere = (ws) => (ws ? "workspace" : "all");
 const search = (query, where, extra = {}) => ({ kind: "search", query, where, ...extra });
 
 /**
- * A workflow source from a workspace's `nightly` settings, or a workflow file of its own.
+ * A workflow source: a workflow file, the branch and events its runs count from, and its checks.
  * @param {{ workflow: string, branch?: string, events?: string[], checks?: Array }} run The workflow.
  * @returns {object} The source.
  */
@@ -173,8 +190,9 @@ const workflow = ({ workflow, branch = "main", events = ["schedule"], checks = [
 
 /**
  * A preset: a type with its source and Show options filled in, and the size it is added at.
- * `source(config, ws)` and `show(config, ws)` read the settings (`ws` is the workspace the widget
- * reads, or null on All repos); `show` answers the type's defaults with the preset's own on top.
+ * `source(config, ws)` and `show(config, ws)` take the settings and the workspace the widget
+ * reads (null on All repos), for its board's statuses and its priority field; `show` answers
+ * the type's defaults with the preset's own on top.
  * @param {object} preset `{ id, type, name, size: [w, h], needs?, source(config, ws),
  *   show?(config, ws) }`; `needs` is "repo" or "board" when a workspace must have one.
  * @returns {object} The preset, as PRESETS lists it.
@@ -192,9 +210,8 @@ function preset({ id, type, name, size: [w, h], needs = null, source, show = () 
 }
 
 /**
- * Every preset, by type in Add widget's order: today's Overview cards (their sources from the
- * settings keys those cards read, so a tuned search carries over), the two halves Red checks
- * splits into, and the new ones the design adds.
+ * Every preset, by type in Add widget's order: the Overview's first cards (their built-in
+ * searches), the two halves Red checks splits into, and the new ones the design adds.
  */
 export const PRESETS = [
   // PR list
@@ -203,14 +220,14 @@ export const PRESETS = [
     type: "prList",
     name: "Waiting for your review",
     size: [2, 3],
-    source: (config, ws) => search(accountQuery(config, "review"), accountWhere(ws)),
+    source: (config, ws) => search(DEFAULT_QUERIES.review, accountWhere(ws)),
   }),
   preset({
     id: "myPrs",
     type: "prList",
     name: "Your open PRs",
     size: [2, 3],
-    source: (config, ws) => search(accountQuery(config, "myPrs"), accountWhere(ws)),
+    source: (config, ws) => search(DEFAULT_QUERIES.myPrs, accountWhere(ws)),
   }),
   preset({
     id: "openPrs",
@@ -218,8 +235,7 @@ export const PRESETS = [
     name: "Open PRs",
     size: [2, 4],
     needs: "repo",
-    // An older file's `queries.prs` (the Open PRs card's search before it went) carries over.
-    source: (config, ws) => search(settingsOf(ws).queries.prs ?? "is:pr is:open", "workspace"),
+    source: () => search(DEFAULT_SEARCHES.prs, "workspace"),
   }),
   preset({
     id: "waitingOnCi",
@@ -234,7 +250,7 @@ export const PRESETS = [
     type: "issueList",
     name: "Your issues",
     size: [2, 5],
-    source: (config, ws) => search(accountQuery(config, "mine"), accountWhere(ws)),
+    source: (config, ws) => search(DEFAULT_QUERIES.mine, accountWhere(ws)),
   }),
   preset({
     id: "inFlight",
@@ -242,19 +258,16 @@ export const PRESETS = [
     name: "Team in flight",
     size: [2, 4],
     needs: "board",
-    source: (config, ws) => ({ kind: "board", filter: workspaceFilter(settingsOf(ws), "inFlight") }),
-    // The board source fetches every status its filter matches; the widget keeps the in-flight
-    // ones and leaves the excluded types out, the longest in their status first, as the Team in
-    // flight card did.
-    show: (config, ws) => {
-      const { statuses, excludeTypes } = settingsOf(ws).inFlight;
-      return {
-        rows: ["faces", "pr", "since"],
-        statuses: [...statuses],
-        excludeTypes: [...(excludeTypes ?? [])],
-        sort: "inStatus",
-      };
-    },
+    source: () => ({ kind: "board", filter: DEFAULT_SEARCHES.inFlight }),
+    // The board source fetches every status its filter matches; the widget keeps the ones in
+    // flight (guessed from the board's status names), the longest in their status first, as the
+    // Team in flight card did.
+    show: (config, ws) => ({
+      rows: ["faces", "pr", "since"],
+      statuses: guessRoles(fieldsOf(ws).statuses).inFlight,
+      excludeTypes: [],
+      sort: "inStatus",
+    }),
   }),
   preset({
     id: "unassigned",
@@ -272,7 +285,7 @@ export const PRESETS = [
     name: "To triage",
     size: [1, 1],
     needs: "repo",
-    source: (config, ws) => search(workspaceFilter(settingsOf(ws), "triage"), "workspace"),
+    source: () => search(DEFAULT_SEARCHES.triage, "workspace"),
     show: () => ({ line: "waiting for triage" }),
   }),
   preset({
@@ -283,8 +296,7 @@ export const PRESETS = [
     needs: "repo",
     // Counts open issues with any label whose name contains `labelMatch`, ignoring case, as the
     // Customer issues tile does: the labels are looked up first, then searched.
-    source: (config, ws) =>
-      search("is:issue is:open", "workspace", { labelMatch: workspaceFilter(settingsOf(ws), "customer") }),
+    source: () => search("is:issue is:open", "workspace", { labelMatch: DEFAULT_SEARCHES.customer }),
   }),
   preset({
     id: "yourFailingPrs",
@@ -292,7 +304,7 @@ export const PRESETS = [
     name: "Your failing PRs",
     size: [1, 1],
     // Red checks counted your PRs (the Your open PRs search) whose checks fail.
-    source: (config, ws) => search(`${accountQuery(config, "myPrs")} status:failure`, accountWhere(ws)),
+    source: (config, ws) => search(`${DEFAULT_QUERIES.myPrs} status:failure`, accountWhere(ws)),
     show: () => ({ line: "with failing checks", redAbove: 0 }),
   }),
   preset({
@@ -300,7 +312,7 @@ export const PRESETS = [
     type: "count",
     name: "Review requests",
     size: [1, 1],
-    source: (config, ws) => search(accountQuery(config, "review"), accountWhere(ws)),
+    source: (config, ws) => search(DEFAULT_QUERIES.review, accountWhere(ws)),
     show: () => ({ line: "waiting on you" }),
   }),
   preset({
@@ -308,14 +320,14 @@ export const PRESETS = [
     type: "count",
     name: "Your open PRs",
     size: [1, 1],
-    source: (config, ws) => search(accountQuery(config, "myPrs"), accountWhere(ws)),
+    source: (config, ws) => search(DEFAULT_QUERIES.myPrs, accountWhere(ws)),
   }),
   preset({
     id: "mineCount",
     type: "count",
     name: "Assigned issues",
     size: [1, 1],
-    source: (config, ws) => search(accountQuery(config, "mine"), accountWhere(ws)),
+    source: (config, ws) => search(DEFAULT_QUERIES.mine, accountWhere(ws)),
     show: () => ({ line: "open, assigned to you" }),
   }),
   // Statistics card
@@ -325,18 +337,18 @@ export const PRESETS = [
     name: "Open bugs",
     size: [1, 1],
     needs: "repo",
-    source: (config, ws) => search(workspaceFilter(settingsOf(ws), "bugs"), "workspace"),
-    show: (config, ws) => {
-      const { priorityField, priorities } = settingsOf(ws).bugs;
-      return { by: { kind: "field", field: priorityField }, values: [...priorities] };
-    },
+    source: () => search(DEFAULT_SEARCHES.bugs, "workspace"),
+    show: (config, ws) => ({
+      by: { kind: "field", field: fieldsOf(ws).priorityField },
+      values: [...DEFAULT_PRIORITIES],
+    }),
   }),
   preset({
     id: "myPrsByDecision",
     type: "statistics",
     name: "Your PRs by review decision",
     size: [1, 1],
-    source: (config, ws) => search(accountQuery(config, "myPrs"), accountWhere(ws)),
+    source: (config, ws) => search(DEFAULT_QUERIES.myPrs, accountWhere(ws)),
     show: () => ({ by: { kind: "reviewDecision" } }),
   }),
   preset({
@@ -344,7 +356,7 @@ export const PRESETS = [
     type: "statistics",
     name: "Assigned issues by board status",
     size: [1, 1],
-    source: (config, ws) => search(accountQuery(config, "mine"), accountWhere(ws)),
+    source: (config, ws) => search(DEFAULT_QUERIES.mine, accountWhere(ws)),
     show: () => ({ by: { kind: "status" } }),
   }),
   // Action process
@@ -354,7 +366,7 @@ export const PRESETS = [
     name: "Last night's run",
     size: [1, 1],
     needs: "repo",
-    source: (config, ws) => workflow(settingsOf(ws).nightly ?? { workflow: "nightly.yml" }),
+    source: () => workflow({ workflow: "nightly.yml" }),
   }),
   preset({
     id: "redBranches",
@@ -503,26 +515,28 @@ function rowsOf(rows, config, ws) {
 
 /**
  * The Overview's default layout for a scope, what Reset to default puts back. It is the Overview
- * as it was before layouts could be edited, card for card and in the same order, with the
- * sources read from the old settings keys:
+ * as it was before layouts could be edited, card for card and in the same order, each widget
+ * with its preset's built-in search:
  *
  * - All repos: Red default branches | Your failing PRs (the Red checks tile, split), Waiting for
  *   your review, Your open PRs | Your issues, Repos.
  * - A workspace: with a repository, its tiles (Open bugs, To triage, Customer issues, and Last
- *   night's run when a nightly is set), then Milestone | Waiting for your review; with a board,
- *   Team in flight; then Your open PRs | Your issues. Your lists read the workspace.
+ *   night's run when `nightly` asks for it), then Milestone | Waiting for your review; with a
+ *   board, Team in flight; then Your open PRs | Your issues. Your lists read the workspace.
  * @param {"*" | string | object} scope "*" for All repos, a workspace, or a workspace's name.
  * @param {object} config The settings.
+ * @param {{ nightly?: boolean }} [options] `nightly`: put Last night's run after the workspace's
+ *   tiles (migrate.js does, for a workspace whose settings named a nightly workflow).
  * @returns {object[]} The widgets, placed on the 4-column grid; [] for a workspace name the
  *   settings don't have.
  */
-export function defaultLayout(scope, config) {
+export function defaultLayout(scope, config, { nightly = false } = {}) {
   if (scope === ALL_REPOS || scope == null) {
     return rowsOf([["redBranches", "yourFailingPrs"], ["reviews"], ["myPrs", "mine"], ["repos"]], config, null);
   }
   const ws = typeof scope === "string" ? config?.workspaces?.find((each) => each.name === scope) : scope;
   if (!ws) return [];
-  const tiles = ws.repo ? ["openBugs", "triage", "customer", ws.nightly?.workflow ? "nightly" : null] : [];
+  const tiles = ws.repo ? ["openBugs", "triage", "customer", nightly ? "nightly" : null] : [];
   return rowsOf(
     [tiles, [ws.repo ? "milestone" : null, "reviews"], [ws.board ? "inFlight" : null], ["myPrs", "mine"]],
     config,

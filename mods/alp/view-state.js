@@ -1,11 +1,12 @@
 // What main.js works out about the shown view, kept apart from what draws it so it can be
 // tested: which view a tab name opens, the board a Board view shows (its workspace, and its own
-// filter over the workspace's), the drafts behind a Board's or a Table's unsaved dot, which
+// filter over the default), the drafts behind a Board's or a Table's unsaved dot, which
 // sessions a Herds view shows, and the dashboard layouts every Dashboard view keeps.
 //
 // Nothing here reads Herdr: it takes plain views, settings and sessions (views.js has the views'
 // own model, table-model.js the table's).
 
+import { DEFAULT_BOARD_VIEW } from "./defaults.js";
 import { STARTING_VIEWS, viewNamed } from "./views.js";
 import { shownColumns } from "./table-model.js";
 import { ALL_REPOS, OVERVIEW, defaultLayout, layoutFor, scopeKey } from "./widget-schema.js";
@@ -13,7 +14,7 @@ import { ALL_REPOS, OVERVIEW, defaultLayout, layoutFor, scopeKey } from "./widge
 /** The tab name that opens Settings, which is the header's button and never a view. */
 export const SETTINGS_TAB = "settings";
 
-/** The starting Board's id: the one view whose filter is the workspace's own (`boardFor`). */
+/** The starting Board's id: the boards' model is fetched with its filter (`boardBase`). */
 const STARTING_BOARD = "board";
 
 /**
@@ -78,32 +79,55 @@ export function shownView(views, tab) {
 }
 
 /**
- * A workspace with a Board filter laid over its own: the parts the filter has (its search, its
- * columns) in place of the workspace's.
- * @param {object} ws The workspace, with `boardView`.
+ * A workspace as the Board reads it, with a Board filter laid over the one it carries (the
+ * default, `iteration:@current` and every status, when it carries none): the parts the filter
+ * has (its search, its columns) in place of those. The settings' workspaces carry no filter; each
+ * Board view has its own (`boardView`).
+ * @param {object} ws The workspace, with `boardView` or without.
  * @param {{ query?: string, statuses?: string[] } | null | undefined} filter The filter.
- * @returns {object} The workspace, or a copy with the filter; `ws` is not changed.
+ * @returns {object} A copy with `boardView` set; `ws` is not changed.
  */
 export function withBoardFilter(ws, filter) {
-  if (!filter) return ws;
+  const own = ws.boardView ?? {};
+  const query = typeof own.query === "string" ? own.query : DEFAULT_BOARD_VIEW.query;
+  const statuses = Array.isArray(own.statuses) ? own.statuses : [...DEFAULT_BOARD_VIEW.statuses];
   return {
     ...ws,
     boardView: {
-      ...ws.boardView,
-      query: typeof filter.query === "string" ? filter.query : ws.boardView.query,
-      statuses: Array.isArray(filter.statuses) ? filter.statuses : ws.boardView.statuses,
+      ...own,
+      query: typeof filter?.query === "string" ? filter.query : query,
+      statuses: Array.isArray(filter?.statuses) ? filter.statuses : statuses,
     },
   };
 }
 
 /**
+ * The starting Board's own filter: the boards' model (each workspace's board fetched at
+ * Refresh) is fetched with it, so the starting Board draws from the model and any other Board
+ * view's filter is fetched apart.
+ * @param {object | null} config The settings.
+ * @returns {{ query?: string, statuses?: string[] } | null}
+ */
+export function startingBoardFilter(config) {
+  const views = config?.views ?? STARTING_VIEWS;
+  return views.find((view) => view.id === STARTING_BOARD && view.layout === "board")?.boardView ?? null;
+}
+
+/**
+ * A workspace as the boards' model fetches it: the starting Board's filter over the default.
+ * @param {object} ws The workspace, as the settings have it.
+ * @param {object | null} config The settings.
+ * @returns {object} A copy with `boardView`.
+ */
+export const boardBase = (ws, config) => withBoardFilter(ws, startingBoardFilter(config));
+
+/**
  * The board a Board view shows. Its workspace is the view's `workspace` when that has a board;
  * without one, the workspace shown (the starting Board's way), else the first with a board. Its
- * filter is the draft's, else the view's own `boardView` (each part it has), else the workspace's.
+ * filter is the draft's, else the view's own `boardView` (each part it has), else the default.
  *
- * `owned` says where the filter dialog's Save goes: the starting Board without a filter of its
- * own writes the workspace's `boardView` at once, as it always has; any other Board view keeps
- * the change as a draft (the orange dot) until Save writes it to the view.
+ * `owned` is always true: the filter dialog's Save keeps the change as the view's draft (the
+ * orange dot) until Save writes it to the view, the starting Board's too.
  * @param {object} view The Board view.
  * @param {object | null} config The settings.
  * @param {string | null | undefined} shownName The workspace the header's switch shows.
@@ -118,24 +142,27 @@ export function boardFor(view, config, shownName, draft = null) {
   const boards = (config?.workspaces ?? []).filter((ws) => ws.board);
   const named = typeof view?.workspace === "string" && view.workspace ? view.workspace : null;
   const pinned = named ? (boards.find((ws) => ws.name === named) ?? null) : null;
-  const base = pinned ?? boards.find((ws) => ws.name === shownName) ?? boards[0] ?? null;
-  const owned = view?.id !== STARTING_BOARD || Boolean(view?.boardView);
+  const found = pinned ?? boards.find((ws) => ws.name === shownName) ?? boards[0] ?? null;
+  const base = found ? boardBase(found, config) : null;
+  const owned = true;
   const lost = named && !pinned ? named : null;
-  const ws = base ? withBoardFilter(withBoardFilter(base, view?.boardView), draft?.boardView) : null;
+  const ws = base ? withBoardFilter(withBoardFilter(found, view?.boardView), draft?.boardView) : null;
   return { boards, ws, base, owned, pinned: Boolean(pinned), lost };
 }
 
 /**
  * The draft a Board view keeps after the filter dialog saved: the filter and columns, or null
- * when they are what the view saves already (its own filter over the workspace's), so the dot
+ * when they are what the view saves already (its own filter over the default), so the dot
  * shows only for a real change.
  * @param {object} view The Board view, as saved.
- * @param {object} base The workspace, as the settings have it (`boardFor`'s `base`).
+ * @param {object} base The workspace (`boardFor`'s `base`; the filter it carries is not read).
  * @param {{ query: string, statuses?: string[] }} filter What the dialog saved.
  * @returns {{ boardView: { query: string, statuses: string[] } } | null}
  */
 export function boardDraft(view, base, filter) {
-  const saved = withBoardFilter(base, view?.boardView).boardView;
+  // The view's own filter over the default, not over the filter `base` carries.
+  const { boardView: _carried, ...ws } = base ?? {};
+  const saved = withBoardFilter(ws, view?.boardView).boardView;
   const next = {
     query: String(filter?.query ?? "").trim(),
     statuses: Array.isArray(filter?.statuses) ? [...filter.statuses] : [...(saved.statuses ?? [])],

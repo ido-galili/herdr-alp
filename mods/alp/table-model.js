@@ -7,6 +7,8 @@
 // gives `resolveSource` what it resolves to the `table: true` spec, and `tableRows` reads what
 // that spec loads (a search's `rows`, a board's `items`), the first 100.
 
+import { DEFAULT_PRIORITIES } from "./defaults.js";
+
 /** How many rows a table shows: the first 100 its source finds. */
 export const MAX_ROWS = 100;
 
@@ -269,8 +271,8 @@ export function visibleColumns(columns, widthPx) {
 }
 
 /**
- * The priorities and statuses a source's rows rank by: its workspace's, or for a search every
- * workspace's, in their order.
+ * The priorities and statuses a source's rows rank by: Alp's priorities (defaults.js), and its
+ * workspace's statuses, or for a search every workspace's, in their order.
  * @param {{ kind?: string, workspace?: string, where?: any } | null | undefined} source The source.
  * @param {object} [config] The settings.
  * @returns {{ priorities: string[], statuses: string[] }}
@@ -280,7 +282,7 @@ export function ranksFor(source, config) {
   const named = source?.kind === "board" ? source.workspace : source?.where?.workspace;
   const ws = named ? workspaces.find((each) => each.name === named) : null;
   const from = ws ? [ws] : workspaces;
-  const priorities = [...new Set(from.flatMap((each) => each.bugs?.priorities ?? []))];
+  const priorities = [...DEFAULT_PRIORITIES];
   const statuses = [...new Set(from.flatMap((each) => each.statuses ?? []))];
   return { priorities, statuses };
 }

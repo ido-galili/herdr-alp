@@ -43,11 +43,10 @@ const ANY_BOARD_FIELDS = `
 
 /**
  * Your GitHub as a whole: the repositories you own, collaborate on or reach through an
- * organization, each with its open counts and the default branch's checks, and the @me searches.
- * Variables: reviewQuery, mineQuery, myPrsQuery.
+ * organization, each with its open counts and the default branch's checks. No variables.
  */
-export const ACCOUNT = `
-query($reviewQuery: String!, $mineQuery: String!, $myPrsQuery: String!) {
+export const ACCOUNT_REPOS = `
+query {
   viewer {
     login
     repositories(
@@ -61,38 +60,6 @@ query($reviewQuery: String!, $mineQuery: String!, $myPrsQuery: String!) {
         issues(states: OPEN) { totalCount }
         pullRequests(states: OPEN) { totalCount }
         defaultBranchRef { name target { ... on Commit { statusCheckRollup { state } } } }
-      }
-    }
-  }
-  reviews: search(type: ISSUE, query: $reviewQuery, first: 50) {
-    issueCount
-    nodes {
-      ... on PullRequest {
-        number title url updatedAt reviewDecision
-        repository { nameWithOwner }
-        author { login }
-        ${CHECKS}
-      }
-    }
-  }
-  myPrs: search(type: ISSUE, query: $myPrsQuery, first: 50) {
-    issueCount
-    nodes {
-      ... on PullRequest {
-        number title url updatedAt reviewDecision
-        repository { nameWithOwner }
-        ${CHECKS}
-      }
-    }
-  }
-  mine: search(type: ISSUE, query: $mineQuery, first: 100) {
-    issueCount
-    nodes {
-      ... on Issue {
-        number title url updatedAt
-        repository { nameWithOwner }
-        milestone { title }
-        ${ANY_BOARD_FIELDS}
       }
     }
   }
@@ -110,14 +77,13 @@ const MILESTONE_ISSUE = `
   ${BOARD_FIELDS}`;
 
 /**
- * A workspace's repository: its open milestones with their issues and counts, the open issues
- * without a milestone (counted), and the triage count.
- * Variables: owner, name, statusField, iterationField, triageQuery, noMilestoneQuery.
+ * A workspace's repository: its open milestones with their issues and counts, and the open
+ * issues without a milestone (counted).
+ * Variables: owner, name, statusField, iterationField, noMilestoneQuery.
  */
 export const WORKSPACE_REPO = `
 query(
-  $owner: String!, $name: String!, $statusField: String!, $iterationField: String!, $triageQuery: String!,
-  $noMilestoneQuery: String!
+  $owner: String!, $name: String!, $statusField: String!, $iterationField: String!, $noMilestoneQuery: String!
 ) {
   repository(owner: $owner, name: $name) {
     url
@@ -135,7 +101,6 @@ query(
       nodes { title dueOn }
     }
   }
-  triage: search(type: ISSUE, query: $triageQuery, first: 0) { issueCount }
   noMilestone: search(type: ISSUE, query: $noMilestoneQuery, first: 0) { issueCount }
 }`;
 
@@ -451,8 +416,9 @@ query($login: String!, $number: Int!) {
 }`;
 
 /**
- * One Daypack card's search on its own, for a card whose filter was just changed: the same
- * fields as that search in ACCOUNT. Variable: search (not "query", which gh uses for the document).
+ * One of the Daypack's searches, for a list widget's rows: review requests and your PRs shaped
+ * as PRs, your issues with their boards' status and iteration. Variable: search (not "query",
+ * which gh uses for the document).
  */
 export const ACCOUNT_SEARCHES = {
   review: `

@@ -2,23 +2,19 @@
 // filter, edited in the filter dialog), a card being dragged to another status, the card menu
 // that moves it or sets its iteration or milestone, and the toast with Undo after a move.
 //
-// The board always shows the saved filter. The filter dialog counts an edit without touching
-// the board; its Save writes the board filter and the columns to the settings file
-// (`boardView.query`, `boardView.statuses`), and the people picked stay on this computer, in
-// localStorage. A filter GitHub refuses keeps the last good board and shows GitHub's error in the
-// dialog. A Board view with a filter of its own (views.js) hands the dialog's Save to its owner
-// instead (`options(ws, owner)`): main.js keeps it as the view's draft, the board fetched with
-// it, until the view is saved. A move shows at once, goes back with an error when GitHub refuses it, and can be undone
-// from the toast.
+// The board shows its Board view's filter. The filter dialog counts an edit without touching
+// the board; its Save hands the board filter and the columns to the view (`options(ws, owner)`):
+// main.js keeps them as the view's draft, the board fetched with them, until the view is saved
+// (`boardView` in the view). The people picked stay on this computer, in localStorage. A filter
+// GitHub refuses keeps the last good board and shows GitHub's error in the dialog. A move shows
+// at once, goes back with an error when GitHub refuses it, and can be undone from the toast.
 
-import { readTextFile } from "herdr";
 import { openMilestones, setIteration, setMilestone, setPosition, setStatus } from "./board-actions.js";
 import { boardSummary, boardTypes, withBoardTypes } from "./board-terms.js";
+import { DEFAULT_FEATURE_TYPES, DEFAULT_SEARCHES } from "./defaults.js";
 import { CARD_GAP, COLUMN_PADDING, NO_STATUS, UNASSIGNED, peopleOf, pickedItem } from "./board-view.js";
 import { CardMenu } from "./board-menu.js";
-import { configPath, normalizeConfig } from "./config.js";
 import { boardStatuses, loadBoardView } from "./data.js";
-import { saveSettings } from "./settings-data.js";
 import { demoBoardView, demoMilestones } from "./demo-data.js";
 import { valuesOf } from "./search-terms.js";
 import { openFilterDialog } from "./filter-dialog.js";
@@ -37,22 +33,6 @@ const UNDO_TOAST_MS = 10000;
 const DONE_TOAST_MS = 4000;
 
 /**
- * Whether two lists hold the same entries in the same order.
- * @param {string[]} one
- * @param {string[]} other
- * @returns {boolean}
- */
-const sameList = (one, other) => one.length === other.length && one.every((entry, index) => entry === other[index]);
-
-/**
- * Whether two Board filters are the same: the filter text and the columns.
- * @param {{ query: string, statuses: string[] }} one
- * @param {{ query: string, statuses: string[] }} other
- * @returns {boolean}
- */
-const sameView = (one, other) => one.query.trim() === other.query.trim() && sameList(one.statuses, other.statuses);
-
-/**
  * A workspace with another Board filter and columns in place of its saved ones, to fetch with.
  * @param {object} ws The workspace.
  * @param {{ query: string, statuses?: string[] }} view The filter, and the columns.
@@ -69,25 +49,6 @@ const withView = (ws, view) => ({
  * @returns {string}
  */
 const cardName = (item) => (item.number != null ? `#${item.number}` : `"${item.title}"`);
-
-/**
- * The settings file's contents with one workspace's Board filter and columns saved. Everything
- * else stays as the file had it. A file in the one-repo shape keeps its one workspace's keys at
- * its top level, so they go there.
- * @param {object} raw The parsed file.
- * @param {string} name The workspace's name, as the settings show it.
- * @param {{ query: string, statuses: string[] }} view The filter and the columns.
- * @returns {object} A new object to write; `raw` is not changed.
- * @throws {Error} When the file has no such workspace with a board.
- */
-function withBoardView(raw, name, view) {
-  const next = JSON.parse(JSON.stringify(raw ?? {}));
-  const index = normalizeConfig(next).workspaces.findIndex((ws) => ws.name === name && ws.board);
-  if (index < 0) throw new Error(`The workspace ${name} has no board in the settings file.`);
-  const holder = next.repo || next.project ? next : next.workspaces[index];
-  holder.boardView = { ...holder.boardView, query: view.query, statuses: view.statuses };
-  return next;
-}
 
 export class BoardState {
   /**
@@ -136,10 +97,7 @@ export class BoardState {
     /** The board item ids with a write under way. */
     this.writing = new Set();
     this.writeError = null;
-    /**
-     * Where the shown board's filter goes, set by `options`: null writes the workspace's
-     * `boardView` (the starting Board); else `{ save(filter), current() }`, a Board view's own.
-     */
+    /** Where the shown board's filter goes, set by `options`: the Board view, `{ save(filter), current() }`. */
     this.owner = null;
     try {
       this.pickedByWorkspace = JSON.parse(localStorage.getItem(PICKED_KEY) ?? "{}") ?? {};
@@ -173,13 +131,12 @@ export class BoardState {
    * The Board options this state answers: the filter, the picked people, the drag, the card
    * menu and the writes under way. Alp's view draws the toast (`toastOverlay` in main.js).
    * @param {object} ws The workspace the Board shows, its filter as the board reads it.
-   * @param {{ save(filter: { query: string, statuses: string[] }): Promise<void>, current(): object | null } | null} [owner]
-   *   A Board view with a filter of its own: the filter dialog's Save goes to `save` (the people
-   *   picked still stay on this computer), and `current` gives the workspace as the board reads
-   *   it when the dialog asks. Null: Save writes the workspace's `boardView`.
+   * @param {{ save(filter: { query: string, statuses: string[] }): Promise<void>, current(): object | null }} owner
+   *   The Board view: the filter dialog's Save goes to `save` (the people picked stay on this
+   *   computer), and `current` gives the workspace as the board reads it when the dialog asks.
    * @returns {object} Options for `Board`.
    */
-  options(ws, owner = null) {
+  options(ws, owner) {
     this.owner = owner;
     return {
       filter: this.filterButton(ws),
@@ -251,15 +208,6 @@ export class BoardState {
   }
 
   /**
-   * The workspace as the settings have it now, by name: a dialog outlives the draw that opened it.
-   * @param {object} ws The workspace as it was.
-   * @returns {object} The workspace now, or `ws` when the settings lost it.
-   */
-  current(ws) {
-    return this.view.config?.workspaces.find((entry) => entry.name === ws.name && entry.board) ?? ws;
-  }
-
-  /**
    * The Board filter's button for the header: the filter in words, which opens the filter dialog.
    * @param {object} ws The workspace.
    * @returns {object}
@@ -283,20 +231,19 @@ export class BoardState {
    */
   openFilter(ws, start = {}, owner = this.owner) {
     const saved = this.saved(ws);
-    const now = () => (owner ? (owner.current() ?? ws) : this.current(ws));
+    const now = () => owner?.current() ?? ws;
     openFilterDialog({
       start: { query: saved.query, statuses: saved.statuses, people: [...this.picked(ws)], ...start },
       fallback: { query: DEFAULT_QUERY, statuses: [], people: [] },
       spec: (draft) => this.dialogSpec(now(), draft),
       count: (draft) => this.countDraft(now(), draft),
-      save: (draft) => (owner ? this.saveForOwner(now(), draft, owner) : this.saveDraft(now(), draft)),
+      save: (draft) => this.saveForOwner(now(), draft, owner),
     });
   }
 
   /**
-   * The filter dialog's Save on a Board view with a filter of its own: keeps the people on this
-   * computer, as `saveDraft` does, and hands the filter and the columns to the view, which keeps
-   * them until it is saved. Nothing is written here.
+   * The filter dialog's Save: keeps the people on this computer, and hands the filter and the
+   * columns to the Board view, which keeps them until it is saved. Nothing is written here.
    * @param {object} ws The workspace, its filter as the board reads it.
    * @param {{ query: string, statuses: string[], people: string[] }} draft The dialog's edit.
    * @param {{ save(filter: { query: string, statuses: string[] }): Promise<void> }} owner The view.
@@ -395,66 +342,6 @@ export class BoardState {
   }
 
   /**
-   * The filter dialog's Save: keeps the people on this computer, and writes the board filter and
-   * the columns to the settings file (`boardView.query`, `boardView.statuses`) through
-   * `saveSettings`, which keeps the old file as settings.json.bak; unchanged, nothing is
-   * written. A filter GitHub refuses is not saved. In the demo the settings change for this copy
-   * only, and nothing is written.
-   * @param {object} ws The workspace.
-   * @param {{ query: string, statuses: string[], people: string[] }} draft The dialog's edit.
-   * @returns {Promise<void>}
-   * @throws {Error} When GitHub refuses the filter, or the file can't be written.
-   */
-  async saveDraft(ws, draft) {
-    const view = { query: draft.query.trim(), statuses: draft.statuses };
-    this.pickedByWorkspace = { ...this.pickedByWorkspace, [ws.name]: draft.people ?? [] };
-    // localStorage belongs to the copy that calls it: keep the people from the Board's own copy.
-    this.view.queued.push(() => this.rememberPicked());
-    if (!sameView(view, this.saved(ws))) {
-      const target = withView(ws, view);
-      if (this.view.demo) {
-        const config = this.view.config;
-        this.view.config = {
-          ...config,
-          workspaces: config.workspaces.map((entry) => (entry.name === ws.name ? target : entry)),
-        };
-        this.putBoard(ws, demoBoardView(target));
-      } else {
-        const text = await readTextFile(configPath());
-        let raw = {};
-        try {
-          raw = text ? JSON.parse(text) : {};
-        } catch (error) {
-          throw new Error(`${configPath()} is not valid JSON: ${error}`);
-        }
-        const next = withBoardView(raw ?? {}, ws.name, view);
-        const config = normalizeConfig(next);
-        const boardView = await loadBoardView(config.workspaces.find((entry) => entry.name === ws.name));
-        const written = await saveSettings(next, text);
-        this.view.settingsSaved(config, written);
-        this.putBoard(ws, boardView);
-        if (this.view.model) await this.view.saveCache(this.view.model);
-      }
-    }
-    this.view.filterDone();
-  }
-
-  /**
-   * Puts a fetched board in the model in place of the workspace's last one, and notes its types.
-   * @param {object} ws The workspace.
-   * @param {object | null} boardView The board, in `loadBoardView()`'s shape.
-   * @returns {void}
-   */
-  putBoard(ws, boardView) {
-    const seen = (this.seenTypes[ws.name] ??= new Set());
-    for (const item of boardView?.items ?? []) if (item.type) seen.add(item.type);
-    const model = this.view.model;
-    if (!model?.workspaces?.[ws.name]) return;
-    const { boardView: _failed, ...errors } = model.workspaces[ws.name].errors ?? {};
-    model.workspaces[ws.name] = { ...model.workspaces[ws.name], boardView, errors };
-  }
-
-  /**
    * One column on or off in a draft, from a chip. With no columns ticked every status is a
    * column, so the first click leaves out the one clicked; every column ticked is the same as
    * none (or as the saved columns, when those are every one). The last column stays.
@@ -493,7 +380,7 @@ export class BoardState {
 
   /**
    * The types the Type chips offer: those on the board's cards (now or earlier in this copy),
-   * those the filter names, and those the workspace's settings name.
+   * those the filter names, and those Alp's own searches name.
    * @param {object} ws The workspace.
    * @param {object[]} items The board's cards.
    * @param {string} query The board filter as the dialog has it.
@@ -504,9 +391,9 @@ export class BoardState {
       ...items.map((item) => item.type).filter(Boolean),
       ...(this.seenTypes[ws.name] ?? []),
       ...boardTypes(query),
-      ...valuesOf(ws.bugs?.query ?? "", "type"),
-      ...(ws.spotlight?.featureTypes ?? []),
-      ...(ws.inFlight?.excludeTypes ?? []),
+      // The types Alp's own searches name: Bug, and the Milestone's feature types.
+      ...valuesOf(DEFAULT_SEARCHES.bugs, "type"),
+      ...DEFAULT_FEATURE_TYPES,
     ]);
     return [...types].sort((one, other) => one.localeCompare(other));
   }

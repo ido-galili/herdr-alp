@@ -51,7 +51,7 @@ export function inFlightMatches(item, query, next) {
 }
 
 /**
- * The filter in words, for the card's header, its filter icon and Settings › Card filters:
+ * The filter in words, for the card's header and its filter icon:
  * "next milestone · v2.4", "milestone v2.5 · assigned to lena-k", "every milestone".
  * @param {string} query The filter.
  * @param {string | null} [next] The next milestone's title, null when none is known, or left out

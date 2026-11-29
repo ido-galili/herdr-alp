@@ -57,6 +57,7 @@ import {
   listLayout,
   loginsOf,
   milestoneColumns,
+  milestoneFocus,
   milestoneOf,
   milestonePick,
   milestoneRowFields,
@@ -124,14 +125,14 @@ function seeAll(count) {
  * What main.js gives every widget, as `ctx`. Every field is optional: a widget leaves out what it
  * isn't given (no pins without `pinButton`, a read-only Today without `today`).
  * @typedef {object} WidgetContext
- * @property {object} [config] The settings (normalizeConfig), for the workspaces' statuses,
- *   `mineHidden` and the account's local clones.
+ * @property {object} [config] The settings (normalizeConfig), for the workspaces' boards and
+ *   statuses and the account's local clones.
  * @property {object | null} [workspace] The shown workspace, or null on All repos.
  * @property {object} [theme] The theme; `theme()` by default.
  * @property {(prefix: string) => (item: object) => object} [pinButton] main.js `pinFor`.
  * @property {(item: object, options?: object) => void} [launch] Opens a Claude tab (`launchActions`).
  * @property {(kind: string) => string} [prompt] The Claude prompt for "pr" or "issue".
- * @property {(cx: object, options?: { workspace?: string, section?: string }) => void} [openSettings]
+ * @property {(cx: object, options?: { workspace?: string, page?: string, tab?: string }) => void} [openSettings]
  *   Opens Alp's Settings (on a workspace, for a missing repository or board).
  * @property {(widget: object, cx: object) => void} [openWidgetSettings] Opens the widget's own
  *   settings, for a missing source or workspace.
@@ -225,7 +226,7 @@ export function contentRows(widget, result, w = widget.w, ctx = {}) {
 const claudeActions = (ctx) => ({
   launch: (item, options) => ctx.launch?.(item, options),
   prompt: (kind) => ctx.prompt?.(kind) ?? "",
-  openSettings: (cx) => ctx.openSettings?.(cx),
+  openSettings: (cx) => ctx.openSettings?.(cx, { page: "agents", tab: "claude" }),
 });
 
 /**
@@ -1338,8 +1339,8 @@ export function milestone(widget, options) {
   const { t, ctx, prefix, editing, now } = opts;
   const context = layoutContext(widget, ctx);
   const pick = milestonePick(widget, context.pick);
-  const view = milestoneView(opts.result.data, pick, context.noMilestone);
   const ws = sourceWorkspace(widget, context) ?? { statuses: [], board: null, repo: null };
+  const view = milestoneView(opts.result.data, pick, context.noMilestone, milestoneFocus(widget, ws));
   const { shown, next } = view;
   const menuRows = [
     {

@@ -2,11 +2,13 @@
 // outside this repo, in ~/.config/alp/settings.json, so no team's names ship with the mod.
 // The Settings tab writes them; `settings.example.json` beside this file shows every key.
 //
-//   account     your GitHub as a whole: the repos in scope, the Claude prompts, your local
-//               clones, and the @me searches the Daypack lists
-//   workspaces  a repository, a project board, or both, each with its own settings, such as
-//               the searches behind its Open bugs and Triage bugs.
-//               The Overview shows one at a time, or all your repos.
+//   account     your GitHub as a whole: the repos in scope, the Claude prompts and your local
+//               clones
+//   workspaces  a repository, a project board, or both: its name, the board's Status and
+//               Iteration fields and the statuses it was last read with, and the issue field
+//               read as the priority. The Overview shows one at a time, or all your repos. What
+//               each widget lists is the widget's own (`dashboards`), and each Board view's
+//               filter the view's (`views`).
 //   files       the Files editor's auto save (`autoSave`: "off", "afterDelay" or
 //               "onFocusChange", as VS Code names them; `autoSaveDelay` in ms). alp-files reads it.
 //   dashboards  the edited dashboard layouts, by view id and then by scope ("*" for All repos,
@@ -15,29 +17,17 @@
 //   views       the Alp tab's views, in order (views.js). Without the key Alp shows the three
 //               starting views, and nothing writes them until a view is changed.
 //
-// A file in the earlier one-repo shape (top-level `repo` and `project`) reads as one workspace.
+// A file in the earlier one-repo shape (top-level `repo` and `project`) reads as one workspace,
+// and a file from before the widgets carried their own searches has them moved into the widgets
+// and views as it loads (migrate.js); `loadConfig` says so, and the caller writes the file once.
 
 import { home, readTextFile } from "herdr";
+import { DEFAULT_PRIORITY_FIELD, DEFAULT_STATUSES } from "./defaults.js";
+import { migrateSettings } from "./migrate.js";
 import { normalizeViews } from "./views.js";
 
 export const DEFAULT_ISSUE_PROMPT = "Work on GitHub issue {repo}#{number}: read it, plan, then implement.";
 export const DEFAULT_PR_PROMPT = "Review GitHub PR {repo}#{number} and summarize what needs attention.";
-
-/** The Daypack cards' default searches, by the key `account.queries` keeps each under. */
-export const DEFAULT_QUERIES = {
-  review: "is:pr draft:false is:open review-requested:@me sort:updated-desc",
-  mine: "is:issue is:open assignee:@me sort:updated-desc",
-  myPrs: "is:pr is:open author:@me draft:false sort:updated-desc",
-};
-
-/**
- * A workspace's default searches: its open bugs and its triage bugs. The repository is added to
- * each when it runs. (A `queries.prs` an older file holds is kept as it is and not used.)
- */
-export const WORKSPACE_QUERY_DEFAULTS = {
-  bugs: "is:issue is:open type:Bug",
-  triage: "is:issue is:open label:triage",
-};
 
 const ACCOUNT_DEFAULTS = {
   repos: "all",
@@ -45,31 +35,14 @@ const ACCOUNT_DEFAULTS = {
   archived: false,
   launch: { issue: DEFAULT_ISSUE_PROMPT, pr: DEFAULT_PR_PROMPT },
   folders: {},
-  queries: DEFAULT_QUERIES,
 };
 
 const WORKSPACE_DEFAULTS = {
   name: "",
   repo: null,
   board: null,
-  statuses: ["New", "Todo", "In Progress", "In Review", "Done"],
-  inFlight: { statuses: ["In Progress", "In Review"], excludeTypes: [] },
-  mineHidden: ["New", "Done"],
-  queries: { triage: WORKSPACE_QUERY_DEFAULTS.triage },
-  bugs: {
-    query: WORKSPACE_QUERY_DEFAULTS.bugs,
-    priorityField: "Priority",
-    priorities: ["Blocker", "Critical", "Major", "Minor"],
-  },
-  spotlight: {
-    milestones: 2,
-    labels: [],
-    featureTypes: ["Epic", "Story", "Improvement"],
-    holdStatus: "On Hold",
-  },
-  customer: { labelMatch: "customer" },
-  boardView: { query: "iteration:@current", statuses: [] },
-  nightly: null,
+  statuses: [...DEFAULT_STATUSES],
+  priorityField: DEFAULT_PRIORITY_FIELD,
 };
 
 /** The Files editor's auto save choices, by the names VS Code's `files.autoSave` uses. */
@@ -119,7 +92,9 @@ const copy = (value) => JSON.parse(JSON.stringify(value));
 const list = (value, fallback) => (Array.isArray(value) ? value : fallback);
 
 /**
- * One workspace with every key filled in from the defaults.
+ * One workspace with every key filled in from the defaults: its name, repository, board (with
+ * its Status and Iteration fields), the board's statuses and the priority field. Keys Alp doesn't
+ * know are kept.
  * @param {object} raw A workspace as the file holds it.
  * @returns {object} The workspace with defaults, `repo` checked and `board` filled.
  */
@@ -134,18 +109,8 @@ export function normalizeWorkspace(raw) {
     repo,
     board,
     statuses: list(raw.statuses, base.statuses),
-    inFlight: { ...base.inFlight, ...raw.inFlight },
-    mineHidden: list(raw.mineHidden, base.mineHidden),
-    queries: { ...base.queries, ...raw.queries },
-    bugs: { ...base.bugs, ...raw.bugs },
-    spotlight: { ...base.spotlight, ...raw.spotlight },
-    customer: { ...base.customer, ...raw.customer },
-    boardView: {
-      ...base.boardView,
-      ...raw.boardView,
-      statuses: list(raw.boardView?.statuses, base.boardView.statuses),
-    },
-    nightly: raw.nightly?.workflow ? { branch: "main", events: ["schedule"], checks: [], ...raw.nightly } : null,
+    priorityField:
+      typeof raw.priorityField === "string" && raw.priorityField.trim() ? raw.priorityField.trim() : base.priorityField,
   };
 }
 
@@ -164,7 +129,6 @@ export function normalizeAccount(raw) {
     archived: Boolean(raw.archived),
     launch: { ...base.launch, ...raw.launch },
     folders: { ...base.folders, ...raw.folders },
-    queries: { ...base.queries, ...raw.queries },
   };
 }
 
@@ -188,23 +152,15 @@ export function normalizeFiles(raw) {
 }
 
 /**
- * Reads a file in the one-repo shape as the new one: its repository and board become one
+ * Reads a file in the one-repo shape as the workspaces one: its repository and board become one
  * workspace, `launch.folder` becomes that repository's folder, the @me searches move to the
- * account, and the triage search (and an old open PRs search, no longer used) stays with the workspace.
+ * account, and the triage and open PRs searches stay with the workspace, where migrate.js finds
+ * them and moves them into the widgets.
  * @param {object} raw The parsed file.
  * @returns {object} `{ account, workspaces }` as the file would hold them.
  */
 function upgradeOneRepo(raw) {
-  const {
-    repo,
-    project,
-    launch = {},
-    queries = {},
-    files: _files,
-    dashboards: _dashboards,
-    views: _views,
-    ...rest
-  } = raw;
+  const { repo, project, launch = {}, queries = {}, files, dashboards, views, ...rest } = raw;
   const { folder, ...prompts } = launch;
   const { triage, prs, review, mine, myPrs } = queries;
   const workspace = {
@@ -221,8 +177,18 @@ function upgradeOneRepo(raw) {
       queries: Object.fromEntries(Object.entries({ review, mine, myPrs }).filter(([, value]) => value)),
     },
     workspaces: repo || workspace.board ? [workspace] : [],
+    ...(files === undefined ? {} : { files }),
+    ...(dashboards === undefined ? {} : { dashboards }),
+    ...(views === undefined ? {} : { views }),
   };
 }
+
+/**
+ * A parsed file in the workspaces shape: as it is, or upgraded from the one-repo shape.
+ * @param {object} raw The parsed file, in either shape.
+ * @returns {object} The file in the workspaces shape.
+ */
+const shapedOf = (raw) => (raw.repo || raw.project ? upgradeOneRepo(raw) : raw);
 
 /**
  * Writes settings as the file holds them, for `JSON.stringify`: the views only when they were
@@ -237,18 +203,38 @@ function settingsToJSON() {
 }
 
 /**
- * The settings from parsed file contents, in the current shape with every default filled in.
- * `views` is always there (the starting views when the file has none); `viewsSaved` says
- * whether the file has them. The result writes itself without `viewsSaved`, and without `views`
- * unless saved (a `toJSON` method), so a draft copied through JSON and saved keeps a file with no
+ * The settings from parsed file contents, in the current shape with every default filled in: a
+ * file in the one-repo shape is read as one workspace, and the settings an older file kept for
+ * the widgets and the Board are moved into them (migrate.js). `views` is always there (the
+ * starting views when the file has none); `viewsSaved` says whether the file has them (or the
+ * move wrote them). The result writes itself without `viewsSaved`, and without `views` unless
+ * saved (a `toJSON` method), so a draft copied through JSON and saved keeps a file with no
  * `views` that way: set the draft's `views` to save them.
  * @param {object} raw The parsed file, in either shape.
  * @returns {{ account: object, workspaces: object[], files: object, dashboards: object,
  *   views: object[], viewsSaved: boolean }} The settings; `dashboards` is `{}` until a layout is edited.
  */
 export function normalizeConfig(raw) {
-  const shaped = raw.repo || raw.project ? upgradeOneRepo(raw) : raw;
-  const workspaces = list(shaped.workspaces, []).map(normalizeWorkspace);
+  return normalizeShaped(migrateSettings(shapedOf(raw)).raw);
+}
+
+/**
+ * Whether reading a parsed file moves settings an older Alp kept (migrate.js), so the file
+ * should be written once in the new shape.
+ * @param {object} raw The parsed file, in either shape.
+ * @returns {boolean}
+ */
+export function needsWrite(raw) {
+  return Boolean(raw) && migrateSettings(shapedOf(raw)).changed;
+}
+
+/**
+ * `normalizeConfig`'s second half: a file already in the workspaces shape and migrated.
+ * @param {object} raw The parsed file, in the workspaces shape, migrated.
+ * @returns {object} The settings, as `normalizeConfig` gives them.
+ */
+function normalizeShaped(raw) {
+  const workspaces = list(raw.workspaces, []).map(normalizeWorkspace);
   // Names key the Dashboard switch and the cache, so they stay unique.
   const seen = new Set();
   for (const workspace of workspaces) {
@@ -258,7 +244,7 @@ export function normalizeConfig(raw) {
     seen.add(name);
   }
   return {
-    account: normalizeAccount(shaped.account ?? {}),
+    account: normalizeAccount(raw.account ?? {}),
     workspaces,
     files: normalizeFiles(raw.files),
     dashboards: normalizeDashboards(raw.dashboards),
@@ -266,102 +252,6 @@ export function normalizeConfig(raw) {
     viewsSaved: Array.isArray(raw.views),
     toJSON: settingsToJSON,
   };
-}
-
-/**
- * The settings file's contents with one Daypack card's search saved, or removed so the card
- * goes back to its default. Everything else stays as the file had it. A file in the one-repo
- * shape keeps the searches at its top level, so the search goes there.
- * @param {object} raw The parsed file.
- * @param {"review" | "myPrs" | "mine"} key The card's key in `account.queries`.
- * @param {string | null} query The search to save, or null to remove it.
- * @returns {object} A new object to write; `raw` is not changed.
- */
-export function withCardFilter(raw, key, query) {
-  const next = copy(raw ?? {});
-  const oneRepo = Boolean(next.repo || next.project);
-  const holder = oneRepo ? next : (next.account ??= {});
-  const queries = { ...holder.queries };
-  if (query === null) delete queries[key];
-  else queries[key] = query;
-  if (Object.keys(queries).length) holder.queries = queries;
-  else delete holder.queries;
-  return next;
-}
-
-/**
- * Team in flight's default filter, in the Board's syntax: the next milestone (the open one due
- * soonest), whichever that is today.
- */
-export const IN_FLIGHT_DEFAULT = "milestone:@next";
-
-/**
- * The searches a workspace's Overview cards filter by, with their defaults: Open bugs and Triage
- * bugs, the part of a label's name Customer issues counts, and Team in flight's filter.
- */
-export const WORKSPACE_FILTER_DEFAULTS = {
-  ...WORKSPACE_QUERY_DEFAULTS,
-  customer: "customer",
-  inFlight: IN_FLIGHT_DEFAULT,
-};
-
-/**
- * Where a workspace keeps each card's search: `bugs.query`, `queries.triage`,
- * `customer.labelMatch`, `inFlight.filter`.
- */
-const WORKSPACE_FILTER_PATHS = {
-  bugs: ["bugs", "query"],
-  triage: ["queries", "triage"],
-  customer: ["customer", "labelMatch"],
-  inFlight: ["inFlight", "filter"],
-};
-
-/**
- * A workspace card's search, as the settings hold it.
- * @param {object} ws The normalized workspace.
- * @param {"bugs" | "triage" | "customer" | "inFlight"} key The card.
- * @returns {string} The search, or the default when none is set.
- */
-export function workspaceFilter(ws, key) {
-  const [section, field] = WORKSPACE_FILTER_PATHS[key];
-  return ws[section]?.[field] ?? WORKSPACE_FILTER_DEFAULTS[key];
-}
-
-/**
- * A copy of a normalized workspace with one card's search changed, to fetch that card with.
- * @param {object} ws The normalized workspace.
- * @param {"bugs" | "triage" | "customer" | "inFlight"} key The card.
- * @param {string} value The search.
- * @returns {object} The copy; `ws` is not changed.
- */
-export function withWorkspaceSearch(ws, key, value) {
-  const [section, field] = WORKSPACE_FILTER_PATHS[key];
-  return { ...ws, [section]: { ...ws[section], [field]: value } };
-}
-
-/**
- * The settings file's contents with one workspace card's search saved, or removed so the card
- * goes back to its default: the same keys Settings writes (`bugs.query`, `queries.triage`,
- * `customer.labelMatch`, `inFlight.filter`). Everything else stays as the file had it. A file in the
- * one-repo shape keeps its one workspace's keys at its top level.
- * @param {object} raw The parsed file.
- * @param {number} index The workspace's place in the file's `workspaces`.
- * @param {"bugs" | "triage" | "customer" | "inFlight"} key The card.
- * @param {string | null} value The search to save, or null to remove it.
- * @returns {object} A new object to write; `raw` is not changed.
- * @throws {Error} When the file has no workspace at that place.
- */
-export function withWorkspaceFilter(raw, index, key, value) {
-  const next = copy(raw ?? {});
-  const holder = next.repo || next.project ? next : next.workspaces?.[index];
-  if (!holder || typeof holder !== "object") throw new Error("That workspace is no longer in the settings file.");
-  const [section, field] = WORKSPACE_FILTER_PATHS[key];
-  const part = { ...holder[section] };
-  if (value === null) delete part[field];
-  else part[field] = value;
-  if (Object.keys(part).length) holder[section] = part;
-  else delete holder[section];
-  return next;
 }
 
 /**
@@ -565,20 +455,22 @@ function withViewRenames(settings, renames) {
 
 /**
  * Reads the settings file. A missing file gives the defaults: every repository you can reach,
- * no workspaces. Resolves with `{ config, text }`, or `{ error, text }` when the file cannot be
- * read, so the view can say how to fix it. `text` is the file as read, for writing it back.
- * @returns {Promise<{ config?: object, error?: string, text: string | null }>}
+ * no workspaces. Resolves with `{ config, text, migrated }`, or `{ error, text }` when the file
+ * cannot be read, so the view can say how to fix it. `text` is the file as read, for writing it
+ * back; `migrated` says the file holds settings an older Alp kept (or the one-repo shape), which
+ * `config` has moved, so the caller writes it once (settings-data.js `saveSettings`).
+ * @returns {Promise<{ config?: object, error?: string, text: string | null, migrated?: boolean }>}
  */
 export async function loadConfig() {
   const text = await readTextFile(configPath());
-  if (!text) return { config: normalizeConfig({}), text };
+  if (!text) return { config: normalizeConfig({}), text, migrated: false };
   let raw;
   try {
     raw = JSON.parse(text);
   } catch (error) {
     return { error: `${configPath()} is not valid JSON: ${error}`, text };
   }
-  return { config: normalizeConfig(raw ?? {}), text };
+  return { config: normalizeConfig(raw ?? {}), text, migrated: needsWrite(raw ?? {}) };
 }
 
 /**

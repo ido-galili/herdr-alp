@@ -5,9 +5,8 @@
 //              or one layout without it. `dashboards` in settings.json keeps them by view id; the
 //              Overview draws a default layout until it is edited. Edit moves, resizes, adds and
 //              removes the widgets.
-//   Board      a workspace's board items that match a filter, a column per status: the
-//              workspace's own Board filter, or the view's (`boardView`), a draft with the orange
-//              dot until Save.
+//   Board      a workspace's board items that match the view's filter (`boardView`), a column
+//              per status, a draft with the orange dot until Save.
 //   Table      a plain table of a search's or a board's issues and PRs (table-view.js), its
 //              columns and sort a draft with the dot until Save.
 //   Herds      your Claude Code sessions and how they are linked, on the Map or as Cards, in
@@ -44,48 +43,26 @@ import { Avatars } from "./avatars.js";
 import { BoardState } from "./board-state.js";
 import { Board, COLUMN_PADDING, MoveToast, NoBoard } from "./board-view.js";
 import {
-  DEFAULT_QUERIES,
-  WORKSPACE_FILTER_DEFAULTS,
   configPath,
   folderOf,
   loadConfig,
   normalizeConfig,
   normalizeDashboards,
   stateDir,
-  withCardFilter,
   withDashboardLayout,
   withViewsAndDashboards,
-  withWorkspaceFilter,
-  withWorkspaceSearch,
-  workspaceFilter,
 } from "./config.js";
-import {
-  MODEL_VERSION,
-  boardFilter,
-  loadBoardView,
-  loadCardSearch,
-  loadPickStates,
-  loadWorkspace,
-  loadWorkspaceCard,
-} from "./data.js";
+import { MODEL_VERSION, boardFilter, loadBoard, loadBoardView, loadPickStates } from "./data.js";
 import { COLUMNS, place, resize } from "./dashboard-grid.js";
 import { DashboardView, EditButton } from "./dashboard-view.js";
 import { FocusStore, pickId } from "./focus.js";
 import { FilterDialog, openFilterDialog } from "./filter-dialog.js";
 import { demoSpaces, loadDemoHerds } from "./demo-herds.js";
-import {
-  demoBoardView,
-  demoCardSearch,
-  demoConfig,
-  demoDiscovery,
-  demoFocus,
-  demoModel,
-  demoWorkspaceCard,
-} from "./demo-data.js";
+import { demoBoardView, demoConfig, demoDiscovery, demoFocus, demoModel } from "./demo-data.js";
 import { loadHerds, saveTabLink, sessionsDir } from "./herds-data.js";
 import { Herds, liveTabs } from "./herds-view.js";
 import { HerdsCanvas } from "./herds-canvas.js";
-import { inFlightMatches, inFlightWords, milestoneTermOf, withAssigneeToggled, withMilestone } from "./in-flight.js";
+import { inFlightWords, milestoneTermOf, withAssigneeToggled, withMilestone } from "./in-flight.js";
 import { boardTerm } from "./board-terms.js";
 import { filterChips } from "./my-day.js";
 import { summaryWords, toggleTerm, tokenize } from "./search-terms.js";
@@ -124,6 +101,7 @@ import { ViewBar } from "./view-bar.js";
 import { ViewPanel } from "./view-panel.js";
 import {
   SETTINGS_TAB,
+  boardBase,
   boardDraft,
   boardFor,
   copyLayouts,
@@ -153,7 +131,7 @@ import {
   updateView,
   viewNamed,
 } from "./views.js";
-import { needsSettings, withName, withWidgetSearch } from "./widget-edit.js";
+import { needsSettings, withName } from "./widget-edit.js";
 import { contentRows, renderWidget } from "./widgets.js";
 import {
   Card,
@@ -212,41 +190,6 @@ const OLD_KEYS = [
   "boardPeople",
   "herds.canvas",
 ];
-/** Where each of your lists' count sits in the account's `counts`, by its search's key. */
-const CARD_LISTS = { review: "reviews", myPrs: "myPrs", mine: "mine" };
-/** Each filtered card's name, as its title and the filter dialog's title say it. */
-const CARD_NAMES = {
-  review: "Waiting for your review",
-  myPrs: "Your open PRs",
-  mine: "Your issues",
-  bugs: "Open bugs",
-  triage: "Triage bugs",
-  customer: "Customer issues",
-  inFlight: "Team in flight",
-};
-
-/**
- * The count a workspace's Overview card shows, from the workspace's model.
- * @param {object | undefined} wsModel The workspace's model.
- * @param {"bugs" | "triage" | "customer"} key The card.
- * @returns {number | null} The count, or null before the card is loaded.
- */
-function workspaceCardCount(wsModel, key) {
-  if (!wsModel) return null;
-  if (key === "bugs") return wsModel.bugs?.total ?? null;
-  if (key === "triage") return wsModel.counts?.triage ?? null;
-  if (key === "customer") return wsModel.customer?.count ?? null;
-  return null;
-}
-
-/**
- * The id of a workspace Overview card's filter, as `filterTarget` reads it.
- * @param {string} name The workspace's name.
- * @param {"bugs" | "triage" | "customer"} key The card.
- * @returns {string} Such as "ws:Website:bugs".
- */
-const wsFilterId = (name, key) => `ws:${name}:${key}`;
-
 const cachePath = () => `${stateDir()}/cache.json`;
 
 /**
@@ -533,14 +476,6 @@ export default class AlpView extends View {
     // What a filter dialog (another copy) left for this copy's own context: see `runQueued`.
     this.queued = [];
     this.settings = new SettingsForm((cx) => this.announceSettings(cx));
-    // Settings › Card filters' Edit opens the same dialog as the widgets; its Save writes at once.
-    // The old settings keys (which the default layouts read), then each saved layout's widgets.
-    this.settings.onEditFilter = (row) =>
-      this.openFilter(row.workspace === null ? row.key : wsFilterId(row.workspace, row.key), {
-        start: row.value,
-        after: (query, written) => this.settings.filterSaved(row.id, query, written),
-      });
-    this.settings.onEditWidgetFilter = (row) => this.openRowFilter(row);
     if (this.demo) this.settings.useDemo(demoDiscovery(demoConfig().config));
     this.settingsStamp = shared(SETTINGS_STAMP_KEY) ?? null;
     this.openSettingsStamp = shared(OPEN_SETTINGS_KEY) ?? null;
@@ -732,13 +667,40 @@ export default class AlpView extends View {
    * unsaved edits.
    */
   async loadSettings() {
-    const { config, error, text } = this.demo ? this.demoSettings() : await loadConfig();
+    const { config, error, text, migrated } = this.demo ? this.demoSettings() : await loadConfig();
     this.config = config ?? null;
     this.configError = error ?? null;
     this.configText = text;
     this.knownMemo = null;
-    if (config && !this.settings.dirty()) this.settings.load(config, text);
+    const written = config && migrated && !checking() ? await this.writeMigrated(config, text) : text;
+    if (config && !this.settings.dirty()) this.settings.load(config, written);
     return config ?? null;
+  }
+
+  /**
+   * Writes the settings once in the new shape, after `loadConfig` moved the searches an older
+   * file kept into the widgets and views (migrate.js), keeping the old file as
+   * settings.json.bak. When another copy wrote it first, the file as that copy wrote it is taken;
+   * when the write fails, the next load tries again.
+   * @param {object} config The settings, as `loadConfig` gave them.
+   * @param {string | null} text The file's text as read.
+   * @returns {Promise<string | null>} The file's text now.
+   */
+  async writeMigrated(config, text) {
+    try {
+      const written = await saveSettings(config, text);
+      this.configText = written;
+      console.log(
+        "alp: moved the settings' searches into the widgets and views (settings.json.bak keeps the old file)",
+      );
+      return written;
+    } catch (error) {
+      // Most likely another copy wrote it first: take the file as it is now.
+      console.log(`alp: the moved settings were not written here: ${error?.message ?? error}`);
+      const now = await loadConfig();
+      if (now.config && !now.migrated) this.configText = now.text;
+      return this.configText;
+    }
   }
 
   /**
@@ -843,18 +805,19 @@ export default class AlpView extends View {
   /**
    * Shows Settings in place of the view, with "Back to <view>", on the page it showed last.
    * Edits not saved yet are still there. Given a workspace, Settings opens on its page, with one
-   * of its dropdowns open when `picker` names one ("ws-board" for the board picker) and one of
-   * its sections unfolded when `section` names one ("nightly"). The settings copy shows Settings
+   * of its dropdowns open when `picker` names one ("ws-board" for the board picker); given a
+   * `page` (and a `tab`), on that page, such as Agents › Claude. The settings copy shows Settings
    * already.
-   * @param {{ workspace?: string | null, picker?: string, section?: string }} [options] Where Settings opens.
+   * @param {{ workspace?: string | null, picker?: string, page?: string, tab?: string }} [options] Where Settings opens.
    * @param {object} [cx] The context, to redraw.
    * @returns {void}
    */
-  openSettings({ workspace, picker, section } = {}, cx) {
+  openSettings({ workspace, picker, page, tab } = {}, cx) {
     if (this.tab === SETTINGS_TAB) return;
     this.inSettings = true;
     this.pickerOpen = null;
-    if (workspace != null) this.settings.showWorkspace(workspace, { picker, section });
+    if (workspace != null) this.settings.showWorkspace(workspace, { picker });
+    else if (page) this.settings.showPage(page, null, tab);
     this.scrollTo = "top";
     cx?.notify();
   }
@@ -933,8 +896,8 @@ export default class AlpView extends View {
   }
 
   /**
-   * Fetches the boards: each workspace's board, its iteration and the Board tab's items
-   * (`loadWorkspace` without the repository's parts, which the Overview's widgets fetch now). A
+   * Fetches the boards: each workspace's board, its iteration, its issues in flight and the
+   * items the starting Board's filter keeps (data.js `loadBoard`, view-state.js `boardBase`). A
    * workspace without a board has an empty part. In the demo, the made-up model.
    * @param {object} config The settings.
    * @returns {Promise<void>}
@@ -949,7 +912,7 @@ export default class AlpView extends View {
     const parts = await Promise.all(
       config.workspaces.map((ws) =>
         ws.board
-          ? loadWorkspace({ ...ws, repo: null }).catch((error) => ({
+          ? loadBoard(boardBase(ws, config)).catch((error) => ({
               fetchedAt: Date.now(),
               errors: { board: String(error?.message ?? error) },
             }))
@@ -1237,29 +1200,6 @@ export default class AlpView extends View {
   }
 
   /**
-   * What a card's filter edits: one of your lists' searches (`account.queries`, the same on All
-   * repos and on a workspace), or one of a workspace's Overview cards (`ws:<workspace>:<key>`).
-   * @param {string} id The filter's id: "review", "myPrs", "mine", or `wsFilterId(name, key)`.
-   * @returns {{ ws: object | null, key: string, saved: string, fallback: string }} The workspace
-   *   (null for one of your lists), the card's key, the search the settings hold, and the default.
-   */
-  filterTarget(id) {
-    if (!id.startsWith("ws:")) {
-      return {
-        ws: null,
-        key: id,
-        saved: this.config?.account.queries[id] ?? DEFAULT_QUERIES[id],
-        fallback: DEFAULT_QUERIES[id],
-      };
-    }
-    const key = id.slice(id.lastIndexOf(":") + 1);
-    const name = id.slice(3, id.lastIndexOf(":"));
-    const ws = this.config?.workspaces.find((each) => each.name === name) ?? null;
-    const fallback = WORKSPACE_FILTER_DEFAULTS[key];
-    return { ws, key, saved: ws ? workspaceFilter(ws, key) : fallback, fallback };
-  }
-
-  /**
    * A workspace's open milestones, from the last result of a Milestone widget that reads it.
    * @param {string} name The workspace's name.
    * @returns {{ list: object[], next: string | null } | null} The milestones, or null when none is loaded.
@@ -1292,49 +1232,6 @@ export default class AlpView extends View {
     );
     const next = milestones?.next ?? (ws ? (this.known().next[ws.name] ?? null) : null);
     return { items: shown, next, milestones: listed ?? inItems };
-  }
-
-  /**
-   * The count a card shows now, from the loaded data.
-   * @param {string} id The filter's id.
-   * @returns {number | null} The count, or null before the card is loaded.
-   */
-  cardCount(id) {
-    const { ws, key, saved } = this.filterTarget(id);
-    if (!ws) return this.model?.account?.counts?.[CARD_LISTS[key]] ?? null;
-    if (key === "inFlight") {
-      const { items, next } = this.inFlightPart(ws);
-      return items.filter((item) => inFlightMatches(item, saved, next)).length;
-    }
-    return workspaceCardCount(this.model?.workspaces?.[ws.name], key);
-  }
-
-  /**
-   * What the filter dialog draws for a card: its title, the chips (the card's own under Show, the
-   * search's labels and "+ Label" under Labels), the field and the card's count now. Customer
-   * issues filters by part of a label's name, not a search, so it has no chips.
-   * @param {string} id The filter's id.
-   * @param {{ query: string }} draft The dialog's edit.
-   * @returns {import("./filter-dialog.js").DialogSpec}
-   */
-  filterSpec(id, draft) {
-    const { ws, key } = this.filterTarget(id);
-    const prefix = id.replace(/[^\w-]/g, "_");
-    // Settings lists every workspace's cards, so its dialog names the workspace too.
-    const where = ws && (this.inSettings || this.tab === SETTINGS_TAB) ? ` · ${ws.name}` : "";
-    if (key === "inFlight") {
-      return this.inFlightSpec(this.inFlightPart(ws), draft, prefix, {
-        title: `Filter: ${CARD_NAMES.inFlight}${where}`,
-        now: this.cardCount(id),
-      });
-    }
-    return this.searchSpec(draft, prefix, {
-      chipKey: key,
-      customer: key === "customer",
-      title: `Filter: ${CARD_NAMES[key]}${where}`,
-      noun: ["review", "myPrs"].includes(key) ? ["PR", "PRs"] : ["issue", "issues"],
-      now: this.cardCount(id),
-    });
   }
 
   /**
@@ -1483,118 +1380,6 @@ export default class AlpView extends View {
   }
 
   /**
-   * Counts what a card would show with a search, for the filter dialog, without touching the
-   * card. In the demo it counts the made-up items. A copy that has loaded nothing (the Settings
-   * tab) counts with GitHub's search alone.
-   * @param {string} id The filter's id.
-   * @param {string} query The search.
-   * @returns {Promise<number>}
-   * @throws {Error} With GitHub's message when it refuses the search.
-   */
-  async filterCount(id, query) {
-    const { ws, key } = this.filterTarget(id);
-    const config = this.config;
-    if (!config) throw new Error("The settings aren't read yet.");
-    if (id.startsWith("ws:") && !ws) throw new Error("This workspace isn't in the settings file yet.");
-    if (key === "inFlight") {
-      const { items, next } = this.inFlightPart(ws);
-      return items.filter((item) => inFlightMatches(item, query, next)).length;
-    }
-    const base = this.model ?? (this.demo ? demoModel(config) : null);
-    if (!ws) {
-      const picked = Array.isArray(config.account.repos) ? config.account.repos : [];
-      const account = base?.account ?? { repos: picked.map((repo) => ({ repo })), counts: {}, queries: {} };
-      const next = this.demo ? demoCardSearch(account, key, query) : await loadCardSearch(config, account, key, query);
-      return next.counts[CARD_LISTS[key]] ?? 0;
-    }
-    const wsModel = base?.workspaces?.[ws.name] ?? { queries: {}, errors: {}, counts: {} };
-    const edited = withWorkspaceSearch(ws, key, query);
-    const next = this.demo ? demoWorkspaceCard(edited, wsModel, key) : await loadWorkspaceCard(edited, wsModel, key);
-    return workspaceCardCount(next, key) ?? 0;
-  }
-
-  /**
-   * Writes one card's search to the settings file, through `saveSettings` (which keeps the old
-   * file as settings.json.bak), or removes it so the card goes back to its default. Everything
-   * else in the file stays as it was.
-   * @param {string} id The filter's id.
-   * @param {string | null} query The search to save, or null to remove it.
-   * @returns {Promise<string>} The file's text now.
-   * @throws {Error} When the file can't be read, has lost the workspace, or changed on disk meanwhile.
-   */
-  async writeCardFilter(id, query) {
-    const { ws, key } = this.filterTarget(id);
-    const text = await readTextFile(configPath());
-    let raw = {};
-    try {
-      raw = text ? JSON.parse(text) : {};
-    } catch (error) {
-      throw new Error(`${configPath()} is not valid JSON: ${error}`);
-    }
-    const index = ws ? this.config.workspaces.findIndex((each) => each.name === ws.name) : -1;
-    const next = ws ? withWorkspaceFilter(raw ?? {}, index, key, query) : withCardFilter(raw ?? {}, key, query);
-    const written = await saveSettings(next, text);
-    this.settingsSaved(normalizeConfig(next), written);
-    return written;
-  }
-
-  /**
-   * The filter dialog's Save: writes the card's search to the settings file at once (only that
-   * card's key; the default removes it); a default layout's widget that reads it fetches again
-   * as it shows. Unchanged, nothing is written. In the demo the settings change for this copy
-   * only, and nothing is written.
-   * @param {string} id The filter's id.
-   * @param {string} query The search.
-   * @returns {Promise<string | null>} The file's text after the write, or null when nothing was written.
-   * @throws {Error} When the workspace isn't saved yet, or the write fails.
-   */
-  async saveCardFilter(id, query) {
-    const { ws, key, saved, fallback } = this.filterTarget(id);
-    if (id.startsWith("ws:") && !ws)
-      throw new Error("Save this workspace in Settings first: it isn't in the settings file yet.");
-    if (query === saved) return null;
-    let written = null;
-    if (this.demo) {
-      const config = this.config;
-      this.config = ws
-        ? {
-            ...config,
-            workspaces: config.workspaces.map((each) =>
-              each.name === ws.name ? withWorkspaceSearch(each, key, query) : each,
-            ),
-          }
-        : { ...config, account: { ...config.account, queries: { ...config.account.queries, [key]: query } } };
-    } else {
-      written = await this.writeCardFilter(id, query === fallback ? null : query);
-    }
-    // The default layouts read the card's key: a widget whose search changed fetches as it shows.
-    this.knownMemo = null;
-    return written;
-  }
-
-  /**
-   * Opens the filter dialog on a card. It starts on the saved filter, or on `start`; Save writes
-   * it and `after` then hears what was saved (Settings › Card filters keeps its draft in step).
-   * @param {string} id The filter's id.
-   * @param {{ start?: string, after?(query: string, written: string | null): void }} [options]
-   * @returns {void}
-   */
-  openFilter(id, { start, after } = {}) {
-    const { saved, fallback } = this.filterTarget(id);
-    openFilterDialog({
-      start: { query: start ?? saved },
-      fallback: { query: fallback },
-      spec: (draft) => this.filterSpec(id, draft),
-      count: (draft) => this.filterCount(id, draft.query.trim()),
-      save: async (draft) => {
-        const written = await this.saveCardFilter(id, draft.query);
-        after?.(draft.query, written);
-        this.filterDone();
-      },
-    });
-  }
-
-  /**
    * A layout's scope as the dashboards read it, from what Settings or a widget names.
    * @param {"*" | string | object | null | undefined} scope All repos ("*"), a workspace or its name.
    * @returns {"*" | object | null} All repos, the workspace, or null for a workspace no longer in the settings.
@@ -1706,56 +1491,6 @@ export default class AlpView extends View {
         if (settingsForm) settingsForm.takeSearch(draft.query);
         else written = await this.saveWidgetFilter(shown, id, target, draft.query, viewId);
         after?.(draft.query, written);
-        this.filterDone();
-      },
-    });
-  }
-
-  /**
-   * Opens the filter dialog from a Settings › Card filters row for a saved layout's widget
-   * (settings-view.js `widgetFilterRows`). Its Save writes the widget's search into its layout
-   * (widget-edit.js `withWidgetSearch`), tells the form (`widgetFilterSaved`), then fetches only
-   * that widget again. In the demo nothing is written.
-   * @param {{ id: string, viewId: string, scopeKey: string, widgetId: string, widget: object, value: string }} row
-   * @returns {void}
-   */
-  openRowFilter(row) {
-    const scope = this.scopeNamed(row.scopeKey);
-    const target = filterField(row.widget);
-    if (!scope || !target || !this.config) return;
-    openFilterDialog({
-      start: { query: row.value },
-      fallback: { query: this.filterFallback(scope, row.widget) ?? row.value },
-      spec: (draft) => this.widgetFilterSpec(scope, row.widget, target, draft),
-      count: (draft) => this.widgetFilterCount(scope, row.widget, target, draft.query.trim()),
-      save: async (draft) => {
-        const query = draft.query;
-        let written = null;
-        if (this.demo) {
-          const next = withWidgetSearch(
-            { dashboards: this.config.dashboards },
-            row.viewId,
-            row.scopeKey,
-            row.widgetId,
-            query,
-          );
-          this.demoDashboards = normalizeDashboards(next.dashboards);
-          this.config = { ...this.config, dashboards: this.demoDashboards };
-        } else {
-          const text = await readTextFile(configPath());
-          let raw = {};
-          try {
-            raw = text ? JSON.parse(text) : {};
-          } catch (error) {
-            throw new Error(`${configPath()} is not valid JSON: ${error}`);
-          }
-          const next = withWidgetSearch(raw ?? {}, row.viewId, row.scopeKey, row.widgetId, query);
-          written = await saveSettings(next, text);
-          this.settingsSaved(normalizeConfig(next), written, { layout: true });
-        }
-        this.settings.widgetFilterSaved(row.id, query, written);
-        const widget = layoutFor(this.config, row.viewId, scope).find((each) => each.id === row.widgetId);
-        if (widget) await this.refetchWidget(widget, scope, () => this.filterDone());
         this.filterDone();
       },
     });
@@ -2063,7 +1798,7 @@ export default class AlpView extends View {
     return {
       launch: (item, options) => this.launch(item, options),
       prompt: (kind) => this.prompt(kind),
-      openSettings: (cx) => this.openSettings({}, cx),
+      openSettings: (cx) => this.openSettings({ page: "agents", tab: "claude" }, cx),
     };
   }
 
@@ -3198,15 +2933,13 @@ export default class AlpView extends View {
         cx.notify();
       });
     }
-    const owner = target.owned
-      ? {
-          save: (filter) => this.previewBoardFilter(view.id, filter),
-          current: () => {
-            const now = this.viewById(view.id) ?? view;
-            return boardFor(now, this.config, this.workspaceName, this.viewDrafts.get(view.id)).ws;
-          },
-        }
-      : null;
+    const owner = {
+      save: (filter) => this.previewBoardFilter(view.id, filter),
+      current: () => {
+        const now = this.viewById(view.id) ?? view;
+        return boardFor(now, this.config, this.workspaceName, this.viewDrafts.get(view.id)).ws;
+      },
+    };
     const options = state.options(ws, owner);
     if (isUnsaved(view, this.viewDrafts.get(view.id))) {
       options.filter = h_flex().gap(6).items_center().child(options.filter).children(this.draftButtons(t, view.id));
@@ -3267,15 +3000,25 @@ export default class AlpView extends View {
   }
 
   /**
+   * A workspace as the boards' model fetched it (`boardBase`: the starting Board's filter), by name.
+   * @param {string} name The workspace's name.
+   * @returns {object | null} The workspace, or null when the settings have none with a board.
+   */
+  modelBoard(name) {
+    const ws = this.config?.workspaces.find((each) => each.name === name);
+    return ws?.board ? boardBase(ws, this.config) : null;
+  }
+
+  /**
    * The board shown for a workspace whose filter is laid over: the model's when it is the
-   * workspace's own filter (the starting Board's), else the one fetched for that filter
-   * (`viewBoards`). BoardState reads it to find the cards it moves.
+   * filter the model was fetched with (the starting Board's), else the one fetched for that
+   * filter (`viewBoards`). BoardState reads it to find the cards it moves.
    * @param {object} ws The workspace, its filter as the board reads it.
    * @returns {object | null | undefined} `loadBoardView()`'s result, or nothing before it loads.
    */
   boardViewOf(ws) {
-    const base = this.config?.workspaces.find((each) => each.name === ws.name);
-    if (!base?.board || boardFilter(ws) === boardFilter(base)) return this.model?.workspaces?.[ws.name]?.boardView;
+    const base = this.modelBoard(ws.name);
+    if (!base || boardFilter(ws) === boardFilter(base)) return this.model?.workspaces?.[ws.name]?.boardView;
     return this.viewBoards.get(viewBoardKey(ws))?.boardView ?? null;
   }
 
@@ -3287,8 +3030,8 @@ export default class AlpView extends View {
    */
   boardPart(ws) {
     const part = this.model?.workspaces?.[ws.name] ?? { errors: {} };
-    const base = this.config?.workspaces.find((each) => each.name === ws.name);
-    if (!base?.board || boardFilter(ws) === boardFilter(base)) return part;
+    const base = this.modelBoard(ws.name);
+    if (!base || boardFilter(ws) === boardFilter(base)) return part;
     const entry = this.viewBoards.get(viewBoardKey(ws));
     const { boardView: _own, ...errors } = part.errors ?? {};
     return {
@@ -3334,15 +3077,16 @@ export default class AlpView extends View {
   }
 
   /**
-   * Fetches the shown Board view's board when its filter isn't the workspace's own and it has
-   * none yet, or only one from before a Refresh. Called from `render`; the fetch starts after it.
+   * Fetches the shown Board view's board when its filter isn't the one the model was fetched
+   * with and it has none yet, or only one from before a Refresh. Called from `render`; the fetch
+   * starts after it.
    * @param {object} ws The workspace, its filter as the board reads it.
    * @param {object} cx The render's context.
    * @returns {void}
    */
   ensureViewBoard(ws, cx) {
-    const base = this.config?.workspaces.find((each) => each.name === ws.name);
-    if (!base?.board || boardFilter(ws) === boardFilter(base)) return;
+    const base = this.modelBoard(ws.name);
+    if (!base || boardFilter(ws) === boardFilter(base)) return;
     const entry = this.viewBoards.get(viewBoardKey(ws));
     if (entry?.loading || (entry && !entry.stale)) return;
     this.viewBoards.set(viewBoardKey(ws), { ...entry, loading: true });
@@ -3356,7 +3100,7 @@ export default class AlpView extends View {
   }
 
   /**
-   * Refresh's first part on a Board view: its board, when its own filter isn't the workspace's.
+   * Refresh's first part on a Board view: its board, when its filter isn't the model's.
    * @param {object} config The settings.
    * @returns {Promise<void>}
    */
@@ -3368,8 +3112,7 @@ export default class AlpView extends View {
   }
 
   /**
-   * The filter dialog's Save on a Board view with a filter of its own: the filter becomes the
-   * view's draft (the dot shows until Save), and its board is fetched with it first, so a filter
+   * The filter dialog's Save on a Board view: the filter becomes the view's draft (the dot shows until Save), and its board is fetched with it first, so a filter
    * GitHub refuses stays in the dialog with GitHub's error. Nothing is written.
    * @param {string} id The view.
    * @param {{ query: string, statuses: string[] }} filter What the dialog saved.

@@ -19,7 +19,7 @@ import {
 /**
  * The chips each card's filter offers, by its search's key: a term each turns on and off. The
  * Daypack's three, then a workspace's Open bugs and Triage bugs (on the Overview and in
- * Settings › Card filters). Every label in the search gets a chip too, and "+ Label" adds one.
+ * a widget's settings). Every label in the search gets a chip too, and "+ Label" adds one.
  */
 const CARD_CHIPS = {
   review: [

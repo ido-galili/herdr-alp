@@ -63,13 +63,14 @@ const workspace = (fields) => ({
   repo: "acme/web",
   board: { owner: "acme", number: 1 },
   statuses: ["Todo", "In Progress", "In Review", "Done"],
-  mineHidden: ["Done"],
-  inFlight: { statuses: ["In Progress", "In Review"], excludeTypes: ["Epic"] },
   ...fields,
 });
 
+/** What Alp guesses Website's statuses mean: Todo not started, Done done, the two between in flight. */
+const IN_FLIGHT = ["In Progress", "In Review"];
+
 const WEB = workspace({});
-const CORE = workspace({ name: "Core", repo: "acme/core", board: null, statuses: [], mineHidden: [] });
+const CORE = workspace({ name: "Core", repo: "acme/core", board: null, statuses: [] });
 const CONFIG = { workspaces: [WEB, CORE], account: { folders: {} } };
 
 describe("sizes", () => {
@@ -178,22 +179,21 @@ describe("issue lists", () => {
     ],
   };
 
-  it("group a search by status in the workspaces' order, each workspace's hidden statuses left out", () => {
+  it("group a search by status in the workspaces' order, each board's not started and done left out", () => {
     const widget = { type: "issueList", show: { groupBy: "status" } };
     const { groups, hidden, total } = issueGroups(widget, search, { config: CONFIG });
     assert.deepEqual(
       groups.map((group) => [group.title, group.items.map((item) => item.number)]),
       [
-        ["Todo", [3]],
         ["In Progress", [1]],
         ["No status", [4]],
       ],
     );
-    assert.equal(hidden, 1);
+    assert.equal(hidden, 2);
     assert.equal(total, 4);
   });
 
-  it("hide the groups the widget names in place of mineHidden", () => {
+  it("hide the groups the widget names in place of the guessed ones", () => {
     const widget = { type: "issueList", show: { groupBy: "status", hideGroups: ["Todo"] } };
     const { groups } = issueGroups(widget, search, { config: CONFIG });
     assert.deepEqual(
@@ -231,14 +231,20 @@ describe("issue lists", () => {
     assert.deepEqual(
       groups.map((group) => [group.title, group.items.map((item) => item.number)]),
       [
-        ["In Progress", [3]],
+        ["In Progress", [3, 4]],
         ["In Review", [2]],
       ],
     );
-    assert.equal(hidden, 4);
+    assert.equal(hidden, 3);
+    // Its excluded types, as its Show names them.
+    const epics = issueGroups({ ...widget, show: { excludeTypes: ["Epic"] } }, board, {
+      config: CONFIG,
+      workspace: WEB,
+    });
+    assert.equal(epics.hidden, 4);
   });
 
-  it("Team in flight reads its statuses and excluded types from its Show, the workspace's when left out", () => {
+  it("Team in flight reads its statuses and excluded types from its Show, the board's guessed ones when left out", () => {
     const board = {
       items: [
         { kind: "issue", number: 1, status: "Todo", state: "OPEN", assignees: [] },
@@ -253,13 +259,13 @@ describe("issue lists", () => {
         config: CONFIG,
         workspace: WEB,
       }).groups.map((group) => [group.title, group.items.map((item) => item.number)]);
-    const fallback = titles({});
+    const fallback = titles({ excludeTypes: ["Epic"] });
     assert.deepEqual(fallback, [
       ["In Progress", [3]],
       ["In Review", [2]],
     ]);
-    // The preset's own Show, as presetWidget fills it from the same settings, draws the same.
-    assert.deepEqual(titles({ statuses: WEB.inFlight.statuses, excludeTypes: WEB.inFlight.excludeTypes }), fallback);
+    // The preset's own Show, as presetWidget fills it from the board's statuses, draws the same.
+    assert.deepEqual(titles({ statuses: IN_FLIGHT, excludeTypes: ["Epic"] }), fallback);
     assert.deepEqual(titles({ statuses: ["In Review", "Todo"], excludeTypes: [] }), [
       ["In Review", [2]],
       ["Todo", [1]],
@@ -289,7 +295,7 @@ describe("issue lists", () => {
       );
     const source = { kind: "board", filter: "" };
     // Its preset's Show, and a Team in flight saved before Show carried the sort.
-    const preset = { statuses: WEB.inFlight.statuses, excludeTypes: [], sort: "inStatus" };
+    const preset = { statuses: IN_FLIGHT, excludeTypes: [], sort: "inStatus" };
     assert.deepEqual(numbers({ type: "issueList", preset: "inFlight", source, show: preset }), [[3, 5, 1, 2], [4]]);
     assert.deepEqual(numbers({ type: "issueList", preset: "inFlight", source, show: {} }), [[3, 5, 1, 2], [4]]);
     assert.deepEqual(numbers({ type: "issueList", preset: "inFlight", source, show: { ...preset, sort: null } }), [
@@ -319,7 +325,7 @@ describe("issue lists", () => {
   });
 
   it("spread their groups as columns at 4 columns only", () => {
-    const widget = { type: "issueList", show: { groupBy: "status" } };
+    const widget = { type: "issueList", show: { groupBy: "status", hideGroups: ["Done"] } };
     const result = { data: search };
     assert.equal(listLayout(widget, result, 2, 3, { config: CONFIG }).columns.length, 1);
     const wide = listLayout(widget, result, 4, 3, { config: CONFIG });
@@ -335,7 +341,7 @@ describe("issue lists", () => {
   });
 
   it("give a row in a narrow column a second line for its chips, and count it", () => {
-    const widget = { type: "issueList", show: { groupBy: "status", rows: ["faces", "pr", "type"] } };
+    const widget = { type: "issueList", show: { groupBy: "status", hideGroups: [], rows: ["faces", "pr", "type"] } };
     const data = {
       query: "is:issue is:open assignee:@me",
       rows: [
@@ -631,7 +637,7 @@ describe("contentRows (fit height)", () => {
   });
 
   it("is fewer at 4 columns, where groups stand side by side", () => {
-    const widget = { type: "issueList", w: 2, h: 2, show: { groupBy: "status" } };
+    const widget = { type: "issueList", w: 2, h: 2, show: { groupBy: "status", hideGroups: [] } };
     const data = {
       rows: ["Todo", "In Progress", "In Review"].flatMap((status, index) =>
         Array.from({ length: 3 }, (_, n) => ({

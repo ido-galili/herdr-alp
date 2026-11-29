@@ -21,6 +21,7 @@ registerHooks({
 const { normalizeConfig } = await import("../mods/alp/config.js");
 const { STARTING_VIEWS, isUnsaved } = await import("../mods/alp/views.js");
 const {
+  boardBase,
   boardDraft,
   boardFor,
   copyLayouts,
@@ -32,6 +33,7 @@ const {
   replacing,
   same,
   shownView,
+  startingBoardFilter,
   startingTab,
   tableDraft,
   viewsToWrite,
@@ -41,9 +43,9 @@ const {
 
 const CONFIG = normalizeConfig({
   workspaces: [
-    { name: "Web", repo: "o/web", board: { owner: "o", number: 1 }, boardView: { query: "iteration:@current" } },
+    { name: "Web", repo: "o/web", board: { owner: "o", number: 1 } },
     { name: "Core", repo: "o/core" },
-    { name: "App", board: { owner: "o", number: 2 }, boardView: { query: "", statuses: ["Todo", "Done"] } },
+    { name: "App", board: { owner: "o", number: 2 }, statuses: ["Todo", "Doing", "Done"] },
   ],
 });
 
@@ -92,16 +94,29 @@ test("a tab whose view is gone shows the first view", () => {
 
 // --- the board override ----------------------------------------------------------------------
 
-test("the starting Board shows the shown workspace's board with its own filter, and writes the workspace's", () => {
+test("the starting Board shows the shown workspace's board with the default filter until it has one", () => {
   const target = boardFor(STARTING_VIEWS[1], CONFIG, "App");
   assert.equal(target.ws.name, "App");
-  assert.equal(target.ws, target.base);
-  assert.equal(target.owned, false);
+  assert.deepEqual(target.ws.boardView, { query: "iteration:@current", statuses: [] });
+  assert.deepEqual(target.base.boardView, target.ws.boardView);
+  // Every Board view keeps its filter as a draft until Save, the starting Board's too.
+  assert.equal(target.owned, true);
   assert.equal(target.pinned, false);
   assert.deepEqual(
     target.boards.map((ws) => ws.name),
     ["Web", "App"],
   );
+  // The settings' workspaces carry no filter of their own.
+  assert.equal(CONFIG.workspaces[2].boardView, undefined);
+});
+
+test("the boards' model is fetched with the starting Board's filter", () => {
+  const config = { ...CONFIG, views: [STARTING_VIEWS[0], { ...STARTING_VIEWS[1], boardView: { query: "type:Bug" } }] };
+  assert.deepEqual(startingBoardFilter(config), { query: "type:Bug" });
+  assert.deepEqual(boardBase(CONFIG.workspaces[0], config).boardView, { query: "type:Bug", statuses: [] });
+  assert.equal(startingBoardFilter(CONFIG), null);
+  const target = boardFor(config.views[1], config, "Web");
+  assert.deepEqual(target.ws.boardView, target.base.boardView);
 });
 
 test("a shown workspace without a board falls to the first with one", () => {
@@ -110,18 +125,15 @@ test("a shown workspace without a board falls to the first with one", () => {
   assert.equal(boardFor(STARTING_VIEWS[1], normalizeConfig({}), "Web").ws, null);
 });
 
-test("a Board view keeps to its workspace, its filter laid over the workspace's", () => {
+test("a Board view keeps to its workspace, its filter laid over the default", () => {
   const view = VIEWS[4];
   const target = boardFor(view, CONFIG, "Web");
   assert.equal(target.ws.name, "App");
   assert.equal(target.pinned, true);
   assert.equal(target.owned, true);
   assert.equal(target.ws.boardView.query, "type:Bug");
-  // The columns it doesn't name are the workspace's own.
-  assert.deepEqual(target.ws.boardView.statuses, ["Todo", "Done"]);
-  // The settings' workspace isn't changed.
-  assert.equal(target.base.boardView.query, "");
-  assert.equal(CONFIG.workspaces[2].boardView.query, "");
+  // The columns it doesn't name are the default: every status that holds an item.
+  assert.deepEqual(target.ws.boardView.statuses, []);
 });
 
 test("a Board view's draft lies over its own filter", () => {
@@ -137,32 +149,32 @@ test("a Board view naming a workspace with no board says so and shows the shown 
   assert.equal(target.ws.name, "Web");
 });
 
-test("a Board view of your own follows the shown workspace's filter until it has one", () => {
-  const target = boardFor({ id: "v2", layout: "board" }, CONFIG, "Web");
-  assert.equal(target.owned, true);
-  assert.equal(target.ws, target.base);
-  // The starting Board with a filter of its own (View settings) keeps it as a draft too.
-  assert.equal(boardFor({ ...STARTING_VIEWS[1], boardView: { query: "x" } }, CONFIG, "Web").owned, true);
-});
-
 test("a board draft is kept only while it differs from what the view saves", () => {
   const view = VIEWS[4];
-  const base = CONFIG.workspaces[2];
-  assert.equal(boardDraft(view, base, { query: " type:Bug ", statuses: ["Todo", "Done"] }), null);
+  const base = boardBase(CONFIG.workspaces[2], {
+    ...CONFIG,
+    views: [{ ...STARTING_VIEWS[1], boardView: { query: "x" } }],
+  });
+  assert.equal(boardDraft(view, base, { query: " type:Bug ", statuses: [] }), null);
   const draft = boardDraft(view, base, { query: "type:Bug no:assignee", statuses: ["Todo", "Done"] });
   assert.deepEqual(draft, { boardView: { query: "type:Bug no:assignee", statuses: ["Todo", "Done"] } });
   assert.equal(isUnsaved(view, draft), true);
-  // A view without a filter of its own: the workspace's filter is no change.
+  // A view without a filter of its own: the default filter is no change, whatever the model's.
   const follows = { id: "v3", name: "Mine", layout: "board" };
-  assert.equal(boardDraft(follows, base, { query: "", statuses: ["Todo", "Done"] }), null);
-  const columns = boardDraft(follows, base, { query: "", statuses: ["Todo"] });
+  assert.equal(boardDraft(follows, base, { query: "iteration:@current", statuses: [] }), null);
+  const columns = boardDraft(follows, base, { query: "iteration:@current", statuses: ["Todo"] });
   assert.equal(isUnsaved(follows, columns), true);
 });
 
 test("a filter laid over a workspace leaves out what it doesn't name", () => {
   const ws = CONFIG.workspaces[0];
-  assert.equal(withBoardFilter(ws, null), ws);
+  assert.deepEqual(withBoardFilter(ws, null).boardView, { query: "iteration:@current", statuses: [] });
   assert.equal(withBoardFilter(ws, { statuses: ["Todo"] }).boardView.query, "iteration:@current");
+  assert.deepEqual(withBoardFilter({ ...ws, boardView: { query: "a" } }, { statuses: ["Todo"] }).boardView, {
+    query: "a",
+    statuses: ["Todo"],
+  });
+  assert.equal(ws.boardView, undefined);
 });
 
 // --- the table draft -------------------------------------------------------------------------

@@ -20,6 +20,7 @@
 import { div, svg } from "gpui-kit";
 import { h_flex, v_flex, Input, InputState } from "gpui-base";
 import { theme } from "herdr";
+import { DEFAULT_FEATURE_TYPES, DEFAULT_PRIORITIES, DEFAULT_STATUSES, guessRoles } from "./defaults.js";
 import { toggleTerm } from "./search-terms.js";
 import { ACTION_RUNS_DEFAULT, resolveSource } from "./sources.js";
 import { ICONS, IconButton, Toggle, pressOnKey, warningColor } from "./ui.js";
@@ -44,6 +45,7 @@ import {
   whereOf,
   workspaceChoices,
 } from "./widget-edit.js";
+import { milestoneFocus } from "./widget-layout.js";
 import { TYPES, canAdd, presetById, presetWidget, widgetName } from "./widget-schema.js";
 
 /** A deep copy of plain JSON data. */
@@ -966,6 +968,9 @@ const FIELD_KEYS = [
   "prefix",
   "redWhen",
   "excludeTypes",
+  "labels",
+  "featureTypes",
+  "priorities",
 ];
 
 /** The fields' placeholders. */
@@ -982,6 +987,9 @@ const PLACEHOLDERS = {
   prefix: "area/",
   redWhen: "P0, Blocker",
   excludeTypes: "None; or issue types, such as Epic, Story",
+  labels: "None; or labels, such as product-prioritized",
+  featureTypes: "Epic, Story, Improvement",
+  priorities: "Blocker, Critical, Major, Minor",
 };
 
 /**
@@ -1099,6 +1107,12 @@ export class WidgetSettings {
         return (show.redWhen ?? []).join(", ");
       case "excludeTypes":
         return (show.excludeTypes ?? []).join(", ");
+      case "labels":
+        return (show.labels ?? []).join(", ");
+      case "featureTypes":
+        return (show.featureTypes ?? DEFAULT_FEATURE_TYPES).join(", ");
+      case "priorities":
+        return (show.priorities ?? DEFAULT_PRIORITIES).join(", ");
       default:
         return "";
     }
@@ -1145,6 +1159,15 @@ export class WidgetSettings {
       case "excludeTypes": {
         const types = splitList(text);
         this.setShow({ excludeTypes: types.length ? types : null });
+        break;
+      }
+      case "labels":
+      case "featureTypes":
+        this.setShow({ [key]: splitList(text) });
+        break;
+      case "priorities": {
+        const priorities = splitList(text);
+        this.setShow({ priorities: priorities.length ? priorities : null });
         break;
       }
     }
@@ -1600,7 +1623,8 @@ export class WidgetSettings {
         const ws =
           (named && this.config?.workspaces?.find((each) => each.name === named)) ||
           scopeWorkspace(this.scope, this.config);
-        const boardStatuses = ws?.statuses ?? ["New", "Todo", "In Progress", "In Review", "Done"];
+        const boardStatuses = ws?.statuses ?? [...DEFAULT_STATUSES];
+        const roles = guessRoles(boardStatuses);
         const statuses = [...new Set([...boardStatuses, "No status"])];
         const custom = Array.isArray(show.hideGroups);
         const only = Array.isArray(show.statuses);
@@ -1625,8 +1649,7 @@ export class WidgetSettings {
                     { value: true, label: "Only these", tooltip: "Open issues in these statuses, in this order" },
                   ],
                   only,
-                  (value, cx) =>
-                    set({ statuses: value ? [...(ws?.inFlight?.statuses ?? boardStatuses)] : null })(value, cx),
+                  (value, cx) => set({ statuses: value ? [...roles.inFlight] : null })(value, cx),
                 ),
               )
               .when(only, (el) =>
@@ -1690,14 +1713,14 @@ export class WidgetSettings {
                   [
                     {
                       value: false,
-                      label: "Each workspace's own",
-                      tooltip: "The statuses its Settings hide from your issues (New, Done)",
+                      label: "Each board's",
+                      tooltip:
+                        "The statuses each workspace's board most likely means as not started or done, such as New and Done",
                     },
                     { value: true, label: "These" },
                   ],
                   custom,
-                  (value, cx) =>
-                    set({ hideGroups: value ? [...(ws?.mineHidden ?? ["New", "Done"])] : null })(value, cx),
+                  (value, cx) => set({ hideGroups: value ? [...roles.mineHidden] : null })(value, cx),
                 ),
               )
               .when(custom, (el) =>
@@ -1834,7 +1857,17 @@ export class WidgetSettings {
               ),
             ]
           : [div().text_size(11.5).text_color(t.dim).child("Nothing to choose: it shows each red branch.")];
-      case "milestone":
+      case "milestone": {
+        // The board's statuses: the workspace the source names, else the one on show.
+        const named = this.source().workspace;
+        const ws =
+          (named && this.config?.workspaces?.find((each) => each.name === named)) ||
+          scopeWorkspace(this.scope, this.config);
+        const focus = milestoneFocus(this.draft, ws);
+        const holds = [
+          ...(ws?.board ? ws.statuses : []).map((status) => ({ value: status, label: status })),
+          { value: "", label: "None" },
+        ];
         return [
           Field(
             t,
@@ -1864,7 +1897,22 @@ export class WidgetSettings {
               pick("closed"),
             ),
           ),
+          Field(t, "Labels", this.text(t, id, "labels"), {
+            hint: "Its open issues with one of these labels are listed under Issues, as are those with a priority.",
+          }),
+          Field(t, "Feature types", this.text(t, id, "featureTypes"), {
+            hint: "Issue types always listed, in this order.",
+          }),
+          Field(t, "Priorities", this.text(t, id, "priorities"), { hint: "Most urgent first, comma-separated." }),
+          ...(ws?.board
+            ? [
+                Field(t, "On hold", Pills(t, `${id}-hold`, holds, focus.holdStatus, pick("holdStatus")), {
+                  hint: "Issues in this status are listed apart, under On hold.",
+                }),
+              ]
+            : []),
         ];
+      }
       case "today":
         return [
           Field(t, "Sections", Toggles(`${id}-sec`, TODAY_SECTIONS, show.sections, list("sections"))),

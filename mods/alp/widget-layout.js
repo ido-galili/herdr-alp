@@ -7,6 +7,7 @@
 import { boardTerm } from "./board-terms.js";
 import { tokenize } from "./search-terms.js";
 import { TILE, TILE_ROWS_MAX, tileHeightFor } from "./tile-layout.js";
+import { DEFAULT_FEATURE_TYPES, DEFAULT_PRIORITIES, guessRoles } from "./defaults.js";
 import { TYPES, showOf } from "./widget-schema.js";
 
 /** A grid row's height and the gap between rows and columns, in pixels (DashRules). */
@@ -372,8 +373,8 @@ function ordered(known, present, none) {
  * What an Issue list keeps by status and type, and its order, from its Show options: `statuses`
  * (a list keeps only the open issues in those statuses, in that order), `excludeTypes` and
  * `sort`. A Team in flight widget whose Show leaves them out (saved before the preset carried
- * them) keeps the workspace's in-flight statuses and excluded types, the longest in their status
- * first, as its card did.
+ * them) keeps the statuses its board's names most likely mean as in flight (defaults.js
+ * `guessRoles`), the longest in their status first, as its card did.
  * @param {object} widget The widget.
  * @param {object | null} ws The workspace its board is, for a Team in flight without its own.
  * @returns {{ statuses: string[] | null, excludeTypes: string[], sort: string | null }}
@@ -382,9 +383,9 @@ function ordered(known, present, none) {
 export function issueKeeps(widget, ws) {
   const own = widget.show ?? {};
   const show = showOf(widget);
-  const inFlight = widget.preset === "inFlight" ? (ws?.inFlight ?? null) : null;
-  const statuses = own.statuses === undefined && inFlight ? inFlight.statuses : show.statuses;
-  const excludeTypes = own.excludeTypes === undefined && inFlight ? inFlight.excludeTypes : show.excludeTypes;
+  const inFlight = widget.preset === "inFlight" && ws?.board ? guessRoles(ws.statuses).inFlight : null;
+  const statuses = own.statuses === undefined && inFlight ? inFlight : show.statuses;
+  const excludeTypes = show.excludeTypes;
   const sort = own.sort === undefined && inFlight ? "inStatus" : show.sort;
   return {
     statuses: Array.isArray(statuses) ? statuses : null,
@@ -409,10 +410,11 @@ export function longestInStatus(items) {
  * `groupBy` in a stable order, with hidden statuses left out.
  *
  * - "status": board status. A search's rows go in the workspaces' status order, each hidden when
- *   its status is in its own workspace's `mineHidden` (as Your issues does); a board's items in
- *   their workspace's order, hiding its `mineHidden`. `hideGroups` (a list) hides those instead.
- *   With Show `statuses` (`issueKeeps`; Team in flight's are its in-flight statuses) only the
- *   open issues in those statuses are kept, in their order, and `mineHidden` doesn't apply.
+ *   its own workspace's board most likely means its status as not started or done (defaults.js
+ *   `guessRoles`, as Your issues does); a board's items in their workspace's order, hiding the
+ *   same. `hideGroups` (a list) hides those instead. With Show `statuses` (`issueKeeps`; Team in
+ *   flight's are its in-flight statuses) only the open issues in those statuses are kept, in
+ *   their order, and nothing else is hidden.
  * - "milestone", "assignee", "label": one group per value, the items without one last.
  * - null: one group with no heading.
  *
@@ -443,7 +445,7 @@ export function issueGroups(widget, data, context = {}) {
       if (item.kind === "pr" || item.state === "CLOSED" || !keeps.statuses.includes(item.status)) return true;
     } else if (show.groupBy === "status" && !explicit) {
       const own = board ? ws : workspaces.find((each) => each.name === item.workspace);
-      if (own?.mineHidden?.includes(item.status)) return true;
+      if (own?.board && guessRoles(own.statuses).mineHidden.includes(item.status)) return true;
     }
     return Boolean(explicit?.includes(item.status ?? NO_STATUS));
   };
@@ -494,19 +496,76 @@ export function milestonePick(widget, override) {
 }
 
 /**
+ * What a Milestone lists under Issues, by its choices: the open issues with a priority, one of
+ * `labels` or one of `featureTypes`, the most urgent first by `priorities` (those it doesn't
+ * know after), then by feature type, then by number. Issues in `holdStatus` are left out: they
+ * have their own group.
+ * @param {object[]} open The open issues, from data.js `milestoneIssue`.
+ * @param {{ labels?: string[], featureTypes?: string[], priorities?: string[], holdStatus?: string }} [focus]
+ *   The choices (`milestoneFocus`); each left out is its default, and no on-hold status.
+ * @returns {object[]} The issues to list.
+ */
+export function focusIssues(open, focus = {}) {
+  const levels = focus.priorities ?? DEFAULT_PRIORITIES;
+  const types = focus.featureTypes ?? DEFAULT_FEATURE_TYPES;
+  const labels = focus.labels ?? [];
+  const hold = focus.holdStatus || null;
+  const rank = (issue) => (levels.includes(issue.priority) ? levels.indexOf(issue.priority) : levels.length);
+  const typeRank = (issue) => (types.includes(issue.type) ? types.indexOf(issue.type) : types.length);
+  const prioritized = (issue) =>
+    Boolean(issue.priority) || (issue.labels ?? []).some((label) => labels.includes(label));
+  return open
+    .filter((issue) => !issue.closed && (!hold || issue.status !== hold))
+    .filter((issue) => prioritized(issue) || types.includes(issue.type))
+    .sort(
+      (first, second) =>
+        rank(first) - rank(second) || typeRank(first) - typeRank(second) || first.number - second.number,
+    );
+}
+
+/**
+ * A Milestone's issues on hold: the open ones in its on-hold status.
+ * @param {object[]} open The open issues.
+ * @param {string | null | undefined} holdStatus The on-hold status; none ("" or null) holds none.
+ * @returns {object[]}
+ */
+export const onHoldOf = (open, holdStatus) => (holdStatus ? open.filter((issue) => issue.status === holdStatus) : []);
+
+/**
+ * A Milestone widget's choices of what it lists, from its Show: its labels, feature types and
+ * priorities, and its on-hold status (unset: the board's status named like "hold", else "On
+ * Hold"; "" for none).
+ * @param {object} widget The Milestone widget.
+ * @param {object | null} ws The workspace it reads, for its board's statuses.
+ * @returns {{ labels: string[], featureTypes: string[], priorities: string[], holdStatus: string }}
+ */
+export function milestoneFocus(widget, ws) {
+  const show = showOf(widget);
+  const list = (value, fallback) => (Array.isArray(value) ? value : [...fallback]);
+  return {
+    labels: list(show.labels, []),
+    featureTypes: list(show.featureTypes, DEFAULT_FEATURE_TYPES),
+    priorities: list(show.priorities, DEFAULT_PRIORITIES),
+    holdStatus: typeof show.holdStatus === "string" ? show.holdStatus : guessRoles(ws?.statuses).holdStatus,
+  };
+}
+
+/**
  * What a Milestone widget shows from its data and pick: a milestone of the list, "No milestone"'s
- * parts, or why it can't show one yet.
+ * parts, or why it can't show one yet. With its choices (`milestoneFocus`) it lists the shown
+ * milestone's open issues by them; without, as the data has them.
  * @param {object | undefined} data `{ list, next, noMilestone }`, or "No milestone"'s parts
  *   (`{ openCount, byStatus, open, issues, onHold }`) when its source asks for those.
  * @param {string | null} pick null for Next, "" for No milestone, else a title.
  * @param {{ parts?: object } | null} [noMilestone] "No milestone"'s parts fetched apart, when the
  *   data is the list (main.js's `noMilestoneFor`).
+ * @param {object | null} [focus] The widget's choices, from `milestoneFocus`.
  * @returns {{ state: "shown" | "none-loading" | "no-next" | "no-milestones", shown: object | null,
  *   next: object | null, list: object[] | null, groups: Array<{ key: string, title: string | null,
  *   status: string | null, items: object[], hold?: boolean }>, total: number }} `groups`: "Issues"
  *   (the issues in focus) and the issues on hold, as the Milestone card lists them.
  */
-export function milestoneView(data, pick, noMilestone = null) {
+export function milestoneView(data, pick, noMilestone = null, focus = null) {
   const isList = Array.isArray(data?.list);
   const list = isList ? data.list : null;
   const next = list?.find((milestone) => milestone.title === data.next) ?? null;
@@ -521,8 +580,11 @@ export function milestoneView(data, pick, noMilestone = null) {
   if (!shown) {
     return { state: list?.length ? "no-next" : "no-milestones", shown: null, next, list, groups: [], total: 0 };
   }
-  const issues = shown.issues ?? [];
-  const hold = shown.onHold ?? [];
+  // Without a board (`onHold` null) nothing is on hold.
+  const own = Boolean(focus) && Array.isArray(shown.open) && shown.open.length > 0;
+  const holdStatus = shown.onHold === null ? "" : focus?.holdStatus;
+  const issues = own ? focusIssues(shown.open, { ...focus, holdStatus }) : (shown.issues ?? []);
+  const hold = own ? onHoldOf(shown.open, holdStatus) : (shown.onHold ?? []);
   const groups = [
     { key: "issues", title: "Issues", status: null, items: issues },
     ...(hold.length ? [{ key: "hold", title: "On hold", status: null, items: hold, hold: true }] : []),
@@ -641,9 +703,10 @@ export function listLayout(widget, result, w, h, context = {}) {
       return column(groupLines(groups));
     }
     case "milestone": {
-      const view = milestoneView(data, milestonePick(widget, context.pick), context.noMilestone);
-      const band = view.shown ? (h >= 4 ? (view.shown.none ? BAND.none : BAND.full) : BAND.compact) : 0;
       const ws = sourceWorkspace(widget, context);
+      const focus = milestoneFocus(widget, ws);
+      const view = milestoneView(data, milestonePick(widget, context.pick), context.noMilestone, focus);
+      const band = view.shown ? (h >= 4 ? (view.shown.none ? BAND.none : BAND.full) : BAND.compact) : 0;
       const groups = spread ? milestoneColumns(view, ws, showOf(widget)) : view.groups;
       if (spread && groups.length > 1) {
         const fields = milestoneRowFields(ws, true);

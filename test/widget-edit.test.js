@@ -36,9 +36,7 @@ const {
   sketchOf,
   typeSummary,
   widgetChanged,
-  widgetFilterRows,
   withName,
-  withWidgetSearch,
   workspaceChoices,
 } = await import("../mods/alp/widget-edit.js");
 
@@ -274,73 +272,6 @@ test("a source's Workspace lists the workspaces that have what it reads", () => 
   assert.deepEqual(workspaceChoices(config, "search"), ["Website", "Herdr core", "Design"]);
   assert.deepEqual(workspaceChoices(config, "milestone"), ["Website", "Herdr core"]);
   assert.deepEqual(workspaceChoices(config, "board"), ["Website", "Design"]);
-});
-
-test("Card filters lists each saved layout's searches by dashboard and scope", () => {
-  const widgets = [
-    {
-      id: "w1",
-      type: "prList",
-      source: { kind: "search", query: "is:pr review-requested:@me" },
-      x: 0,
-      y: 0,
-      w: 2,
-      h: 3,
-    },
-    { id: "w2", type: "repoList", source: { kind: "repos" }, x: 2, y: 0, w: 2, h: 3 },
-    {
-      id: "w3",
-      type: "issueList",
-      preset: "inFlight",
-      source: { kind: "board", filter: "milestone:@next" },
-      x: 0,
-      y: 3,
-      w: 2,
-      h: 4,
-    },
-  ];
-  const draft = { dashboards: { dashboard: { "*": widgets.slice(0, 2), Website: [widgets[2]] } } };
-  const saved = { dashboards: { dashboard: { "*": [{ ...widgets[0], source: { kind: "search", query: "is:pr" } }] } } };
-  const rows = widgetFilterRows(draft, saved);
-  assert.deepEqual(
-    rows.map((row) => [row.group, row.label, row.field, row.value, row.saved]),
-    [
-      ["Overview · All repos", "PR list", "query", "is:pr review-requested:@me", "is:pr"],
-      ["Overview · Website", "Team in flight", "filter", "milestone:@next", null],
-    ],
-  );
-  assert.equal(rows[0].id, "stw-0-0-w1");
-  assert.equal(rows[1].id, "stw-0-1-w3");
-  assert.deepEqual(widgetFilterRows({}, null), []);
-});
-
-test("a widget's search is written into its saved layout, or the default layout on show", () => {
-  const layout = [
-    { id: "w1", type: "count", source: { kind: "search", query: "is:issue" }, x: 0, y: 0, w: 1, h: 1 },
-    { id: "w2", type: "issueList", source: { kind: "board", filter: "" }, x: 1, y: 0, w: 2, h: 3 },
-  ];
-  const raw = { account: {}, dashboards: { dashboard: { "*": layout } } };
-  const next = withWidgetSearch(raw, "dashboard", "*", "w1", " is:issue label:bug ");
-  assert.equal(next.dashboards.dashboard["*"][0].source.query, "is:issue label:bug");
-  assert.equal(raw.dashboards.dashboard["*"][0].source.query, "is:issue", "the file given is not changed");
-  const board = withWidgetSearch(raw, "dashboard", "*", "w2", "assignee:@me");
-  assert.equal(board.dashboards.dashboard["*"][1].source.filter, "assignee:@me");
-  // No saved layout: the layout on show is saved with the edit.
-  const fresh = withWidgetSearch({}, "dashboard", "Website", "w1", "is:issue is:open", { layout });
-  assert.equal(fresh.dashboards.dashboard.Website.length, 2);
-  assert.equal(fresh.dashboards.dashboard.Website[0].source.query, "is:issue is:open");
-  assert.throws(() => withWidgetSearch(raw, "dashboard", "*", "nope", "x"), /no longer on its dashboard/);
-  assert.throws(
-    () =>
-      withWidgetSearch(
-        { dashboards: { dashboard: { "*": [{ id: "r", type: "repoList", source: { kind: "repos" } }] } } },
-        "dashboard",
-        "*",
-        "r",
-        "x",
-      ),
-    /no search/,
-  );
 });
 
 test("Add widget draws a sketch for every type and every preset", () => {

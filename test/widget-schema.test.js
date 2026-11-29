@@ -17,9 +17,10 @@ registerHooks({
     return nextResolve(specifier, context);
   },
 });
-
-const { DEFAULT_QUERIES, WIDGET_TYPES, normalizeConfig, normalizeDashboards, withDashboardLayout } =
+const { WIDGET_TYPES, normalizeConfig, normalizeDashboards, withDashboardLayout } =
   await import("../mods/alp/config.js");
+const { DEFAULT_QUERIES } = await import("../mods/alp/defaults.js");
+await import("../mods/alp/config.js");
 const {
   ALL_REPOS,
   OVERVIEW,
@@ -48,7 +49,6 @@ function settings(extra = {}) {
         name: "Full",
         repo: "acme/full",
         board: { owner: "acme", number: 1 },
-        nightly: { workflow: "nightly.yml" },
       },
       { name: "Repo only", repo: "acme/repo" },
       { name: "Board only", board: { owner: "acme", number: 2 } },
@@ -177,7 +177,7 @@ test("All repos: the default layout is today's Overview", () => {
 
 test("a workspace with a repository, a board and a nightly: its tiles, then the cards in today's order", () => {
   const config = settings();
-  const layout = defaultLayout(config.workspaces[0], config);
+  const layout = defaultLayout(config.workspaces[0], config, { nightly: true });
   assertGrid(layout);
   assert.deepEqual(rows(layout), DRAWN.repoWithNightly);
   const at = Object.fromEntries(layout.map((w) => [w.id, [w.x, w.y, w.w, w.h]]));
@@ -195,8 +195,9 @@ test("a workspace with a repository, a board and a nightly: its tiles, then the 
   // Your lists are narrowed to the workspace, as narrowAccount does.
   for (const id of ["reviews", "myPrs", "mine"])
     assert.equal(layout.find((w) => w.id === id).source.where, "workspace");
-  // The same layout by the workspace's name.
-  assert.deepEqual(defaultLayout("Full", config), layout);
+  // The same layout by the workspace's name; without a nightly asked for, none.
+  assert.deepEqual(defaultLayout("Full", config, { nightly: true }), layout);
+  assert.ok(!defaultLayout("Full", config).some((w) => w.id === "nightly"));
   assert.deepEqual(defaultLayout("Not a workspace", config), []);
 });
 
@@ -229,19 +230,24 @@ test("narrow follows today's narrow Overview: the widgets in reading order are t
   const config = settings();
   const readingOrder = (layout) => [...layout].sort((a, b) => a.y - b.y || a.x - b.x).map((w) => w.id);
   assert.deepEqual(readingOrder(defaultLayout(ALL_REPOS, config)), DRAWN.all.flat());
-  assert.deepEqual(readingOrder(defaultLayout(config.workspaces[0], config)), DRAWN.repoWithNightly.flat());
+  assert.deepEqual(
+    readingOrder(defaultLayout(config.workspaces[0], config, { nightly: true })),
+    DRAWN.repoWithNightly.flat(),
+  );
   assert.deepEqual(readingOrder(defaultLayout(config.workspaces[2], config)), DRAWN.boardOnly.flat());
 });
 
-test("untuned settings give the cards' default searches", () => {
+test("the presets give Alp's built-in searches", () => {
   const config = settings();
   const all = Object.fromEntries(defaultLayout(ALL_REPOS, config).map((w) => [w.id, w]));
   assert.equal(all.reviews.source.query, DEFAULT_QUERIES.review);
   assert.equal(all.myPrs.source.query, DEFAULT_QUERIES.myPrs);
   assert.equal(all.mine.source.query, DEFAULT_QUERIES.mine);
   assert.equal(all.yourFailingPrs.source.query, `${DEFAULT_QUERIES.myPrs} status:failure`);
-  const ws = Object.fromEntries(defaultLayout(config.workspaces[0], config).map((w) => [w.id, w]));
+  const ws = Object.fromEntries(defaultLayout(config.workspaces[0], config, { nightly: true }).map((w) => [w.id, w]));
   assert.equal(ws.openBugs.source.query, "is:issue is:open type:Bug");
+  assert.deepEqual(ws.openBugs.show.by, { kind: "field", field: "Priority" });
+  assert.deepEqual(ws.openBugs.show.values, ["Blocker", "Critical", "Major", "Minor"]);
   assert.equal(ws.triage.source.query, "is:issue is:open label:triage");
   assert.equal(ws.customer.source.labelMatch, "customer");
   assert.equal(ws.inFlight.source.filter, "milestone:@next");
@@ -260,49 +266,21 @@ test("untuned settings give the cards' default searches", () => {
   assert.equal(presetWidget("openPrs", config, config.workspaces[0]).source.query, "is:pr is:open");
 });
 
-test("tuned old settings keys fill in the presets' sources", () => {
-  const checks = [{ name: "Unit tests", job: "Build", step: "Unit Tests" }];
+test("the presets read the workspace's board statuses and priority field", () => {
   const config = normalizeConfig({
-    account: { queries: { review: "is:pr review-requested:@me", myPrs: "is:pr author:@me", mine: "assignee:@me" } },
     workspaces: [
       {
-        name: "Tuned",
-        repo: "acme/tuned",
+        name: "Team",
+        repo: "acme/team",
         board: { owner: "acme", number: 3 },
-        queries: { triage: "is:issue label:needs-triage", prs: "is:pr is:open draft:false" },
-        bugs: { query: "is:issue type:Defect", priorityField: "Severity", priorities: ["S1", "S2"] },
-        customer: { labelMatch: "escalation" },
-        inFlight: { filter: "milestone:v2.4", statuses: ["Doing", "Review"], excludeTypes: ["Epic"] },
-        nightly: { workflow: "e2e.yml", branch: "develop", events: ["schedule", "workflow_dispatch"], checks },
+        statuses: ["Backlog", "Doing", "Review", "Done", "On hold"],
+        priorityField: "Severity",
       },
     ],
   });
-  const all = Object.fromEntries(defaultLayout(ALL_REPOS, config).map((w) => [w.id, w]));
-  assert.equal(all.reviews.source.query, "is:pr review-requested:@me");
-  assert.equal(all.myPrs.source.query, "is:pr author:@me");
-  assert.equal(all.mine.source.query, "assignee:@me");
-  assert.equal(all.yourFailingPrs.source.query, "is:pr author:@me status:failure");
   const ws = config.workspaces[0];
-  const layout = Object.fromEntries(defaultLayout(ws, config).map((w) => [w.id, w]));
-  assert.equal(layout.reviews.source.query, "is:pr review-requested:@me");
-  assert.equal(layout.triage.source.query, "is:issue label:needs-triage");
-  assert.equal(layout.openBugs.source.query, "is:issue type:Defect");
-  assert.deepEqual(layout.openBugs.show.by, { kind: "field", field: "Severity" });
-  assert.deepEqual(layout.openBugs.show.values, ["S1", "S2"]);
-  assert.equal(layout.customer.source.labelMatch, "escalation");
-  assert.equal(layout.inFlight.source.filter, "milestone:v2.4");
-  assert.deepEqual(layout.inFlight.show.statuses, ["Doing", "Review"]);
-  assert.deepEqual(layout.inFlight.show.excludeTypes, ["Epic"]);
-  assert.notEqual(layout.inFlight.show.statuses, ws.inFlight.statuses, "the statuses are copied");
-  assert.deepEqual(layout.nightly.source, {
-    kind: "workflow",
-    workflow: "e2e.yml",
-    branch: "develop",
-    events: ["schedule", "workflow_dispatch"],
-    checks,
-  });
-  assert.notEqual(layout.nightly.source.checks, ws.nightly.checks, "the checks are copied");
-  assert.equal(presetWidget("openPrs", config, ws).source.query, "is:pr is:open draft:false");
+  assert.deepEqual(presetWidget("inFlight", config, ws).show.statuses, ["Doing", "Review"]);
+  assert.deepEqual(presetWidget("openBugs", config, ws).show.by, { kind: "field", field: "Severity" });
 });
 
 test("validateWidget keeps what a widget needs and leaves out what it can't use", () => {

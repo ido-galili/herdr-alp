@@ -1,15 +1,13 @@
 // What the custom dashboards' Add widget drawer and widget settings panel work out, as data:
 // which types and presets the drawer lists for a search, how many of a
 // type a layout has ("N here"), which presets the shown scope can't take and why, a Blank widget,
-// which types Change type… offers, the draft a settings panel edits and whether it changed, the
-// chips a widget's search offers, and Settings › Card filters' rows for the saved layouts. No UI:
+// which types Change type… offers, the draft a settings panel edits and whether it changed, and the
+// chips a widget's search offers. No UI:
 // widget-panels.js draws it, and `node --test` tests it.
 
-import { withDashboardLayout } from "./config.js";
 import { hasTerm, termOf, valuesOf } from "./search-terms.js";
 import { resolveSource } from "./sources.js";
-import { normalizeViews } from "./views.js";
-import { ALL_REPOS, OVERVIEW, PRESETS, TYPES, canAdd, presetById, widgetName } from "./widget-schema.js";
+import { ALL_REPOS, PRESETS, TYPES, canAdd, presetById } from "./widget-schema.js";
 
 /** How many columns a stored layout has. */
 const COLUMNS = 4;
@@ -566,77 +564,4 @@ export const whereOf = (source, scope) => source?.where ?? (!scope || scope === 
 export function workspaceChoices(config, kind) {
   const needs = kind === "board" ? "board" : kind === "workflow" || kind === "milestone" ? "repo" : null;
   return (config?.workspaces ?? []).filter((ws) => !needs || ws[needs]).map((ws) => ws.name);
-}
-
-/** The views' names, by id, for Settings › Card filters' headings. */
-const VIEW_NAMES = { [OVERVIEW]: "Overview" };
-
-/**
- * Settings › Card filters' rows for the saved layouts: one per widget whose source is a search or
- * a board filter, under "<view> · <scope>". A saved layout keeps its own searches (the settings'
- * card searches only fill the default layouts), so this is where they are listed.
- * @param {{ dashboards?: object }} draft The settings being edited (normalizeConfig's shape).
- * @param {{ dashboards?: object } | null} saved The settings as the file has them.
- * @returns {{ id: string, viewId: string, scopeKey: string, widgetId: string, widget: object,
- *   field: "query" | "filter", group: string, groupKey: string, label: string, value: string,
- *   saved: string | null, board: boolean }[]} `field` is the source's key the row edits (a board
- *   filter's is in the Board's syntax), `saved` the file's value (null for a widget not saved yet).
- */
-export function widgetFilterRows(draft, saved) {
-  const rows = [];
-  // A view's name as its tab shows it; a layout of a view that is gone keeps its id.
-  const names = new Map(normalizeViews(draft?.views).map((view) => [view.id, view.name]));
-  for (const [viewIndex, [viewId, scopes]] of Object.entries(draft?.dashboards ?? {}).entries()) {
-    for (const [scopeIndex, [scopeKey, widgets]] of Object.entries(scopes ?? {}).entries()) {
-      if (!Array.isArray(widgets)) continue;
-      const stored = saved?.dashboards?.[viewId]?.[scopeKey] ?? [];
-      for (const widget of widgets) {
-        const kind = widget?.source?.kind;
-        if (kind !== "search" && kind !== "board") continue;
-        const field = kind === "board" ? "filter" : "query";
-        const before = stored.find((each) => each?.id === widget.id);
-        rows.push({
-          // Indexes, not names: a workspace's name can hold anything.
-          id: `stw-${viewIndex}-${scopeIndex}-${String(widget.id).replace(/[^\w-]/g, "_")}`,
-          viewId,
-          scopeKey,
-          widgetId: widget.id,
-          widget,
-          field,
-          group: `${names.get(viewId) ?? VIEW_NAMES[viewId] ?? viewId} · ${scopeName(scopeKey)}`,
-          groupKey: `${viewId}:${scopeKey}`,
-          label: widgetName(widget),
-          value: String(widget.source[field] ?? ""),
-          saved: before?.source?.kind === kind ? String(before.source[field] ?? "") : null,
-          board: kind === "board",
-        });
-      }
-    }
-  }
-  return rows;
-}
-
-/**
- * The settings with one widget's search (or board filter) written, through `withDashboardLayout`:
- * the filter dialog's Save on a widget. A scope with no saved layout is written from `layout` (the
- * default layout on show), which saves it, so a default layout's widget can be edited too.
- * @param {object} raw The parsed settings file.
- * @param {string} viewId The view, "dashboard" for the Overview.
- * @param {string} scopeKey "*" for All repos, else the workspace's name.
- * @param {string} widgetId The widget's id.
- * @param {string} text The search, or a board source's filter.
- * @param {{ layout?: object[] }} [options] `layout`: the layout on show, for a scope the file has
- *   no layout for.
- * @returns {object} A new object to write; `raw` is not changed.
- * @throws {Error} When the layout has no such widget, or its source is not a search or a board filter.
- */
-export function withWidgetSearch(raw, viewId, scopeKey, widgetId, text, { layout } = {}) {
-  const stored = raw?.dashboards?.[viewId]?.[scopeKey];
-  const widgets = copy(Array.isArray(stored) ? stored : (layout ?? []));
-  const widget = widgets.find((each) => each?.id === widgetId);
-  if (!widget) throw new Error("That widget is no longer on its dashboard: open the dashboard and try again.");
-  const kind = widget.source?.kind;
-  if (kind !== "search" && kind !== "board") throw new Error("That widget has no search to filter.");
-  widget.source[kind === "board" ? "filter" : "query"] = String(text ?? "").trim();
-  return withDashboardLayout(raw, viewId, scopeKey, widgets);
 }

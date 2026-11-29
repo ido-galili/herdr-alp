@@ -1,5 +1,5 @@
 // The filter dialog: one editor for every card's filter (the Overview tiles, your lists, the
-// Board, and Settings › Card filters). It opens as a Herdr dialog, centred over a dimmed window,
+// Board, and a widget's settings panel). It opens as a Herdr dialog, centred over a dimmed window,
 // drawn by a copy of this mod opened with `props.part` "filter".
 //
 // The copy that opens it keeps the filter: it hands the dialog a session (what to draw, how to
