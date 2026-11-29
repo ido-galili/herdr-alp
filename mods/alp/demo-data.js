@@ -233,8 +233,10 @@ function iterations(now) {
  * @param {number} number The PR number.
  * @param {string} title The PR title.
  * @param {object} more `author`, `reviewDecision`, `checks`, `isDraft`, `ago` (ms since its update),
- *   and for the Daypack's filters `labels` and `reviewRequested` (logins).
- * @returns {object} The row.
+ *   for the Daypack's filters `labels` and `reviewRequested` (logins), and `reReview` for a
+ *   review request that follows your review: `{ after, reviewed }`, your last review's state and
+ *   how long ago you gave it (ms); the request came at the PR's update.
+ * @returns {object} The row, with the review fields a fetched one has (re-review.js).
  */
 function pr(
   repo,
@@ -248,21 +250,26 @@ function pr(
     ago = HOUR,
     labels = [],
     reviewRequested = [],
+    reReview = null,
   } = {},
 ) {
+  const now = Date.now();
   return {
     kind: "pr",
     repo,
     number,
     title,
     url: `https://github.com/${repo}/pull/${number}`,
-    updatedAt: Date.now() - ago,
+    updatedAt: now - ago,
     author,
     isDraft,
     reviewDecision,
     checks,
     labels,
     reviewRequested,
+    viewer: VIEWER,
+    reviewRequests: reviewRequested.map((login) => ({ login, at: now - ago })),
+    lastReview: reReview ? { at: now - reReview.reviewed, state: reReview.after } : null,
   };
 }
 
@@ -871,6 +878,7 @@ function account(config, now) {
       ago: 35 * MIN,
       labels: ["frontend"],
       reviewRequested: me,
+      reReview: { after: "CHANGES_REQUESTED", reviewed: DAY },
     }),
     pr(CORE, 212, "Terminal: keep scrollback across reloads", {
       author: "lena-k",
@@ -879,6 +887,7 @@ function account(config, now) {
       ago: 2 * HOUR,
       labels: ["backend"],
       reviewRequested: me,
+      reReview: { after: "COMMENTED", reviewed: 26 * HOUR },
     }),
     pr(HORN, 64, "Reconnect after the phone sleeps", {
       author: "tobi-s",

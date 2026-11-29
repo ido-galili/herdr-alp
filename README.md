@@ -221,7 +221,9 @@ the Overview starts on all your repositories, with a card that offers to add a w
     `props.demo` never writes it.
   - **Your lists:** Waiting for your review (with a Review button), Your open PRs, and Your
     issues (with a Start button), each row with its pin ("Pin to Today", which adds it to
-    Basecamp's Today tab). Both buttons open a Claude Code tab running the prompt set in
+    Basecamp's Today tab). A PR whose author asked for your review again after your last review
+    shows **Re-review**, on any PR list and in a Table's Title; its tooltip says when and what you
+    last did ("Re-requested 2h ago, after you requested changes"). Both buttons open a Claude Code tab running the prompt set in
     Settings › Agents › Claude, in that repository's local clone; a dashed mark means the prompt
     isn't set yet and opens that tab. The icons say what they do in their tooltips.
   - **All repos** (the default layout): Red default branches beside Your failing PRs, then your

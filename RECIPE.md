@@ -462,6 +462,13 @@ in `alp-view`, shown from the pinned tab; it also opens as a tab with
     - Waiting for your review (author, review decision, age, checks, Pin, Review), then Your
       open PRs: your open, non-draft PRs (its `source.query`) with the review decision, checks and
       age (Pin, Review).
+    - Any PR row (every PR list, and a Table's Title cell) shows **Re-review** (`NeedsYou`, `blocked`
+      on its tint) when its author asked for your review again after your last submitted review:
+      an open request to you later than your last review (`re-review.js`, from each PR's last 30
+      reviews and review requests and your login, fetched with the rows). A first request isn't
+      one. Its tooltip: "Re-requested 2h ago, after you requested changes" (approved, commented;
+      "reviewed" for a dismissed one). Under 3 columns it is the row's one chip, before the review
+      decision.
     - Your issues grouped by status (Pin, Start). An issue's
       status comes from the first of its boards that a workspace is on, read with that
       workspace's status field; the groups follow the workspaces' status order, and an issue is

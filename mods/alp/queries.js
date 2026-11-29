@@ -6,6 +6,20 @@ const ITERATION_VALUE = `... on ProjectV2ItemFieldIterationValue { title startDa
 const OWNER_LOGIN = `owner { ... on Organization { login } ... on User { login } }`;
 const CHECKS = `commits(last: 1) { nodes { commit { statusCheckRollup { state } } } }`;
 
+/**
+ * A PR's last 30 reviews and review requests, oldest first, to tell a re-review from a first
+ * one (re-review.js `reviewFields`).
+ */
+export const REVIEW_ROUNDS = `
+  timelineItems(itemTypes: [PULL_REQUEST_REVIEW, REVIEW_REQUESTED_EVENT, REVIEW_REQUEST_REMOVED_EVENT], last: 30) {
+    nodes {
+      __typename
+      ... on PullRequestReview { author { login } state submittedAt }
+      ... on ReviewRequestedEvent { createdAt requestedReviewer { ... on User { login } } }
+      ... on ReviewRequestRemovedEvent { createdAt requestedReviewer { ... on User { login } } }
+    }
+  }`;
+
 /** The issue fields of an issue, such as Priority: single-select values with their field's name. */
 const ISSUE_FIELDS = `
   issueFieldValues(first: 20) {
@@ -417,15 +431,17 @@ query($login: String!, $number: Int!) {
 
 /**
  * One of the Daypack's searches, for a list widget's rows: review requests and your PRs shaped
- * as PRs, your issues with their boards' status and iteration. Variable: search (not "query",
+ * as PRs, your issues with their boards' status and iteration. The PR list's (`review`) has your
+ * login and each PR's review rounds too, for its Re-review chip. Variable: search (not "query",
  * which gh uses for the document).
  */
 export const ACCOUNT_SEARCHES = {
   review: `
 query($search: String!) {
+  viewer { login }
   search(type: ISSUE, query: $search, first: 50) {
     issueCount
-    nodes { ... on PullRequest { number title url updatedAt reviewDecision repository { nameWithOwner } author { login } ${CHECKS} } }
+    nodes { ... on PullRequest { number title url updatedAt reviewDecision repository { nameWithOwner } author { login } ${CHECKS} ${REVIEW_ROUNDS} } }
   }
 }`,
   myPrs: `

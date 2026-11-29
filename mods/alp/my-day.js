@@ -1,8 +1,9 @@
 // What your lists' rows and their filter share (the lists themselves are dashboard widgets, drawn
-// by widgets.js): the filter dialog's chips for a search, a PR's checks and review chips, and the
+// by widgets.js): the filter dialog's chips for a search, a PR's checks, review and Re-review chips, and the
 // Claude button that opens a Claude tab on an issue or PR.
 
 import { theme } from "herdr";
+import { reReviewOf, reReviewTooltip } from "./re-review.js";
 import { hasTerm, termOf, valuesOf } from "./search-terms.js";
 import {
   Chip,
@@ -10,6 +11,7 @@ import {
   ICONS,
   IconButton,
   NeedsYou,
+  ago,
   claudeTooltip,
   fillPrompt,
   noPromptTooltip,
@@ -101,6 +103,22 @@ export function ClaudeButton(prefix, item, actions) {
     tooltip: claudeTooltip(fillPrompt(prompt, item)),
     onMiddleClick: (cx) => actions.launch(item, { background: true, cx }),
   });
+}
+
+/**
+ * The Re-review chip, for a PR whose author asked for your review again after your last review
+ * (re-review.js `reReviewOf`); its tooltip gives when, and how you last reviewed.
+ * @param {object} pr The PR row, with its review fields.
+ * @param {number} now Milliseconds since the epoch.
+ * @param {string} prefix Keeps the chip's id unique per list.
+ * @returns {object | null} The chip, or null when it isn't a re-review.
+ */
+export function reReviewChip(pr, now, prefix) {
+  const reReview = reReviewOf(pr);
+  if (!reReview) return null;
+  return NeedsYou("Re-review")
+    .id(`${prefix}-rr-${itemKey(pr)}`)
+    .tooltip(reReviewTooltip(reReview, ago(Math.max(0, now - reReview.requestedAt))));
 }
 
 /**

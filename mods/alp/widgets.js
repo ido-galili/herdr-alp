@@ -22,7 +22,7 @@ import { searchUrl } from "./data.js";
 import { allFilters, withSourceOf } from "./filters.js";
 import { daysSinceAdded } from "./focus.js";
 import { inFlightWords, prChip } from "./in-flight.js";
-import { ClaudeButton, checksChip, decisionChip } from "./my-day.js";
+import { ClaudeButton, checksChip, decisionChip, reReviewChip } from "./my-day.js";
 import { MilestoneMenu, ProgressBand, dueWords, milestoneRows, progressColor } from "./spotlight.js";
 import {
   Bar,
@@ -271,9 +271,10 @@ function ageChip(t, pr, now, oldAfterDays) {
 
 /**
  * One PR row, the same in every PR list (Review requests, Your PRs, Open PRs, …). Under 3 columns:
- * the number, the title and one chip, its review decision (left out where the list is your review
- * requests, which all wait on a review) or failing checks. From 3 columns, the widget's columns:
- * repo, author, review decision, checks and age. Then Pin and, with the "review" row action, the
+ * the number, the title and one chip: Re-review (its author asked for your review again after your
+ * last review), else its review decision (left out where the list is your review requests, which
+ * all wait on a review) or failing checks. From 3 columns, the widget's columns: repo, author,
+ * Re-review, review decision, checks and age. Then Pin and, with the "review" row action, the
  * Claude button.
  * @param {object} opts The widget's filled options.
  * @param {object} pr The PR row (data.js `prRow`).
@@ -286,11 +287,14 @@ export function PrRow(opts, pr, { show, quietReview = false, homeRepo = null }) 
   const { t, w, prefix, now } = opts;
   const columns = show.columns ?? [];
   const chips = [];
+  // Whatever the list's filter: only a PR that asks for your review can ask for it again.
+  const reReview = reReviewChip(pr, now, prefix);
   if (w >= SPREAD.chips) {
     if (columns.includes("repo") && pr.repo && pr.repo !== homeRepo) {
       chips.push(Chip(shortRepo(pr.repo), { color: t.dim, id: `${prefix}-repo-${itemKey(pr)}`, tooltip: pr.repo }));
     }
     if (columns.includes("author") && pr.author) chips.push(Chip(pr.author, { color: t.muted }));
+    chips.push(reReview);
     if (columns.includes("review")) chips.push(decisionChip(t, pr, prefix));
     if (columns.includes("checks")) chips.push(checksChip(t, pr, prefix));
     if (columns.includes("age")) chips.push(ageChip(t, pr, now, show.oldAfterDays));
@@ -300,7 +304,7 @@ export function PrRow(opts, pr, { show, quietReview = false, homeRepo = null }) 
         ? decisionChip(t, pr, prefix)
         : null;
     const failing = pr.checks === "FAILURE" || pr.checks === "ERROR";
-    chips.push(decision ?? (failing && columns.includes("checks") ? checksChip(t, pr, prefix) : null));
+    chips.push(reReview ?? decision ?? (failing && columns.includes("checks") ? checksChip(t, pr, prefix) : null));
   }
   return Row(`${prefix}-pr-${itemKey(pr)}`, {
     number: pr.number,
