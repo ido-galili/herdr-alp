@@ -2,8 +2,10 @@
 // Layout, four cards (Dashboard, Board, Table, Herds), in New view only; Start from (Blank, or a
 // copy of a view of the same layout), in New view only; then the layout's own fields:
 //   Dashboard  a workspace switch (a layout per workspace, like the Overview) or one layout
-//   Board      which workspace's board (or the shown one), and its filter
-//   Table      rows from a GitHub search or a workspace's board, and that search or filter
+//   Board      which workspace's board (or the shown one), and its filter: one of the saved board
+//              filters (Settings › GitHub › Filters), the workspace's own, or one of its own
+//   Table      its rows from a saved filter (PRs, issues or a board's items), or a GitHub search
+//              or a workspace's board of its own
 //   Herds      Map or Cards, and all spaces or the ones picked
 // and Create view (or Save) and Cancel. It edits a draft; nothing is handed over until Create or
 // Save, and only through the callbacks (view-bar-model.js works out the draft).
@@ -12,7 +14,10 @@
 // keep it until Create, Save or Cancel, then call `release(cx)`. Draw `render(props)` where it
 // should sit (over the view, centred, is how the design shows it): it is as wide as it is given,
 // up to 720 px. Filter… calls `onOpenFilter(start, cx)` with what the filter dialog should edit
-// (`filterStart`); hand what the dialog saved back through `takeFilter(filter)`.
+// (`filterStart`); hand what the dialog saved back through `takeFilter(filter)`. The Filter field's
+// picker lists the saved filters the layout can use, and + New filter… edits one in place: on
+// Create or Save, "Save as filter" hands the new stored list to `onSaveFilters(stored, cx)` to be
+// written, and the view points at it; "Use only here" keeps the search on the view.
 //
 // Text fields: Herdr makes a text field's state only in an event handler, never in `render`. The
 // panel makes its fields in the constructor when that runs in a handler (a click on New view),
@@ -22,7 +27,10 @@
 import { div, svg } from "gpui-kit";
 import { h_flex, v_flex, Input, InputState, Popup } from "gpui-base";
 import { spaces as herdrSpaces, theme } from "herdr";
+import { filterFromSource, newFilterId, saveFilter } from "./filters.js";
+import { pickerGroups, savedFilterId, sourceLabel } from "./filter-picker.js";
 import { ICONS, IconButton, Toggle, pressOnKey, warningColor } from "./ui.js";
+import { FilterMenu, FilterTrigger, SaveChoice } from "./widget-panels.js";
 import {
   LAYOUT_INFO,
   LAYOUT_ORDER,
@@ -45,12 +53,14 @@ import {
 const PANEL_MAX_W = 720;
 
 /** The text fields, and the placeholder each shows. */
-const FIELD_KEYS = ["name", "boardQuery", "tableQuery", "tableFilter"];
+const FIELD_KEYS = ["name", "boardQuery", "tableQuery", "tableFilter", "find", "filterName"];
 const PLACEHOLDERS = {
   name: "Name the view",
   boardQuery: "The workspace's own filter",
   tableQuery: "is:issue is:open",
   tableFilter: "Every item on the board",
+  find: "Find a filter",
+  filterName: "Name it, such as Support table",
 };
 
 /**
@@ -307,18 +317,27 @@ export class ViewPanel {
   /**
    * Starts a draft: a blank Dashboard for New view, a copy of the view for View settings.
    * @param {{ mode?: "new" | "settings", view?: object | null, views?: object[], config?: object | null,
-   *   spaces?: { id: string, name: string }[] | null }} options `views` are every view (Start
-   *   from's copies, the name's clash check); `config` the settings (the workspaces with a
-   *   board); `spaces` the spaces Herds can pick from (Herdr's own when missing, as the demo
-   *   gives its made-up ones).
+   *   spaces?: { id: string, name: string }[] | null, filters?: object[] }} options `views` are every
+   *   view (Start from's copies, the name's clash check); `config` the settings (the workspaces
+   *   with a board); `spaces` the spaces Herds can pick from (Herdr's own when missing, as the
+   *   demo gives its made-up ones); `filters` the stored saved filters (the settings' by default).
    */
-  constructor({ mode = "new", view = null, views = [], config = null, spaces = null } = {}) {
+  constructor({ mode = "new", view = null, views = [], config = null, spaces = null, filters } = {}) {
     this.mode = mode === "settings" && view ? "settings" : "new";
     this.view = view;
     this.views = views;
     this.config = config;
     this.spaces = spaces;
     this.draft = this.mode === "settings" ? settingsDraft(view) : newDraft();
+    /** The stored saved filters, for the Filter picker. */
+    this.stored = filters ?? config?.filters ?? [];
+    /** The Filter picker open, and its Find text. */
+    this.filterOpen = false;
+    this.find = "";
+    /** New filter… under way: `{ mode: "save" | "here" }`, its search the draft's own; else null. */
+    this.making = null;
+    /** The name Save as filter gives the new filter. */
+    this.newName = "";
     /** Whether Start from's list of views to copy is open. */
     this.copyOpen = false;
     /** When a press outside closed that list. */
@@ -351,6 +370,10 @@ export class ViewPanel {
         return source.kind === "search" ? (source.query ?? "") : "";
       case "tableFilter":
         return source.kind === "board" ? (source.filter ?? "") : "";
+      case "find":
+        return this.find;
+      case "filterName":
+        return this.newName;
       default:
         return "";
     }
@@ -366,6 +389,8 @@ export class ViewPanel {
     if (text === this.display(key)) return;
     const draft = this.draft;
     if (key === "name") this.draft = { ...draft, name: text };
+    else if (key === "find") this.find = text;
+    else if (key === "filterName") this.newName = text;
     else if (key === "boardQuery" && draft.layout === "board") this.draft = withFilter(draft, { query: text });
     else if (key === "tableQuery" && tableSource(draft).kind === "search")
       this.draft = withFilter(draft, { query: text });
@@ -485,7 +510,100 @@ export class ViewPanel {
    * @returns {string | null}
    */
   problem() {
+    if (this.making?.mode === "save" && !this.newName.trim()) return "Name the new filter, or use it only here";
     return draftProblem(this.draft, this.config);
+  }
+
+  /**
+   * The layout's source as the Filter field shows it: a saved filter, one of the view's own, or
+   * (a Board view with neither) the workspace's own filter.
+   * @returns {{ label: string, kind: string, filter?: object }}
+   */
+  filterLabel() {
+    const draft = this.draft;
+    if (draft.layout === "board") {
+      if (savedFilterId(draft.source)) return sourceLabel(draft.source, this.stored);
+      if (String(draft.boardView?.query ?? "").trim()) return { label: "Own filter", kind: "own" };
+      return { label: "The workspace's own", kind: "default" };
+    }
+    return sourceLabel(tableSource(draft), this.stored);
+  }
+
+  /**
+   * Points the draft at a saved filter, from the picker.
+   * @param {string} id The filter.
+   * @returns {void}
+   */
+  pickFilter(id) {
+    const draft = { ...this.draft, source: { filter: id } };
+    // A Board view keeps the filter's board text in `boardView.query` too, which the Board reads.
+    if (draft.layout === "board") {
+      const saved = sourceLabel(draft.source, this.stored).filter;
+      draft.boardView = { ...draft.boardView, query: saved?.board?.filter ?? "" };
+    }
+    this.draft = draft;
+    this.making = null;
+    this.filterOpen = false;
+    this.find = "";
+    this.syncInputs();
+  }
+
+  /**
+   * New filter…, or a Board view back on the workspace's own: the draft gets a search (or board
+   * filter) of its own, from the saved filter it had when it had one.
+   * @param {boolean} making Whether Save as filter is picked (New filter…).
+   * @returns {void}
+   */
+  ownSource(making) {
+    const draft = { ...this.draft };
+    const saved = savedFilterId(draft.source) ? sourceLabel(draft.source, this.stored).filter : null;
+    if (draft.layout === "board") {
+      delete draft.source;
+      const query = saved?.board?.filter ?? draft.boardView?.query ?? "";
+      draft.boardView = { ...draft.boardView, query };
+    } else if (saved) {
+      draft.source =
+        saved.returns === "items"
+          ? {
+              kind: "board",
+              ...(saved.board?.workspace ? { workspace: saved.board.workspace } : {}),
+              filter: saved.board?.filter ?? "",
+            }
+          : { kind: "search", query: saved.query ?? "" };
+    } else if (!draft.source || savedFilterId(draft.source))
+      draft.source = { kind: "search", query: "is:issue is:open" };
+    this.draft = draft;
+    this.making = making ? { mode: "save" } : null;
+    this.newName = "";
+    this.filterOpen = false;
+    this.find = "";
+    this.syncInputs();
+  }
+
+  /**
+   * Save as filter, as Create or Save runs it: the view's own search becomes one of your filters,
+   * handed to `onSaveFilters`, and the view points at it.
+   * @param {object} cx The context.
+   * @returns {void}
+   */
+  commitNewFilter(cx) {
+    const draft = this.draft;
+    const inline =
+      draft.layout === "board"
+        ? {
+            kind: "board",
+            ...(draft.workspace ? { workspace: draft.workspace } : {}),
+            filter: draft.boardView?.query ?? "",
+          }
+        : tableSource(draft);
+    const base = filterFromSource(inline, this.newName.trim(), draft.layout);
+    if (!base) return;
+    const id = base.id ?? newFilterId(this.stored);
+    const stored = saveFilter(this.stored, { ...base, id });
+    this.stored = stored;
+    this.making = null;
+    this.pickFilter(id);
+    this.handlers.onSaveFilters?.(stored, cx);
   }
 
   /**
@@ -495,6 +613,7 @@ export class ViewPanel {
    */
   submit(cx) {
     if (this.problem()) return cx.notify();
+    if (this.making?.mode === "save") this.commitNewFilter(cx);
     const view = this.result();
     if (this.mode === "settings") this.handlers.onSave?.(view, cx);
     else {
@@ -585,6 +704,137 @@ export class ViewPanel {
           { tooltip: "Edit it in the filter dialog, with its chips and a count" },
         ),
       );
+  }
+
+  /**
+   * The Filter field (DashFilters): a dropdown of the saved filters the layout can use (a Board
+   * view: board filters; a Table view: PRs, issues and board items), "The workspace's own" for a
+   * Board view, and + New filter…; under it, for a source of the view's own, `own` (its search or
+   * board filter fields), then Save as filter or Use only here while New filter… is under way.
+   * @param {object} t The theme.
+   * @param {string} id The ids' prefix.
+   * @param {object[]} own The fields of the view's own source.
+   * @returns {object[]} The fields.
+   */
+  filterFields(t, id, own) {
+    const draft = this.draft;
+    const label = this.filterLabel();
+    const making = Boolean(this.making);
+    const board = draft.layout === "board";
+    const toggle = (cx) => {
+      this.filterOpen = !this.filterOpen;
+      this.find = "";
+      this.syncInputs();
+      cx.notify();
+    };
+    const menu = this.filterOpen
+      ? FilterMenu(t, `${id}-fm`, {
+          groups: pickerGroups({
+            stored: this.stored,
+            type: board ? "board" : "table",
+            config: this.config,
+            query: this.find,
+            current: savedFilterId(draft.source),
+          }),
+          find: this.text(t, id, "find"),
+          onPick: (filterId, cx) => {
+            this.pickFilter(filterId);
+            cx.notify();
+          },
+          onNew: (cx) => {
+            this.ownSource(true);
+            cx.notify();
+          },
+        })
+      : null;
+    const fields = [
+      Field(
+        t,
+        board ? "Filter" : "Rows from",
+        v_flex()
+          .w_full()
+          .gap(4)
+          .child(
+            h_flex()
+              .w_full()
+              .gap(6)
+              .items_center()
+              .child(
+                FilterTrigger(t, `${id}-filter`, {
+                  label: making ? "New filter" : label.label,
+                  open: this.filterOpen,
+                  onToggle: toggle,
+                  locked: Boolean(label.filter?.builtin) && !making,
+                  dim: label.kind === "gone",
+                  highlight: label.kind === "gone" || making,
+                }),
+              )
+              .when(board && label.kind !== "default", (el) =>
+                el.child(
+                  Button(
+                    t,
+                    `${id}-ws-own`,
+                    "The workspace's own",
+                    (cx) => {
+                      const next = { ...this.draft };
+                      delete next.source;
+                      if (next.boardView) {
+                        const { query: _query, ...rest } = next.boardView;
+                        next.boardView = rest;
+                      }
+                      this.making = null;
+                      this.change(next, cx);
+                    },
+                    { kind: "quiet", tooltip: "The workspace's board as it is, with no filter of the view's" },
+                  ),
+                ),
+              ),
+          )
+          .when(Boolean(menu), (el) => el.child(menu)),
+        {
+          hint:
+            label.kind === "gone"
+              ? "Pick a filter: the one this view had was removed."
+              : label.kind === "filter" && !making
+                ? "A saved filter: Settings › GitHub › Filters edits it, for every widget and view on it."
+                : null,
+        },
+      ),
+    ];
+    if (making || label.kind === "own") {
+      fields.push(...own);
+      if (making) {
+        fields.push(
+          SaveChoice(t, `${id}-keep`, {
+            mode: this.making.mode,
+            onMode: (mode, cx) => {
+              this.making = { mode };
+              cx.notify();
+            },
+            nameField: this.text(t, id, "filterName", { highlight: !this.newName.trim() }),
+            here: "Stays on this view, as its search does today.",
+          }),
+        );
+      } else {
+        fields.push(
+          h_flex().child(
+            Button(
+              t,
+              `${id}-save-as`,
+              "Save as filter…",
+              (cx) => {
+                this.making = { mode: "save" };
+                this.newName = "";
+                this.syncInputs();
+                cx.notify();
+              },
+              { kind: "quiet", tooltip: "Keep this search in Your filters, for any widget or view" },
+            ),
+          ),
+        );
+      }
+    }
+    return fields;
   }
 
   /**
@@ -813,19 +1063,21 @@ export class ViewPanel {
               { shown: true },
             ),
           ),
-          Field(t, "Filter", this.searchRow(t, id, "boardQuery"), {
-            hint: statuses.length
-              ? `Columns: ${statuses.join(", ")}`
-              : "Columns and people: the workspace's. Filter… picks them.",
-          }),
+          ...this.filterFields(t, id, [
+            Field(t, "Its own filter", this.searchRow(t, id, "boardQuery"), {
+              hint: statuses.length
+                ? `Columns: ${statuses.join(", ")}`
+                : "Columns and people: the workspace's. Filter… picks them.",
+            }),
+          ]),
         ];
       }
       case "table": {
         const source = tableSource(draft);
-        const fields = [
+        const own = [
           Field(
             t,
-            "Rows from",
+            "Its own rows",
             Choice(
               t,
               `${id}-rows`,
@@ -839,9 +1091,9 @@ export class ViewPanel {
           ),
         ];
         if (source.kind === "search") {
-          fields.push(Field(t, "Search", this.searchRow(t, id, "tableQuery"), { hint: "The first 100 rows show." }));
-        } else {
-          fields.push(
+          own.push(Field(t, "Search", this.searchRow(t, id, "tableQuery"), { hint: "The first 100 rows show." }));
+        } else if (source.kind === "board") {
+          own.push(
             Field(
               t,
               "Workspace",
@@ -852,7 +1104,7 @@ export class ViewPanel {
             Field(t, "Board filter", this.searchRow(t, id, "tableFilter")),
           );
         }
-        return fields;
+        return this.filterFields(t, id, own);
       }
       case "herds": {
         const herds = draft.herds ?? { mode: "map", spaces: "all" };
@@ -943,7 +1195,8 @@ export class ViewPanel {
    * and Cancel and Create view (or Save).
    * @param {{ id: string, t?: object, onCreate(view: object, options: { copyLayoutsFrom?: string }, cx: object): void,
    *   onSave(view: object, cx: object): void, onCancel(cx: object): void,
-   *   onOpenFilter(start: object, cx: object): void }} props `id` prefixes every element id
+   *   onOpenFilter(start: object, cx: object): void, onSaveFilters?(stored: object[], cx: object): void }} props
+   *   `onSaveFilters` writes the saved filters when Save as filter made one. `id` prefixes every element id
    *   (give it the copy's own id). `onCreate` gets a view without an id (the views model gives it
    *   one and makes its name unique), and `copyLayoutsFrom` when a Dashboard starts as a copy, so
    *   its layouts are copied too. `onSave` gets the whole view, its id kept. `onOpenFilter` gets
@@ -962,8 +1215,9 @@ export class ViewPanel {
         ? `Another view has this name: it will be "${clash}".`
         : null;
     const cancel = (cx) => {
-      if (this.copyOpen) {
+      if (this.copyOpen || this.filterOpen) {
         this.copyOpen = false;
+        this.filterOpen = false;
         cx.notify();
       } else props.onCancel?.(cx);
     };

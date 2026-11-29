@@ -1,13 +1,15 @@
 // What the custom dashboards' Add widget drawer and widget settings panel work out, as data:
-// which types and presets the drawer lists for a search, how many of a
-// type a layout has ("N here"), which presets the shown scope can't take and why, a Blank widget,
-// which types Change type… offers, the draft a settings panel edits and whether it changed, and the
-// chips a widget's search offers. No UI:
-// widget-panels.js draws it, and `node --test` tests it.
+// which of the eight types the drawer lists for a search, what each one is ("Pull requests from
+// a filter"), how many of a type a layout has ("N here"), the widget Add puts on the grid (its
+// type's starting filter or source), which types Change type… offers, the draft a settings panel
+// edits and whether it changed, and the chips a widget's search offers. No UI: widget-panels.js
+// draws it, and `node --test` tests it.
 
 import { hasTerm, termOf, valuesOf } from "./search-terms.js";
 import { resolveSource } from "./sources.js";
-import { ALL_REPOS, PRESETS, TYPES, canAdd, presetById } from "./widget-schema.js";
+import { filterById, filtersFor } from "./filters.js";
+import { savedFilterId } from "./filter-picker.js";
+import { ALL_REPOS, TYPES, canAdd, presetById, typeWidget } from "./widget-schema.js";
 
 /** How many columns a stored layout has. */
 const COLUMNS = 4;
@@ -61,19 +63,18 @@ export const scopeName = (scope) =>
   !scope || scope === ALL_REPOS ? "All repos" : typeof scope === "string" ? scope : scope.name;
 
 /**
- * A type's presets, in PRESETS' order.
- * @param {string} type The type.
- * @returns {object[]} The presets.
+ * What each type shows, in one line under its name in Add widget (DashFilters).
  */
-export const presetsOf = (type) => PRESETS.filter((preset) => preset.type === type);
-
-/**
- * Whether a type has a Blank in Add widget: only a type with a source to set does (a Blank
- * Today or Repository list would be its one preset).
- * @param {string} type The type.
- * @returns {boolean}
- */
-export const hasBlank = (type) => (TYPES[type]?.sources ?? []).some((kind) => SETTABLE.has(kind));
+export const TYPE_BLURBS = {
+  prList: "Pull requests from a filter",
+  issueList: "Issues or board items",
+  repoList: "Checks, PRs, last push",
+  milestone: "One milestone's progress",
+  today: "Your pins and todos",
+  statistics: "A filter, broken down",
+  count: "A filter, counted",
+  action: "A workflow's last run",
+};
 
 /**
  * How many widgets of a type a layout has, for Add widget's "N here".
@@ -96,68 +97,29 @@ const folded = (text) =>
     .trim();
 
 /**
- * What Add widget lists for its search field: every type in its order, each with its presets and
- * whether it has a Blank. With a search, a preset is listed when every word of the search is in
- * its name or its type's label, and a type only when it has one listed (or its label matches,
- * which lists its Blank too). "triage" finds To triage under Count card.
- * @param {string} query The search field's text.
- * @returns {{ type: string, presets: string[], blank: boolean }[]} The types, in Add widget's
- *   order, with their listed presets' ids.
+ * The types Add widget lists for its "Find a type" field, in its order: every one with no search,
+ * else those whose name or line has every word of it ("count" finds Count card, "workflow"
+ * Action process).
+ * @param {string} query The field's text.
+ * @returns {string[]} The types.
  */
-export function findPresets(query) {
+export function findTypes(query) {
   const words = folded(query).split(" ").filter(Boolean);
-  const all = (text) => words.every((word) => folded(text).includes(word));
-  const found = [];
-  for (const type of TYPE_ORDER) {
-    const label = TYPES[type].label;
-    const presets = presetsOf(type)
-      .filter((preset) => !words.length || all(`${preset.name} ${label}`))
-      .map((preset) => preset.id);
-    const typeMatches = !words.length || all(label) || (hasBlank(type) && all(`blank ${label}`));
-    if (presets.length || typeMatches) found.push({ type, presets, blank: hasBlank(type) && typeMatches });
-  }
-  return found;
+  return TYPE_ORDER.filter((type) => {
+    const text = folded(`${TYPES[type].label} ${TYPE_BLURBS[type]}`);
+    return words.every((word) => text.includes(word));
+  });
 }
 
 /**
- * Whether a preset can be added to the shown scope, as Add widget greys it out: a preset that
- * needs a repository or a board can't go on a workspace that has none, nor on All repos when no
- * workspace has one. On All repos such a preset asks for a workspace once added.
- * @param {object | string} preset The preset, or its id.
- * @param {"*" | string | object} scope The layout's scope.
- * @param {object} config The settings.
- * @returns {{ disabled: boolean, reason: string | null, asks: boolean }} `reason` says why it
- *   is greyed out; `asks` is true when its settings will ask for a workspace.
- */
-export function presetState(preset, scope, config) {
-  const found = typeof preset === "string" ? presetById(preset) : preset;
-  const needs = found?.needs ?? null;
-  if (!needs) return { disabled: false, reason: null, asks: false };
-  const word = needs === "repo" ? "repository" : "board";
-  const ws = scopeWorkspace(scope, config);
-  if (ws) {
-    return ws[needs]
-      ? { disabled: false, reason: null, asks: false }
-      : { disabled: true, reason: `${ws.name} has no ${word}`, asks: false };
-  }
-  const any = (config?.workspaces ?? []).some((each) => each[needs]);
-  return any
-    ? { disabled: false, reason: null, asks: true }
-    : { disabled: true, reason: `No workspace has a ${word}`, asks: false };
-}
-
-/**
- * The words under a type in Add widget: its presets' names, "or Blank", and how many it has here.
+ * The words under a type in Add widget: what it shows, "once" for Today, and how many it has here.
  * @param {string} type The type.
  * @param {number} here How many the layout has (`hereCount`).
- * @returns {string} Such as "Waiting for your review, Your open PRs, Open PRs, Waiting on CI, or Blank · 2 here".
+ * @returns {string} Such as "Pull requests from a filter · 2 here".
  */
 export function typeSummary(type, here) {
-  const names = presetsOf(type).map((preset) => preset.name);
-  if (hasBlank(type)) names.push("Blank");
-  const list = names.length > 1 ? `${names.slice(0, -1).join(", ")}, or ${names[names.length - 1]}` : (names[0] ?? "");
   const once = type === "today" ? " · once per view" : "";
-  return `${list}${once}${here ? ` · ${here} here` : ""}`;
+  return `${TYPE_BLURBS[type] ?? TYPES[type]?.label ?? type}${once}${here ? ` · ${here} here` : ""}`;
 }
 
 /**
@@ -204,97 +166,12 @@ const TYPE_SKETCHES = {
 };
 
 /**
- * A count preset's drawing: its number and a short bar, in its colour.
- * @param {string} digit The number drawn.
- * @param {string} color Its colour's role.
- * @param {number} w How long the bar is (0–1).
- * @returns {object[]} The drawing's rows.
- */
-const countSketch = (digit, color, w) => [{ digit, color }, { bar: [{ w, color }] }];
-
-/**
- * A statistics preset's drawing: its number over a bar in its parts' colours.
- * @param {string} digit The number drawn.
- * @param {Array<[number, string]>} parts Each part's length (0–1) and colour's role.
- * @returns {object[]} The drawing's rows.
- */
-const statisticsSketch = (digit, parts) => [{ digit, color: "fg" }, { bar: parts.map(([w, color]) => ({ w, color })) }];
-
-/** Each preset's drawing, a variation of its type's; a preset missing here draws its type's. */
-const PRESET_SKETCHES = {
-  reviews: [
-    { line: 0.5, tag: "warning" },
-    { line: 0.7, tag: "done" },
-    { line: 0.45, tag: "working" },
-    { line: 0.6, tag: "done" },
-  ],
-  myPrs: [{ line: 0.6, tag: "done" }, { line: 0.45, tag: "blocked" }, { line: 0.7, tag: "done" }, { line: 0.5 }],
-  openPrs: [
-    { line: 0.6, lead: "face" },
-    { line: 0.8, lead: "face" },
-    { line: 0.5, lead: "face" },
-    { line: 0.7, lead: "face" },
-  ],
-  waitingOnCi: [
-    { line: 0.6, lead: "dot", color: "working" },
-    { line: 0.8, lead: "dot", color: "working" },
-    { line: 0.5, lead: "dot", color: "working" },
-  ],
-  mine: [
-    { line: 0.3, lead: "dot", color: "accent" },
-    { line: 0.9 },
-    { line: 0.7 },
-    { line: 0.35, lead: "dot", color: "working" },
-  ],
-  inFlight: [
-    { line: 0.7, lead: "face", tag: "working" },
-    { line: 0.5, lead: "face", tag: "accent" },
-    { line: 0.8, lead: "face", tag: "working" },
-  ],
-  unassigned: [
-    { line: 0.7, lead: "ring", color: "warning" },
-    { line: 0.5, lead: "ring", color: "warning" },
-    { line: 0.8, lead: "ring", color: "warning" },
-  ],
-  triage: countSketch("5", "warning", 0.4),
-  customer: countSketch("3", "cyan", 0.6),
-  yourFailingPrs: countSketch("2", "blocked", 0.5),
-  reviewCount: countSketch("3", "accent", 0.45),
-  myPrsCount: countSketch("4", "done", 0.6),
-  mineCount: countSketch("6", "blue", 0.7),
-  openBugs: statisticsSketch("7", [
-    [0.3, "blocked"],
-    [0.4, "warning"],
-    [0.3, "line"],
-  ]),
-  myPrsByDecision: statisticsSketch("4", [
-    [0.5, "done"],
-    [0.25, "blocked"],
-    [0.25, "line"],
-  ]),
-  mineByStatus: statisticsSketch("6", [
-    [0.3, "accent"],
-    [0.3, "working"],
-    [0.4, "done"],
-  ]),
-  nightly: TYPE_SKETCHES.action,
-  redBranches: [{ dot: "blocked", line: 0.5 }, { bar: [{ w: 0.7, color: "blocked" }] }],
-  deploy: [{ dot: "done", line: 0.6 }, { strip: ["done", "done", "done", "done", "done", "done"] }],
-  release: [{ dot: "accent", line: 0.4 }, { strip: ["done", "done", "done", "working"] }],
-  milestone: TYPE_SKETCHES.milestone,
-  noMilestone: [{ progress: 0, color: "line" }, { line: 0.8 }, { line: 0.6 }],
-  today: TYPE_SKETCHES.today,
-  repos: TYPE_SKETCHES.repoList,
-};
-
-/**
- * The drawing beside a type, or one of its presets, in Add widget.
+ * The drawing beside a type in Add widget.
  * @param {string} type The type.
- * @param {string | null} [presetId] A preset of it, or null for the type's own.
  * @returns {object[]} The drawing's rows (see `TYPE_SKETCHES`); empty for a type it doesn't know.
  */
-export function sketchOf(type, presetId = null) {
-  return (presetId && PRESET_SKETCHES[presetId]) || TYPE_SKETCHES[type] || [];
+export function sketchOf(type) {
+  return TYPE_SKETCHES[type] || [];
 }
 
 /**
@@ -318,32 +195,29 @@ export function emptySource(kind, scope) {
 }
 
 /**
- * A Blank widget of a type, not placed yet (`x`, `y` 0, no `id`): no preset and no source, its
- * type's Show defaults, at its type's default size. Until a source is set it says "Set a search
- * in its settings" in place of data; a type with nothing to set gets its one source.
+ * The widget Add widget puts on the grid for a type, not placed yet (`x`, `y` 0, no `id`), at its
+ * default size with a source that works at once (DashFilters, widget-schema.js `typeWidget`): the
+ * type's starting filter (a PR list and a Count card on Waiting for your review, an Issue list
+ * and a Statistics card on Your issues, the latter by board status), an Action process on the
+ * default branches' checks, a Milestone on Next; Today and a Repository list have nothing to set.
+ * No name: it is called by its filter's until you rename it.
  * @param {string} type The type.
- * @returns {{ type: string, show: object, x: number, y: number, w: number, h: number, source?: object }}
+ * @returns {{ type: string, source: object, show?: object, x: number, y: number, w: number, h: number }}
  * @throws {Error} For a type there is none of.
  */
-export function blankWidget(type) {
-  const spec = TYPES[type];
-  if (!spec) throw new Error(`There is no widget type "${type}".`);
-  const widget = { type, show: copy(spec.showDefaults), x: 0, y: 0, ...spec.sizes.default };
-  if (!hasBlank(type)) widget.source = emptySource(spec.sources[0], ALL_REPOS);
-  return widget;
-}
+export const newWidget = (type) => typeWidget(type);
 
 /**
- * Whether a widget just added should open its settings by itself: a Blank (no source yet, at the
- * Source field), or a widget that reads a workspace on All repos (DashToday: "a workspace widget
- * asks once").
+ * Whether a widget just added should open its settings by itself: a widget that reads a
+ * workspace on All repos (DashToday: "a workspace widget asks once"), or one with no source.
  * @param {object} widget The widget.
  * @param {"*" | string | object} scope The layout's scope.
  * @param {object} config The settings.
  * @returns {"source" | "workspace" | null} What it needs, or null when it can show at once.
  */
 export function needsSettings(widget, scope, config) {
-  if (!widget?.source) return hasBlank(widget?.type) ? "source" : null;
+  if (!widget?.source) return (TYPES[widget?.type]?.sources ?? []).some((kind) => SETTABLE.has(kind)) ? "source" : null;
+  if (savedFilterId(widget.source)) return null;
   const spec = resolveSource(widget, scope, config);
   if (spec?.missing === "workspace") return "workspace";
   if (spec?.missing === "source") return "source";
@@ -351,19 +225,46 @@ export function needsSettings(widget, scope, config) {
 }
 
 /**
- * The types Change type… offers a widget: the others that take its source's kind (a Blank, with
- * no source, any that shares a kind with its type), and Today only when the layout has none
- * besides this widget.
- * @param {{ id?: string, type: string, source?: { kind: string } }} widget The widget.
+ * Where a widget Add widget just added opens its settings (DashFilters): at Workspace when it
+ * reads one and none is shown (a Milestone on All repos), else at Filter for a type that takes
+ * one, else nowhere (Today, a Repository list, an Action process on the default branches).
+ * @param {object} widget The widget, as added.
+ * @param {"*" | string | object} scope The layout's scope.
+ * @param {object} config The settings.
+ * @returns {"workspace" | "filter" | "source" | null}
+ */
+export function addedFocus(widget, scope, config) {
+  const needs = needsSettings(widget, scope, config);
+  if (needs) return needs;
+  return ["prList", "issueList", "count", "statistics"].includes(widget?.type) ? "filter" : null;
+}
+
+/**
+ * Whether a type can draw a saved filter: it is among filters.js `filtersFor` the type.
+ * @param {string} type The type.
+ * @param {string} id The filter.
+ * @param {object[]} [stored] The stored filters.
+ * @returns {boolean}
+ */
+const takesSaved = (type, id, stored) => filtersFor(stored ?? [], type).some((filter) => filter.id === id);
+
+/**
+ * The types Change type… offers a widget: the others that take its source's kind (a widget on a
+ * saved filter, those that can draw that filter; one with no source, any that shares a kind with
+ * its type), and Today only when the layout has none besides this widget.
+ * @param {{ id?: string, type: string, source?: { kind?: string, filter?: string } }} widget The widget.
  * @param {Array<{ id?: string, type: string }>} [layout] The layout it is on.
+ * @param {object[]} [stored] The stored filters, for a widget on a saved filter.
  * @returns {string[]} The types, in Add widget's order.
  */
-export function compatibleTypes(widget, layout = []) {
+export function compatibleTypes(widget, layout = [], stored = []) {
   const kind = widget?.source?.kind;
+  const saved = savedFilterId(widget?.source);
   const own = TYPES[widget?.type]?.sources ?? [];
   const others = (layout ?? []).filter((each) => each !== widget && (widget?.id == null || each?.id !== widget.id));
   return TYPE_ORDER.filter((type) => {
     if (type === widget?.type) return false;
+    if (saved) return takesSaved(type, saved, stored) && canAdd(others, type);
     const takes = TYPES[type].sources;
     const fits = kind ? takes.includes(kind) : takes.some((each) => own.includes(each));
     return fits && canAdd(others, type);
@@ -384,43 +285,56 @@ function sizeFor({ w, h }, type) {
 
 /**
  * A widget switched to another type (Change type…): its id, name, preset and source kept (a
- * source the new type doesn't take is dropped, so it becomes a Blank), its Show options the new
- * type's defaults, and its size kept within the new type's limits. The caller re-places it on the
- * grid, since a bigger size can overlap its neighbours (dashboard-grid.js's `resize`).
+ * source the new type doesn't take is dropped, so it has none to show until one is picked; a
+ * saved filter stays when the new type can draw it), its Show options the new type's defaults,
+ * and its size kept within the new type's limits. The caller re-places it on the grid, since a
+ * bigger size can overlap its neighbours (dashboard-grid.js's `resize`).
  * @param {object} widget The widget.
  * @param {string} type The new type.
+ * @param {object[]} [stored] The stored filters, for a widget on a saved filter.
  * @returns {object} A new widget.
  * @throws {Error} For a type there is none of.
  */
-export function changeType(widget, type) {
+export function changeType(widget, type, stored = []) {
   if (!TYPES[type]) throw new Error(`There is no widget type "${type}".`);
   const next = { ...copy(widget), type, show: copy(TYPES[type].showDefaults), ...sizeFor(widget, type) };
-  if (next.source && !TYPES[type].sources.includes(next.source.kind)) delete next.source;
+  const source = next.source;
+  const keeps = savedFilterId(source)
+    ? takesSaved(type, source.filter, stored)
+    : TYPES[type].sources.includes(source?.kind);
+  if (source && !keeps) delete next.source;
   return next;
 }
 
 /**
  * A widget with a name typed for it (rename in place, or the settings' Name): an empty name, or
- * the preset's own name, removes `name`, so the widget is called by its preset again.
+ * the name it would have anyway (its filter's, else its preset's), removes `name`, so the widget
+ * is called by its filter again and follows it.
  * @param {object} widget The widget.
- * @param {string | null} name The name typed, or null for "back to the preset's name".
+ * @param {string | null} name The name typed, or null for "back to the filter's name".
+ * @param {object[]} [stored] The stored filters, for a widget on a saved filter.
  * @returns {object} A new widget.
  */
-export function withName(widget, name) {
+export function withName(widget, name, stored = []) {
   const next = copy(widget);
   const typed = typeof name === "string" ? name.trim() : "";
-  const fallback = presetById(widget?.preset)?.name ?? TYPES[widget?.type]?.label ?? "";
-  if (!typed || typed === fallback) delete next.name;
+  if (!typed || typed === defaultName(widget, stored)) delete next.name;
   else next.name = typed;
   return next;
 }
 
 /**
- * The name a widget goes back to with Reset: its preset's, else its type's label.
+ * The name a widget goes back to when its name is cleared: its saved filter's, else its
+ * preset's, else its type's label.
  * @param {object} widget The widget.
+ * @param {object[]} [stored] The stored filters.
  * @returns {string}
  */
-export const defaultName = (widget) => presetById(widget?.preset)?.name ?? TYPES[widget?.type]?.label ?? "Widget";
+export function defaultName(widget, stored = []) {
+  const saved = savedFilterId(widget?.source);
+  const filter = saved ? filterById(stored ?? [], saved) : null;
+  return filter?.name ?? presetById(widget?.preset)?.name ?? TYPES[widget?.type]?.label ?? "Widget";
+}
 
 /**
  * A source tidied as it is stored: blank optional fields left out, `events` and `checks` without
@@ -430,6 +344,7 @@ export const defaultName = (widget) => presetById(widget?.preset)?.name ?? TYPES
  */
 function tidySource(source) {
   if (!source || typeof source !== "object") return undefined;
+  if (savedFilterId(source)) return { filter: source.filter };
   const next = copy(source);
   if (typeof next.workspace === "string" && !next.workspace.trim()) delete next.workspace;
   if (typeof next.workspace === "string") next.workspace = next.workspace.trim();
@@ -454,10 +369,11 @@ function tidySource(source) {
 /**
  * A settings panel's draft as it is saved: the name as `withName` keeps it, the source tidied.
  * @param {object} draft The draft.
+ * @param {object[]} [stored] The stored filters, for a widget on a saved filter.
  * @returns {object} A new widget.
  */
-export function cleanWidget(draft) {
-  const next = withName(draft, draft?.name ?? null);
+export function cleanWidget(draft, stored = []) {
+  const next = withName(draft, draft?.name ?? null, stored);
   const source = tidySource(next.source);
   if (source) next.source = source;
   else delete next.source;
@@ -493,11 +409,12 @@ export const widgetChanged = (original, draft) => stable(cleanWidget(original)) 
  * What changed between a widget and its draft, by part, for the panel's "2 changes" line.
  * @param {object} original The widget the panel opened on.
  * @param {object} draft The draft.
+ * @param {object[]} [stored] The stored filters, for a widget on a saved filter.
  * @returns {string[]} The parts changed, of "name", "type", "source", "show" and "size".
  */
-export function changedParts(original, draft) {
-  const a = cleanWidget(original);
-  const b = cleanWidget(draft);
+export function changedParts(original, draft, stored = []) {
+  const a = cleanWidget(original, stored);
+  const b = cleanWidget(draft, stored);
   const parts = [];
   if ((a.name ?? null) !== (b.name ?? null)) parts.push("name");
   if (a.type !== b.type) parts.push("type");

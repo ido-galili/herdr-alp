@@ -1,6 +1,7 @@
-// Tests for mods/alp/widget-edit.js: Add widget's search and "N here", the presets a scope can't
-// take, Blank, Change type…, the settings panel's draft, a search's chips, and Settings › Card
-// filters' rows for saved layouts. Run with `node --test test/`.
+// Tests for mods/alp/widget-edit.js: Add widget's eight types, its search and "N here", the widget
+// Add puts on the grid (its type's starting filter or source) and where its settings open, Change
+// type… (a saved filter kept when the new type can draw it), the settings panel's draft and the
+// name following the filter, and a search's chips. Run with `node --test test/`.
 //
 // config.js imports `home` and `readTextFile` from "herdr", which only exists inside Herdr. A
 // resolve hook answers "herdr" with a stub, so the modules load as they ship.
@@ -20,18 +21,19 @@ registerHooks({
 });
 
 const { normalizeConfig } = await import("../mods/alp/config.js");
-const { PRESETS, TYPES, presetWidget } = await import("../mods/alp/widget-schema.js");
+const { TYPES, presetWidget } = await import("../mods/alp/widget-schema.js");
 const {
   TYPE_ORDER,
-  blankWidget,
+  addedFocus,
   changeType,
   changedParts,
   cleanWidget,
   compatibleTypes,
-  findPresets,
+  defaultName,
+  findTypes,
   hereCount,
   needsSettings,
-  presetState,
+  newWidget,
   searchChips,
   sketchOf,
   typeSummary,
@@ -55,7 +57,7 @@ function settings() {
   });
 }
 
-test("Add widget lists the eight types, lists first, each with its presets", () => {
+test("Add widget lists the eight types, lists first, and nothing under them", () => {
   assert.deepEqual(TYPE_ORDER, [
     "prList",
     "issueList",
@@ -66,42 +68,15 @@ test("Add widget lists the eight types, lists first, each with its presets", () 
     "count",
     "action",
   ]);
-  const all = findPresets("");
-  assert.equal(all.length, 8);
-  assert.deepEqual(all.find((entry) => entry.type === "count").presets, [
-    "triage",
-    "customer",
-    "yourFailingPrs",
-    "reviewCount",
-    "myPrsCount",
-    "mineCount",
-  ]);
-  assert.equal(all.find((entry) => entry.type === "count").blank, true);
-  assert.equal(all.find((entry) => entry.type === "today").blank, false);
-  assert.equal(all.find((entry) => entry.type === "repoList").blank, false);
+  assert.deepEqual(findTypes(""), TYPE_ORDER);
 });
 
-test("a search finds presets by name under their type", () => {
-  const found = findPresets("triage");
-  assert.deepEqual(found, [{ type: "count", presets: ["triage"], blank: false }]);
-  // Every word must match, in the name or the type's label.
-  assert.deepEqual(
-    findPresets("your count").map((entry) => [entry.type, entry.presets]),
-    [["count", ["yourFailingPrs", "myPrsCount"]]],
-  );
-  // A type's label lists all its presets and its Blank.
-  const milestone = findPresets("milestone");
-  assert.deepEqual(
-    milestone.map((entry) => entry.type),
-    ["issueList", "milestone"],
-  );
-  assert.deepEqual(milestone[1], { type: "milestone", presets: ["milestone", "noMilestone"], blank: true });
-  assert.deepEqual(
-    findPresets("  Last NIGHT’s ").map((entry) => entry.presets),
-    [["nightly"]],
-  );
-  assert.deepEqual(findPresets("zebra"), []);
-  assert.deepEqual(findPresets("blank count"), [{ type: "count", presets: [], blank: true }]);
+test("Find a type matches a type's name or its line", () => {
+  assert.deepEqual(findTypes("count"), ["count"]);
+  assert.deepEqual(findTypes("  FILTER "), ["prList", "statistics", "count"]);
+  assert.deepEqual(findTypes("workflow"), ["action"]);
+  assert.deepEqual(findTypes("pull requests"), ["prList"]);
+  assert.deepEqual(findTypes("zebra"), []);
 });
 
 test('"N here" counts a type on the layout and the summary says it', () => {
@@ -109,51 +84,45 @@ test('"N here" counts a type on the layout and the summary says it', () => {
   assert.equal(hereCount(layout, "prList"), 2);
   assert.equal(hereCount(layout, "today"), 0);
   assert.equal(hereCount(null, "today"), 0);
-  assert.equal(
-    typeSummary("prList", 2),
-    "Waiting for your review, Your open PRs, Open PRs, Waiting on CI, or Blank · 2 here",
-  );
-  assert.equal(typeSummary("today", 0), "Today · once per view");
+  assert.equal(typeSummary("prList", 2), "Pull requests from a filter · 2 here");
+  assert.equal(typeSummary("today", 0), "Your pins and todos · once per view");
 });
 
-test("a preset that needs a repository or a board is greyed out where the scope has none", () => {
-  const config = settings();
-  const design = config.workspaces[2];
-  assert.deepEqual(presetState("triage", design, config), {
-    disabled: true,
-    reason: "Design has no repository",
-    asks: false,
+test("Add puts a type on the grid with a filter or source that works at once", () => {
+  assert.deepEqual(newWidget("prList"), {
+    type: "prList",
+    source: { filter: "reviews" },
+    x: 0,
+    y: 0,
+    w: 2,
+    h: 3,
   });
-  assert.deepEqual(presetState("inFlight", "Herdr core", config), {
-    disabled: true,
-    reason: "Herdr core has no board",
-    asks: false,
-  });
-  assert.deepEqual(presetState("inFlight", "Website", config), { disabled: false, reason: null, asks: false });
-  // On All repos it asks for a workspace, unless no workspace has what it needs.
-  assert.deepEqual(presetState("milestone", "*", config), { disabled: false, reason: null, asks: true });
-  assert.deepEqual(presetState("milestone", "*", normalizeConfig({})), {
-    disabled: true,
-    reason: "No workspace has a repository",
-    asks: false,
-  });
-  assert.deepEqual(presetState("reviews", "*", config), { disabled: false, reason: null, asks: false });
+  assert.deepEqual(newWidget("issueList").source, { filter: "mine" });
+  assert.deepEqual(newWidget("count").source, { filter: "reviews" });
+  const stats = newWidget("statistics");
+  assert.deepEqual(stats.source, { filter: "mine" });
+  assert.deepEqual(stats.show.by, { kind: "status" }, "Your issues, by board status");
+  assert.deepEqual(newWidget("action").source, { kind: "branches" });
+  assert.deepEqual(newWidget("milestone").source, { kind: "milestone" }, "Next: no pick");
+  assert.deepEqual(newWidget("today").source, { kind: "focus" });
+  assert.deepEqual(newWidget("repoList").source, { kind: "repos" });
+  assert.equal("name" in newWidget("prList"), false, "called by its filter until renamed");
+  assert.throws(() => newWidget("nope"), /no widget type/);
 });
 
-test("a Blank widget has no source and opens its settings; a workspace widget asks on All repos", () => {
+test("a new widget's settings open at Filter, or at Workspace for one that reads a workspace on All repos", () => {
   const config = settings();
-  const blank = blankWidget("count");
-  assert.deepEqual(blank, { type: "count", show: TYPES.count.showDefaults, x: 0, y: 0, w: 1, h: 1 });
-  assert.equal(blank.source, undefined);
-  assert.equal(needsSettings(blank, "*", config), "source");
-  assert.deepEqual(blankWidget("today").source, { kind: "focus" });
-  assert.equal(needsSettings(blankWidget("today"), "*", config), null);
-  assert.throws(() => blankWidget("nope"), /no widget type/);
-  const milestone = presetWidget("milestone", config, null);
-  assert.equal(needsSettings(milestone, "*", config), "workspace");
-  assert.equal(needsSettings(milestone, "Website", config), null);
-  assert.equal(needsSettings(presetWidget("reviews", config, null), "*", config), null);
+  assert.equal(addedFocus(newWidget("prList"), "*", config), "filter");
+  assert.equal(addedFocus(newWidget("statistics"), "Website", config), "filter");
+  assert.equal(addedFocus(newWidget("milestone"), "*", config), "workspace");
+  assert.equal(addedFocus(newWidget("milestone"), "Website", config), null);
+  assert.equal(addedFocus(newWidget("today"), "*", config), null);
+  assert.equal(addedFocus(newWidget("action"), "*", config), null);
+  // needsSettings still answers for a widget with no source, or one missing its workspace.
+  assert.equal(needsSettings({ type: "count" }, "*", config), "source");
+  assert.equal(needsSettings({ type: "today" }, "*", config), null);
   assert.equal(needsSettings(presetWidget("openPrs", config, null), "*", config), "workspace");
+  assert.equal(needsSettings(presetWidget("reviews", config, null), "*", config), null);
 });
 
 test("Change type offers only the types that take the same source", () => {
@@ -165,6 +134,12 @@ test("Change type offers only the types that take the same source", () => {
   // A Blank: whatever shares a kind with its type.
   assert.deepEqual(compatibleTypes({ type: "issueList" }), ["prList", "statistics", "count"]);
   assert.deepEqual(compatibleTypes({ id: "w4", type: "repoList", source: { kind: "repos" } }), []);
+  // On a saved filter: the types that can draw it (PRs: a PR list, a Count or Statistics card).
+  assert.deepEqual(compatibleTypes({ id: "w5", type: "count", source: { filter: "reviews" } }), [
+    "prList",
+    "statistics",
+  ]);
+  assert.deepEqual(compatibleTypes({ id: "w6", type: "issueList", source: { filter: "inFlight" } }), ["statistics"]);
 });
 
 test("Change type keeps the name and the source, resets Show and fits the size", () => {
@@ -198,6 +173,11 @@ test("Change type keeps the name and the source, resets Show and fits the size",
     changeType({ type: "issueList", source: { kind: "board", filter: "" }, w: 2, h: 3 }, "prList").source,
     undefined,
   );
+  // A saved filter stays when the new type can draw it, and goes when it can't.
+  assert.deepEqual(changeType({ type: "count", source: { filter: "mine" }, w: 1, h: 1 }, "issueList").source, {
+    filter: "mine",
+  });
+  assert.equal(changeType({ type: "count", source: { filter: "mine" }, w: 1, h: 1 }, "prList").source, undefined);
   assert.throws(() => changeType(widget, "nope"), /no widget type/);
 });
 
@@ -209,6 +189,19 @@ test("a name typed back to the preset's, or cleared, goes back to the preset's n
   assert.equal("name" in withName(widget, "Customer issues"), false);
   assert.equal("name" in withName({ type: "count" }, "Count card"), false);
   assert.equal(widget.name, "Escalations");
+});
+
+test("a widget on a saved filter is called by the filter's name until renamed", () => {
+  const stored = [{ id: "f1", name: "Escalations", returns: "issues", query: "is:issue label:esc" }];
+  const widget = { id: "w1", type: "count", source: { filter: "f1" } };
+  assert.equal(defaultName(widget, stored), "Escalations");
+  assert.equal(defaultName({ type: "prList", source: { filter: "reviews" } }), "Waiting for your review");
+  assert.equal("name" in withName(widget, "Escalations", stored), false, "its filter's name is no rename");
+  assert.equal(withName(widget, "Hot", stored).name, "Hot");
+  assert.deepEqual(cleanWidget({ ...widget, name: " " }, stored), widget);
+  assert.deepEqual(cleanWidget({ type: "count", source: { filter: "f1", query: "stale" } }).source, { filter: "f1" });
+  // A filter that's gone: the type's label.
+  assert.equal(defaultName({ type: "count", source: { filter: "gone" } }, stored), "Count card");
 });
 
 test("the draft is saved cleaned, and only a real edit counts as a change", () => {
@@ -274,7 +267,7 @@ test("a source's Workspace lists the workspaces that have what it reads", () => 
   assert.deepEqual(workspaceChoices(config, "board"), ["Website", "Design"]);
 });
 
-test("Add widget draws a sketch for every type and every preset", () => {
+test("Add widget draws a sketch for every type", () => {
   const kinds = ["line", "digit", "bar", "progress", "cells", "dot", "strip"];
   const known = (row) => kinds.some((kind) => row[kind] !== undefined);
   for (const type of TYPE_ORDER) {
@@ -282,13 +275,5 @@ test("Add widget draws a sketch for every type and every preset", () => {
     assert.ok(rows.length > 0 && rows.length <= 4, type);
     assert.ok(rows.every(known), type);
   }
-  for (const preset of PRESETS) {
-    const rows = sketchOf(preset.type, preset.id);
-    assert.ok(rows.length > 0 && rows.length <= 4, preset.id);
-    assert.ok(rows.every(known), preset.id);
-  }
-  // Red default branches is a red bar; a preset without its own drawing draws its type's.
-  assert.deepEqual(sketchOf("action", "redBranches")[1], { bar: [{ w: 0.7, color: "blocked" }] });
-  assert.equal(sketchOf("prList", "nothing"), sketchOf("prList"));
   assert.deepEqual(sketchOf("nothing"), []);
 });

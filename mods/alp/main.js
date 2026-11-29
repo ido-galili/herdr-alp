@@ -50,6 +50,7 @@ import {
   normalizeDashboards,
   stateDir,
   withDashboardLayout,
+  withFiltersDashboardsAndViews,
   withViewsAndDashboards,
 } from "./config.js";
 import { MODEL_VERSION, boardFilter, loadBoard, loadBoardView, loadPickStates } from "./data.js";
@@ -57,6 +58,9 @@ import { COLUMNS, place, resize } from "./dashboard-grid.js";
 import { DashboardView, EditButton } from "./dashboard-view.js";
 import { FocusStore, pickId } from "./focus.js";
 import { FilterDialog, openFilterDialog } from "./filter-dialog.js";
+import { FilterEditor } from "./filter-editor.js";
+import { savedFilterId } from "./filter-picker.js";
+import { BUILTIN_FILTERS, allFilters, filterById, inlineSource, saveFilter, sourceOf } from "./filters.js";
 import { demoSpaces, loadDemoHerds } from "./demo-herds.js";
 import { demoBoardView, demoConfig, demoDiscovery, demoFocus, demoModel } from "./demo-data.js";
 import { loadHerds, saveTabLink, sessionsDir } from "./herds-data.js";
@@ -131,7 +135,7 @@ import {
   updateView,
   viewNamed,
 } from "./views.js";
-import { needsSettings, withName } from "./widget-edit.js";
+import { addedFocus, withName } from "./widget-edit.js";
 import { contentRows, renderWidget } from "./widgets.js";
 import {
   Card,
@@ -226,19 +230,33 @@ const CHIP_KEYS = {
 
 /**
  * Which part of a widget's source its filter edits: the search, the part of a label's name
- * (Customer issues), or a board's filter. Null for a source with no filter.
+ * (Customer issues), or a board's filter. A widget on a saved filter edits that filter's
+ * (`filterId` says which). Null for a source with no filter.
  * @param {object} widget The widget.
- * @returns {{ field: "query" | "labelMatch" | "filter", mode: "search" | "customer" | "board", value: string } | null}
+ * @param {object[]} [stored] The saved filters, for a widget on one.
+ * @returns {{ field: "query" | "labelMatch" | "filter", mode: "search" | "customer" | "board", value: string,
+ *   filterId: string | null } | null}
  */
-function filterField(widget) {
-  const source = widget?.source;
+function filterField(widget, stored = []) {
+  const filterId = widget?.source?.filter && widget.source.kind === undefined ? widget.source.filter : null;
+  const source = filterId ? sourceOf(widget, stored) : widget?.source;
   if (source?.kind === "search" && typeof source.labelMatch === "string") {
-    return { field: "labelMatch", mode: "customer", value: source.labelMatch };
+    return { field: "labelMatch", mode: "customer", value: source.labelMatch, filterId };
   }
-  if (source?.kind === "search") return { field: "query", mode: "search", value: source.query ?? "" };
-  if (source?.kind === "board") return { field: "filter", mode: "board", value: source.filter ?? "" };
+  if (source?.kind === "search") return { field: "query", mode: "search", value: source.query ?? "", filterId };
+  if (source?.kind === "board") return { field: "filter", mode: "board", value: source.filter ?? "", filterId };
   return null;
 }
+
+/**
+ * A saved filter with the part the filter dialog edits changed (`filterField`'s `field`).
+ * @param {object} filter The filter.
+ * @param {string} field "query", "labelMatch" or "filter" (a board's).
+ * @param {string} value The new value.
+ * @returns {object} A new filter.
+ */
+const withFilterField = (filter, field, value) =>
+  field === "filter" ? { ...filter, board: { ...filter.board, filter: value } } : { ...filter, [field]: value };
 
 /**
  * A widget with one field of its source changed.
@@ -414,6 +432,8 @@ export default class AlpView extends View {
     // The demo's edited layouts and views, kept for this copy only: the demo writes no settings.
     this.demoDashboards = null;
     this.demoViews = null;
+    // The demo's saved filters once changed here (nothing is written in the demo).
+    this.demoFilters = null;
     // The view bar; each view's unsaved draft by view id (a Board view's `{ boardView }`, a
     // Table view's `{ source?, columns?, sort? }`), which the orange dot shows; each Table view's
     // table; the boards fetched for Board views' own filters, by `viewBoardKey`
@@ -476,6 +496,12 @@ export default class AlpView extends View {
     // What a filter dialog (another copy) left for this copy's own context: see `runQueued`.
     this.queued = [];
     this.settings = new SettingsForm((cx) => this.announceSettings(cx));
+    // Settings › GitHub › Filters reads the library and writes it at once, through this copy.
+    this.settings.filterHost = {
+      stored: () => this.filters(),
+      config: () => this.config,
+      write: (stored, extra) => this.writeFilters(stored, extra),
+    };
     if (this.demo) this.settings.useDemo(demoDiscovery(demoConfig().config));
     this.settingsStamp = shared(SETTINGS_STAMP_KEY) ?? null;
     this.openSettingsStamp = shared(OPEN_SETTINGS_KEY) ?? null;
@@ -714,10 +740,11 @@ export default class AlpView extends View {
       const views = normalizeViews(null);
       return { config: { ...demo.config, workspaces: [], dashboards: {}, views, viewsSaved: false }, text: null };
     }
-    if (!this.demoDashboards && !this.demoViews) return demo;
+    if (!this.demoDashboards && !this.demoViews && !this.demoFilters) return demo;
     const config = { ...demo.config };
     if (this.demoDashboards) config.dashboards = this.demoDashboards;
     if (this.demoViews) config.views = this.demoViews;
+    if (this.demoFilters) config.filters = this.demoFilters;
     return { ...demo, config };
   }
 
@@ -1411,13 +1438,19 @@ export default class AlpView extends View {
   }
 
   /**
-   * What a widget's filter goes back to: its preset's search with the settings as they are, or
-   * null for a widget from no preset.
+   * What a widget's filter goes back to: for a widget on one of Alp's filters, that filter as Alp
+   * ships it; else its preset's search with the settings as they are, or null for a widget from
+   * no preset.
    * @param {"*" | object} scope The layout's scope.
    * @param {object} widget The widget.
    * @returns {string | null}
    */
   filterFallback(scope, widget) {
+    const saved = widget.source?.kind === undefined ? widget.source?.filter : null;
+    if (saved) {
+      const builtin = BUILTIN_FILTERS.find((filter) => filter.id === saved);
+      return builtin ? (filterField({ source: inlineSource(builtin) })?.value ?? null) : null;
+    }
     if (!presetById(widget.preset) || !this.config) return null;
     try {
       return filterField(presetWidget(widget.preset, this.config, this.wsOf(scope)))?.value ?? null;
@@ -1450,7 +1483,7 @@ export default class AlpView extends View {
    * @returns {object | null} The icon button.
    */
   widgetFilterIcon(scope, widget, viewId = this.dashId()) {
-    const target = filterField(widget);
+    const target = filterField(widget, this.filters());
     if (!target) return null;
     const fallback = this.filterFallback(scope, widget);
     const saved = fallback !== null && target.value !== fallback;
@@ -1479,7 +1512,7 @@ export default class AlpView extends View {
     const shown = this.scopeNamed(scope);
     if (!shown || !this.config) return;
     const widget = draftWidget ?? layoutFor(this.config, viewId, shown).find((each) => each.id === id);
-    const target = widget ? filterField(widget) : null;
+    const target = widget ? filterField(widget, this.filters()) : null;
     if (!target) return;
     openFilterDialog({
       start: { query: start ?? target.value },
@@ -1508,7 +1541,7 @@ export default class AlpView extends View {
   widgetFilterSpec(scope, widget, target, draft) {
     const ws = this.wsOf(scope);
     const where = this.inSettings || this.tab === SETTINGS_TAB ? ` · ${ws?.name ?? "All repos"}` : "";
-    const title = `Filter: ${widgetName(widget)}${where}`;
+    const title = `Filter: ${widgetName(widget, allFilters(this.filters()))}${where}`;
     const result = this.resultOf(widget, scope);
     const now = countOf(result?.data);
     const prefix = `wf-${widget.id}`.replace(/[^\w-]/g, "_");
@@ -1558,6 +1591,15 @@ export default class AlpView extends View {
    */
   async saveWidgetFilter(scope, id, target, value, viewId = this.dashId()) {
     if (value === target.value) return null;
+    // A widget on a saved filter changes the filter, so every widget and view on it follows (F1).
+    if (target.filterId) {
+      const filter = filterById(this.filters(), target.filterId);
+      if (!filter) return null;
+      const written = await this.writeFilters(saveFilter(this.filters(), withFilterField(filter, target.field, value)));
+      const widget = layoutFor(this.config, viewId, scope).find((each) => each.id === id);
+      if (widget) await this.refetchWidget(widget, scope, () => this.filterDone());
+      return written;
+    }
     const { widget, written } = await this.updateSavedWidget(
       scope,
       id,
@@ -1628,6 +1670,79 @@ export default class AlpView extends View {
     const written = await saveSettings(next, text);
     this.settingsSaved(normalizeConfig(next), written, { layout: true });
     return written;
+  }
+
+  /**
+   * The saved filters as stored (the settings' `filters`: yours, and Alp's you edited or removed).
+   * @returns {object[]}
+   */
+  filters() {
+    return this.config?.filters ?? [];
+  }
+
+  /**
+   * Writes the saved filters to the settings file at once, as the filter dialog writes a card's
+   * search (the old file kept as settings.json.bak), and with them the layouts and views when a
+   * removed filter moved their widgets to another (filters.js `removeFilter`). Everything else in
+   * the file stays. Only filters there are any of are written: an empty list removes the key. In
+   * the demo they change for this copy only, and nothing is written.
+   * @param {object[]} stored The stored filters.
+   * @param {{ dashboards?: object | null, views?: object[] | null }} [extra] The whole new
+   *   `dashboards` and views, when they changed too.
+   * @returns {Promise<string | null>} The file's text now, or null in the demo.
+   * @throws {Error} When the file can't be read, or changed on disk meanwhile.
+   */
+  async writeFilters(stored, { dashboards = null, views = null } = {}) {
+    const filters = stored ?? [];
+    if (this.demo) {
+      this.demoFilters = filters;
+      const config = { ...this.config, filters };
+      if (dashboards) config.dashboards = this.demoDashboards = normalizeDashboards(dashboards);
+      if (views) config.views = this.demoViews = views;
+      this.config = config;
+      this.knownMemo = null;
+      this.settings.takeWritten(config, this.configText);
+      return null;
+    }
+    const text = await readTextFile(configPath());
+    let raw = {};
+    try {
+      raw = text ? JSON.parse(text) : {};
+    } catch (error) {
+      throw new Error(`${configPath()} is not valid JSON: ${error}`);
+    }
+    const next = withFiltersDashboardsAndViews(raw ?? {}, {
+      filters,
+      dashboards,
+      views: views ? viewsToWrite(views) : null,
+    });
+    const written = await saveSettings(next, text);
+    this.settingsSaved(normalizeConfig(next), written, { layout: true });
+    return written;
+  }
+
+  /**
+   * Writes the saved filters (`writeFilters`) from a panel, showing a failure as a note in edit
+   * mode's bar or the console, and redraws.
+   * @param {object[]} stored The stored filters.
+   * @param {object} cx The context.
+   * @param {{ dashboards?: object | null, views?: object[] | null }} [extra] Layouts and views too.
+   * @returns {void}
+   */
+  saveFilters(stored, cx, extra = {}) {
+    cx.spawn(async (cx) => {
+      try {
+        await this.writeFilters(stored, extra);
+      } catch (error) {
+        const message = String(error?.message ?? error);
+        if (this.edit) this.edit.error = message;
+        console.log(`alp: filters not saved: ${message}`);
+      }
+      this.edit?.settings?.form.takeFilters(this.filters());
+      this.edit?.filterEditor?.editor.takeFilters(this.filters(), this.config);
+      cx.notify();
+    });
+    cx.notify();
   }
 
   /**
@@ -2258,6 +2373,7 @@ export default class AlpView extends View {
       views: this.views(),
       config: this.config,
       spaces: this.demo ? demoSpaces() : null,
+      filters: this.filters(),
     });
     this.viewBar.closeMenus(cx);
     cx.notify();
@@ -2387,7 +2503,7 @@ export default class AlpView extends View {
     const scope = board ? (this.scopeNamed(source.workspace) ?? ALL_SCOPE) : ALL_SCOPE;
     // A pseudo-widget the widgets' dialog reads: a count for a search, a board's items.
     const widget = { id: "table", type: board ? "issueList" : "count", name: title, source };
-    const target = filterField(widget);
+    const target = filterField(widget, this.filters());
     if (!target) return;
     openFilterDialog({
       start: { query: target.value },
@@ -2535,6 +2651,7 @@ export default class AlpView extends View {
               onSave: (view, cx) => this.saveViewSettings(view, cx),
               onCancel: (cx) => this.closeViewPanel(cx),
               onOpenFilter: (start) => this.openPanelFilter(panel, start),
+              onSaveFilters: (stored, cx) => this.saveFilters(stored, cx),
             }),
           ),
       );
@@ -3196,8 +3313,10 @@ export default class AlpView extends View {
       prev: null,
       newId: null,
       undo: null,
-      add: add ? { open: null, query: "" } : null,
+      add: add ? { query: "" } : null,
       settings: null,
+      filterEditor: null,
+      addedType: null,
       renaming: null,
       saving: false,
       error: null,
@@ -3234,7 +3353,7 @@ export default class AlpView extends View {
     const edit = this.edit;
     if (!edit) return;
     const removed = edit.prev?.find((widget) => widget.id === id);
-    if (removed) edit.undo = { note: `Removed ${widgetName(removed)}`, layout: edit.prev };
+    if (removed) edit.undo = { note: `Removed ${widgetName(removed, allFilters(this.filters()))}`, layout: edit.prev };
     if (edit.settings?.id === id) this.dropWidgetSettings(cx);
     if (edit.renaming === id) edit.renaming = null;
     cx.notify();
@@ -3255,8 +3374,9 @@ export default class AlpView extends View {
   /**
    * Adds a widget to the draft from Add widget, in the first free spot its size fits (else under
    * everything; a gap the others leave counts), with the purple ring and "Added <name> · Undo", and scrolls it into view (it may
-   * land under everything, below the fold). Its source fetches as it shows. A widget that needs a
-   * workspace picked (on All repos) or a search set opens its settings.
+   * land under everything, below the fold). Its source fetches as it shows. Its settings open at
+   * Filter for a type that takes one, or at Workspace for one that needs a workspace picked (on
+   * All repos), with a back arrow to Add widget (widget-edit.js `addedFocus`).
    * @param {object} widget The widget, not placed yet and without an id.
    * @param {object} cx The context.
    * @returns {void}
@@ -3269,10 +3389,12 @@ export default class AlpView extends View {
     edit.draft = place(before, { ...widget, id }, COLUMNS.wide, { free: true });
     edit.prev = before;
     edit.newId = id;
-    edit.undo = { note: `Added ${widgetName(widget)}`, layout: before };
+    edit.undo = { note: `Added ${widgetName(widget, allFilters(this.filters()))}`, layout: before };
     this.reveal = { id, phase: "measure" };
+    edit.addedType = widget.type;
     const added = edit.draft.find((each) => each.id === id);
-    if (added && needsSettings(added, edit.scope, this.config)) this.openWidgetSettings(id, cx);
+    const focus = added ? addedFocus(added, edit.scope, this.config) : null;
+    if (focus) this.openWidgetSettings(id, cx, { focus });
     cx.notify();
   }
 
@@ -3372,9 +3494,11 @@ export default class AlpView extends View {
    * Opens a widget's settings panel (the gear, ↵, or a widget missing its source), in edit mode.
    * @param {string} id The widget.
    * @param {object} cx The context.
+   * @param {{ focus?: string | null }} [options] "filter" opens it at the Filter field (a widget
+   *   just added).
    * @returns {void}
    */
-  openWidgetSettings(id, cx) {
+  openWidgetSettings(id, cx, { focus = null } = {}) {
     if (!this.edit) {
       this.startEdit(cx, { settingsFor: id });
       return;
@@ -3389,6 +3513,8 @@ export default class AlpView extends View {
         scope: this.edit.scope,
         layout: this.edit.draft,
         milestones: (name) => (this.milestonesOf(name)?.list ?? []).map((milestone) => milestone.title),
+        filters: this.filters(),
+        focus: focus === "filter" ? "filter" : null,
       }),
     };
     this.edit.renaming = null;
@@ -3402,6 +3528,7 @@ export default class AlpView extends View {
    * @returns {void}
    */
   dropWidgetSettings(cx) {
+    this.dropFilterEditor(cx);
     const open = this.edit?.settings;
     if (!open) return;
     this.edit.settings = null;
@@ -3410,6 +3537,82 @@ export default class AlpView extends View {
     } catch (error) {
       console.log(`alp: widget settings not released: ${error?.message ?? error}`);
     }
+  }
+
+  /**
+   * Opens the saved-filter editor in the edit pane over a widget's settings ("Edit filter"), with
+   * a back arrow to them.
+   * @param {string} filterId The filter.
+   * @param {object} cx The context.
+   * @returns {void}
+   */
+  openFilterEditor(filterId, cx) {
+    const edit = this.edit;
+    if (!edit?.settings) return;
+    this.dropFilterEditor(cx);
+    edit.filterEditor = {
+      editor: new FilterEditor(filterId, {
+        stored: this.filters(),
+        config: this.config,
+        from: { viewId: edit.viewId, scope: edit.key, widgetId: edit.settings.id },
+      }),
+    };
+    cx.notify();
+  }
+
+  /**
+   * Closes the saved-filter editor in the edit pane, letting go of its text fields: the widget's
+   * settings show again.
+   * @param {object} cx The context.
+   * @returns {void}
+   */
+  dropFilterEditor(cx) {
+    const open = this.edit?.filterEditor;
+    if (!open) return;
+    this.edit.filterEditor = null;
+    open.editor.release(cx);
+    cx.notify();
+  }
+
+  /**
+   * The saved-filter editor's callbacks in the edit pane: each writes the filters at once, and the
+   * widget whose settings are open follows (Duplicate and edit moves it onto the copy; Remove's
+   * replacement moves it too).
+   * @returns {object} The editor's `render` props, less `id` and `t`.
+   */
+  filterEditorProps() {
+    const edit = this.edit;
+    const form = () => edit.settings?.form;
+    return {
+      back: "Widget settings",
+      onCancel: (cx) => this.dropFilterEditor(cx),
+      onSave: (stored, _id, cx) => {
+        form()?.takeFilters(stored);
+        this.saveFilters(stored, cx);
+        this.dropFilterEditor(cx);
+      },
+      onDuplicate: (stored, id, cx) => {
+        form()?.takeFilters(stored);
+        form()?.pickFilter(id);
+        this.saveFilters(stored, cx);
+      },
+      onRemove: (result, cx) => {
+        const panel = form();
+        const removed = edit.filterEditor?.editor.id;
+        const to = edit.filterEditor?.editor.replaceWith;
+        panel?.takeFilters(result.stored);
+        // The layout being edited is a draft: its widgets on the removed filter move here too,
+        // and are saved with it on Done.
+        if (to) {
+          edit.draft = edit.draft.map((widget) =>
+            savedFilterId(widget.source) === removed ? { ...widget, source: { filter: to } } : widget,
+          );
+        }
+        if (panel && savedFilterId(panel.draft.source) === removed && to) panel.pickFilter(to);
+        this.saveFilters(result.stored, cx, { dashboards: result.dashboards, views: result.views });
+        this.dropFilterEditor(cx);
+      },
+    };
   }
 
   /**
@@ -3447,7 +3650,7 @@ export default class AlpView extends View {
     const edit = this.edit;
     if (!edit) return;
     edit.prev = edit.draft;
-    edit.draft = edit.draft.map((widget) => (widget.id === id ? withName(widget, name) : widget));
+    edit.draft = edit.draft.map((widget) => (widget.id === id ? withName(widget, name, this.filters()) : widget));
     edit.renaming = null;
     cx.notify();
   }
@@ -3538,6 +3741,13 @@ export default class AlpView extends View {
    */
   editPanel(t, layout) {
     const edit = this.edit;
+    if (edit.settings && edit.filterEditor) {
+      return edit.filterEditor.editor.render({
+        id: `dash-filter-editor-${this.copyId}`,
+        t,
+        ...this.filterEditorProps(),
+      });
+    }
     if (edit.settings) {
       return edit.settings.form.render({
         id: "dash-widget-settings",
@@ -3555,6 +3765,8 @@ export default class AlpView extends View {
         },
         onOpenFilter: (widget) =>
           this.openWidgetFilter(edit.scope, widget.id, { draftWidget: widget, settingsForm: edit.settings.form }),
+        onEditFilter: (filterId, cx) => this.openFilterEditor(filterId, cx),
+        onSaveFilters: (stored, cx) => this.saveFilters(stored, cx),
       });
     }
     if (edit.add) {
@@ -3565,14 +3777,10 @@ export default class AlpView extends View {
         layout,
         scope: edit.scope,
         config: this.config,
-        open: edit.add.open,
         query: edit.add.query,
+        added: edit.newId ? edit.addedType : null,
         onQuery: (text, cx) => {
           edit.add.query = text;
-          cx.notify();
-        },
-        onToggleType: (type, cx) => {
-          edit.add.open = edit.add.open === type ? null : type;
           cx.notify();
         },
         onAdd: (widget, cx) => this.addWidget(widget, cx),
@@ -3659,6 +3867,7 @@ export default class AlpView extends View {
     }
     const open = this.edit;
     if (open.renaming) open.renaming = null;
+    else if (open.filterEditor) this.dropFilterEditor(cx);
     else if (open.settings) this.dropWidgetSettings(cx);
     else if (open.add) open.add = null;
     else return;
@@ -3736,7 +3945,7 @@ export default class AlpView extends View {
       renameField: (widget) =>
         RenameField({
           id: `dash-rename-${this.copyId}-${widget.id}`,
-          value: widgetName(widget),
+          value: widgetName(widget, allFilters(this.filters())),
           onCommit: (name, cx) => this.renameWidget(widget.id, name, cx),
           onCancel: (cx) => {
             if (this.edit) this.edit.renaming = null;

@@ -298,3 +298,20 @@ test("same compares data whatever its keys' order, nothing as null", () => {
   assert.equal(same([1, 2], [2, 1]), false);
   assert.equal(same(undefined, null), true);
 });
+
+test("a Board view on a saved board filter shows that filter, on its workspace when it names one", () => {
+  const filters = [
+    { id: "f9", name: "App in flight", returns: "items", board: { workspace: "App", filter: "status:Doing" } },
+  ];
+  const config = { ...CONFIG, filters };
+  const target = boardFor({ id: "vb", name: "Doing", layout: "board", source: { filter: "f9" } }, config, "Web");
+  assert.equal(target.ws.name, "App");
+  assert.equal(target.pinned, true);
+  assert.equal(target.ws.boardView.query, "status:Doing");
+  // The view's own workspace wins; Alp's Team in flight follows the shown one.
+  const own = boardFor({ id: "vb", layout: "board", workspace: "Web", source: { filter: "f9" } }, config, "App");
+  assert.equal(own.ws.name, "Web");
+  const team = boardFor({ id: "vb", layout: "board", source: { filter: "inFlight" } }, config, "App");
+  assert.equal(team.ws.name, "App");
+  assert.equal(team.ws.boardView.query, "milestone:@next");
+});

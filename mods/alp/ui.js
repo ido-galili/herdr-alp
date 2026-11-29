@@ -281,6 +281,7 @@ export const ICONS = {
   close: "mods/workspace-chrome/x.svg",
   edit: "mods/alp/pencil.svg",
   filter: "mods/alp/filter.svg",
+  lock: "mods/alp/lock.svg",
   claude: "icons/claude.svg",
   terminal: "mods/workspace-chrome/terminal.svg",
   iteration: "mods/alp/iteration.svg",

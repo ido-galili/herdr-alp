@@ -1,12 +1,17 @@
-// The custom dashboards' edit-mode panels: the Add widget drawer, a
-// widget's settings panel, and the rename field drawn in a widget's title row. widget-edit.js
-// works out what they show; this file draws it.
+// The custom dashboards' edit-mode panels: the Add widget drawer (the eight types, nothing under
+// them), a widget's settings panel (with the Filter field and its picker: Alp's filters, yours and
+// New filter…), and the rename field drawn in a widget's title row. widget-edit.js and
+// filter-picker.js work out what they show; this file draws it. The picker's parts
+// (`FilterTrigger`, `FilterMenu`, `SaveChoice`) and the small form parts are exported for
+// filter-editor.js, view-panel.js and Settings › GitHub › Filters.
 //
 // Mounting them (main.js does): draw `AddWidgetPanel(...)` or a `WidgetSettings`'s
 // `render(...)` in the edit pane at the right of Alp's content while edit mode is on; both fill
 // the pane, which gives them their width, border and height, and scroll their own body.
-// `AddWidgetPanel` keeps nothing: which type is open and the search
-// text are the caller's props. A `WidgetSettings` keeps the draft it edits, so keep the one you
+// `AddWidgetPanel` keeps nothing: the search text is the caller's prop. "Edit filter" beside the
+// Filter field calls `onEditFilter(id, cx)`: open filter-editor.js's `FilterEditor` in the pane,
+// and hand what it saves back through `takeFilters`. A filter made with Save as filter is handed
+// to `onSaveFilters(stored, cx)` to be written at once. A `WidgetSettings` keeps the draft it edits, so keep the one you
 // made until Save or Cancel. `RenameField` goes in place of the widget's name in its title row.
 //
 // Text fields: Herdr makes a text field's state only in `init` or an event handler, never in
@@ -24,19 +29,29 @@ import { DEFAULT_FEATURE_TYPES, DEFAULT_PRIORITIES, DEFAULT_STATUSES, guessRoles
 import { toggleTerm } from "./search-terms.js";
 import { ACTION_RUNS_DEFAULT, resolveSource } from "./sources.js";
 import { ICONS, IconButton, Toggle, pressOnKey, warningColor } from "./ui.js";
+import { filterFromSource, newFilterId, saveFilter, sourceOf, usedBy } from "./filters.js";
+import {
+  RETURNS_LABELS,
+  isEdited,
+  pickerGroups,
+  savedFilterId,
+  sourceLabel,
+  takesFilter,
+  usedLabel,
+  withStored,
+} from "./filter-picker.js";
 import {
   KIND_LABELS,
   TYPE_GROUPS,
-  blankWidget,
   changeType,
   changedParts,
   cleanWidget,
   compatibleTypes,
   defaultName,
   emptySource,
-  findPresets,
+  findTypes,
   hereCount,
-  presetState,
+  newWidget,
   scopeName,
   scopeWorkspace,
   searchChips,
@@ -46,7 +61,7 @@ import {
   workspaceChoices,
 } from "./widget-edit.js";
 import { milestoneFocus } from "./widget-layout.js";
-import { TYPES, canAdd, presetById, presetWidget, widgetName } from "./widget-schema.js";
+import { TYPES, canAdd } from "./widget-schema.js";
 
 /** A deep copy of plain JSON data. */
 const copy = (value) => (value === undefined ? undefined : JSON.parse(JSON.stringify(value)));
@@ -111,7 +126,7 @@ const pending = new Set();
  * @param {object | null} cx An event's context, for its timer; with none they are left to Herdr.
  * @returns {void}
  */
-function releaseLater(states, cx) {
+export function releaseLater(states, cx) {
   const free = () => {
     for (const state of states) {
       try {
@@ -169,7 +184,7 @@ function sameText(state, text) {
  *   state is made, and `onMount` makes it; `highlight` draws it in the accent.
  * @returns {object} The field.
  */
-function TextField(
+export function TextField(
   t,
   id,
   state,
@@ -217,7 +232,7 @@ function TextField(
  * @param {{ kind?: "plain" | "quiet" | "primary", tooltip?: string, icon?: string }} [options]
  * @returns {object} The button.
  */
-function Button(t, id, label, press, { kind = "plain", tooltip, icon } = {}) {
+export function Button(t, id, label, press, { kind = "plain", tooltip, icon } = {}) {
   const run = (cx) => {
     cx.stop_propagation();
     press(cx);
@@ -274,7 +289,7 @@ function Button(t, id, label, press, { kind = "plain", tooltip, icon } = {}) {
  * @param {{ highlight?: boolean }} [options] `highlight` frames the row in the accent.
  * @returns {object} The row.
  */
-function Pills(t, id, options, current, onPick, { highlight = false } = {}) {
+export function Pills(t, id, options, current, onPick, { highlight = false } = {}) {
   const picked = JSON.stringify(current ?? null);
   return h_flex()
     .flex_wrap()
@@ -315,7 +330,7 @@ function Pills(t, id, options, current, onPick, { highlight = false } = {}) {
  * @param {(values: string[], cx: object) => void} onChange Called with the new list, in the options' order.
  * @returns {object} The row.
  */
-function Toggles(id, options, values, onChange) {
+export function Toggles(id, options, values, onChange) {
   const on = new Set(values ?? []);
   return h_flex()
     .flex_wrap()
@@ -345,7 +360,7 @@ function Toggles(id, options, values, onChange) {
  * @param {(value: number, cx: object) => void} onChange Called with the new number.
  * @returns {object} The stepper.
  */
-function Stepper(t, id, value, { min, max, step = 1, suffix = "" }, onChange) {
+export function Stepper(t, id, value, { min, max, step = 1, suffix = "" }, onChange) {
   const button = (key, label, next, enabled) =>
     h_flex()
       .id(`${id}-${key}`)
@@ -392,7 +407,7 @@ function Stepper(t, id, value, { min, max, step = 1, suffix = "" }, onChange) {
  *   label in the accent, for the field that is needed first.
  * @returns {object} The field.
  */
-function Field(t, label, control, { note, hint, highlight = false } = {}) {
+export function Field(t, label, control, { note, hint, highlight = false } = {}) {
   return v_flex()
     .w_full()
     .min_w(0)
@@ -430,7 +445,7 @@ function Field(t, label, control, { note, hint, highlight = false } = {}) {
  * @param {object[]} children The fields.
  * @returns {object} The section.
  */
-function Section(t, title, children) {
+export function Section(t, title, children) {
   return v_flex()
     .w_full()
     .gap(10)
@@ -448,7 +463,7 @@ function Section(t, title, children) {
  * @param {object | null} footer The footer, or null.
  * @returns {object} The panel.
  */
-function PanelFrame(t, id, header, body, footer) {
+export function PanelFrame(t, id, header, body, footer) {
   return v_flex()
     .id(id)
     .size_full()
@@ -463,6 +478,238 @@ function PanelFrame(t, id, header, body, footer) {
         h_flex().flex_none().px(14).py(10).gap(6).items_center().border_t_1().border_color(t.border).child(footer),
       ),
     );
+}
+
+/**
+ * The Filter field's dropdown trigger (DashFilters, the filter picker): the filter's name, a lock
+ * before one of Alp's, and an arrow. A Tab stop: Enter or Space opens it.
+ * @param {object} t The theme.
+ * @param {string} id A unique element id.
+ * @param {{ label: string, open: boolean, onToggle(cx: object): void, highlight?: boolean,
+ *   locked?: boolean, dim?: boolean, focus?: object | null }} options `highlight` frames it in the
+ *   accent (the field to set first); `dim` draws the label as a prompt ("Pick a filter"); `focus`
+ *   is a focus handle that gives it the keyboard.
+ * @returns {object} The trigger.
+ */
+export function FilterTrigger(
+  t,
+  id,
+  { label, open, onToggle, highlight = false, locked = false, dim = false, focus = null },
+) {
+  const press = (cx) => {
+    cx.stop_propagation();
+    onToggle(cx);
+  };
+  return h_flex()
+    .id(id)
+    .flex_1()
+    .min_w(0)
+    .h(28)
+    .px(8)
+    .gap(6)
+    .items_center()
+    .rounded(6)
+    .border_1()
+    .border_color(open || highlight ? t.accent : t.input)
+    .bg(t.background)
+    .cursor_pointer()
+    .tab_index(0)
+    .focus((style) => style.border_color(t.accent))
+    .when(Boolean(focus), (el) => el.track_focus(focus))
+    .on_click((_event, cx) => press(cx))
+    .on_key_down(pressOnKey(press))
+    .when(locked, (el) => el.child(svg(ICONS.lock).size(11).flex_none().text_color(t.dim)))
+    .child(
+      div()
+        .flex_1()
+        .min_w(0)
+        .truncate()
+        .text_size(12)
+        .text_color(dim ? t.dim : t.foreground)
+        .child(label),
+    )
+    .child(
+      div()
+        .flex_none()
+        .text_size(10)
+        .text_color(t.dim)
+        .child(open ? "▲" : "▼"),
+    );
+}
+
+/**
+ * The Filter picker's open list (DashFilters): Find a filter, then Alp's filters (each with a
+ * lock, and "edited" when changed), then yours, each row with "Used by N widgets" and a ✓ on the
+ * one picked, then "+ New filter…". Only the kinds the widget or view can draw are in `groups`
+ * (filter-picker.js `pickerGroups`); with more than one kind, each row says its kind.
+ * @param {object} t The theme.
+ * @param {string} id A unique element id prefix.
+ * @param {{ groups: object[], find?: object | null, onPick(id: string, cx: object): void,
+ *   onNew?: (cx: object) => void }} options `find` is the Find field, drawn first; `onNew`
+ *   draws "+ New filter…".
+ * @returns {object} The list.
+ */
+export function FilterMenu(t, id, { groups, find = null, onPick, onNew }) {
+  const kinds = new Set(groups.flatMap((group) => group.rows.map((row) => row.returns)));
+  const row = (entry) =>
+    h_flex()
+      .id(`${id}-${entry.id}`)
+      .w_full()
+      .h(26)
+      .px(6)
+      .gap(6)
+      .items_center()
+      .rounded(5)
+      .cursor_pointer()
+      .tab_index(0)
+      .bg(entry.current ? t.selected : t.background)
+      .hover((style) => style.bg(t.hover))
+      .focus((style) => style.bg(t.hover))
+      .on_click((_event, cx) => {
+        cx.stop_propagation();
+        onPick(entry.id, cx);
+      })
+      .on_key_down(pressOnKey((cx) => onPick(entry.id, cx)))
+      .child(
+        div()
+          .flex_none()
+          .w(11)
+          .when(entry.locked, (el) => el.child(svg(ICONS.lock).size(10).text_color(t.dim))),
+      )
+      .child(
+        div()
+          .flex_1()
+          .min_w(0)
+          .truncate()
+          .text_size(12)
+          .text_color(entry.current ? t.accent : t.foreground)
+          .child(entry.name),
+      )
+      .when(entry.edited, (el) =>
+        el.child(div().flex_none().text_size(10.5).text_color(warningColor(t)).child("edited")),
+      )
+      .when(kinds.size > 1, (el) =>
+        el.child(
+          div()
+            .flex_none()
+            .px(4)
+            .rounded(3)
+            .bg(t.canvas)
+            .text_size(10)
+            .text_color(t.dim)
+            .child(RETURNS_LABELS[entry.returns] ?? entry.returns),
+        ),
+      )
+      .when(entry.current, (el) => el.child(div().flex_none().text_size(11).text_color(t.accent).child("✓")))
+      .child(div().flex_none().text_size(10.5).text_color(t.dim).child(entry.usedLabel));
+  return v_flex()
+    .id(`${id}-list`)
+    .w_full()
+    .p(4)
+    .gap(2)
+    .rounded(7)
+    .border_1()
+    .border_color(t.border)
+    .bg(t.background)
+    .when(Boolean(find), (el) => el.child(div().pb(2).child(find)))
+    .when(!groups.length, (el) =>
+      el.child(div().px(6).py(4).text_size(11.5).text_color(t.dim).child("No filter matches.")),
+    )
+    .children(
+      groups.map((group) =>
+        v_flex()
+          .w_full()
+          .gap(1)
+          .child(
+            div().px(6).pt(6).pb(2).text_size(10).font_semibold().text_color(t.dim).child(group.label.toUpperCase()),
+          )
+          .children(group.rows.map(row)),
+      ),
+    )
+    .when(Boolean(onNew), (el) =>
+      el.child(
+        h_flex()
+          .id(`${id}-new`)
+          .w_full()
+          .h(26)
+          .mt(2)
+          .px(6)
+          .gap(6)
+          .items_center()
+          .rounded(5)
+          .border_t_1()
+          .border_color(t.border)
+          .cursor_pointer()
+          .tab_index(0)
+          .text_size(12)
+          .text_color(t.accent)
+          .hover((style) => style.bg(t.hover))
+          .focus((style) => style.bg(t.hover))
+          .on_click((_event, cx) => {
+            cx.stop_propagation();
+            onNew(cx);
+          })
+          .on_key_down(pressOnKey((cx) => onNew(cx)))
+          .child("+ New filter…"),
+      ),
+    );
+}
+
+/**
+ * Where a new filter's search goes once Save is pressed (DashFilters, New filter…): **Save as
+ * filter**, with a name, joins Your filters and the widget or view points at it; **Use only
+ * here** keeps the search on it, as a search is stored today. Two cards, one picked.
+ * @param {object} t The theme.
+ * @param {string} id A unique element id prefix.
+ * @param {{ mode: "save" | "here", onMode(mode: "save" | "here", cx: object): void, nameField: object,
+ *   here?: string }} options `nameField` is the name's text field, shown under Save as filter;
+ *   `here` the line under Use only here.
+ * @returns {object} The cards.
+ */
+export function SaveChoice(t, id, { mode, onMode, nameField, here = "Stays on this widget, as a search does today." }) {
+  const card = (key, title, line, extra) => {
+    const on = mode === key;
+    return v_flex()
+      .id(`${id}-${key}`)
+      .w_full()
+      .p(8)
+      .gap(5)
+      .rounded(7)
+      .border_1()
+      .border_color(on ? t.accent : t.border)
+      .bg(on ? t.selected : t.background)
+      .cursor_pointer()
+      .tab_index(0)
+      .on_click((_event, cx) => {
+        cx.stop_propagation();
+        if (!on) onMode(key, cx);
+      })
+      .on_key_down(pressOnKey((cx) => !on && onMode(key, cx)))
+      .child(
+        h_flex()
+          .gap(7)
+          .items_center()
+          .child(
+            h_flex()
+              .flex_none()
+              .size(12)
+              .items_center()
+              .justify_center()
+              .rounded_full()
+              .border_1()
+              .border_color(on ? t.accent : t.input)
+              .when(on, (el) => el.child(div().size(6).rounded_full().bg(t.accent))),
+          )
+          .child(div().text_size(12).font_medium().text_color(t.foreground).child(title)),
+      )
+      .when(on && Boolean(extra), (el) => el.child(extra))
+      .child(div().text_size(11).text_color(t.dim).child(line));
+  };
+  return v_flex()
+    .w_full()
+    .gap(6)
+    .child(card("save", "Save as filter", "Joins Your filters. Any widget or view can pick it.", nameField))
+    .child(card("here", "Use only here", here, null));
 }
 
 /**
@@ -594,55 +841,49 @@ function sketchRow(t, row) {
 }
 
 /**
- * The small drawing of a widget beside its type or preset in Add widget (DashToday's `.th`):
- * lines for a list, a big number over a bar for a number, and so on. A Blank's is an empty dashed
- * frame with a plus.
+ * The small drawing of a widget beside its type in Add widget (DashToday's `.th`): lines for a
+ * list, a big number over a bar for a number, and so on.
  * @param {object} t The theme.
  * @param {object[]} rows The drawing's rows, from widget-edit.js `sketchOf`.
- * @param {{ blank?: boolean, faded?: boolean }} [options] `blank` draws a Blank's; `faded` a
- *   preset that can't be added here.
+ * @param {{ faded?: boolean }} [options] `faded` draws a type that can't be added here.
  * @returns {object} The sketch, 52×34.
  */
-function Sketch(t, rows, { blank = false, faded = false } = {}) {
-  const frame = v_flex()
-    .flex_none()
-    .w(SKETCH.w)
-    .h(SKETCH.h)
-    .p(SKETCH.pad)
-    .gap(3)
-    .rounded(5)
-    .border_1()
-    .border_color(t.border)
-    .bg(t.canvas)
-    .overflow_hidden()
-    .when(faded, (el) => el.opacity(0.45));
-  if (blank) {
-    return frame
-      .border_dashed()
-      .bg(t.background)
-      .items_center()
-      .justify_center()
-      .child(div().text_size(13).text_color(t.dim).child("+"));
-  }
-  // Number sketches sit their number on top; lists spread their lines down the frame.
-  return frame.when(rows.length < 4, (el) => el.justify_center()).children(rows.map((row) => sketchRow(t, row)));
+function Sketch(t, rows, { faded = false } = {}) {
+  return (
+    v_flex()
+      .flex_none()
+      .w(SKETCH.w)
+      .h(SKETCH.h)
+      .p(SKETCH.pad)
+      .gap(3)
+      .rounded(5)
+      .border_1()
+      .border_color(t.border)
+      .bg(t.canvas)
+      .overflow_hidden()
+      .when(faded, (el) => el.opacity(0.45))
+      // Number sketches sit their number on top; lists spread their lines down the frame.
+      .when(rows.length < 4, (el) => el.justify_center())
+      .children(rows.map((row) => sketchRow(t, row)))
+  );
 }
 
 /** The tag Add widget shows after a type that reads one workspace, or is the account's or optional. */
 const TYPE_TAGS = { milestone: "Workspace", action: "Workspace", repoList: "Account", today: "Optional" };
 
 /**
- * The Add widget drawer (DashToday, DashTypes): the eight types, lists first and then numbers,
- * each opening into its presets and a Blank, and a search that finds presets by name under their
- * type. Each type says how many the layout has ("2 here"), which never stops another, except
- * Today, once per layout. A preset that needs a repository or a board the scope lacks is greyed
- * out with the reason. It stays open while you add several.
+ * The Add widget drawer (DashFilters): the eight types, lists first and then numbers, each a row
+ * with its sketch, one line on what it shows (and how many the layout has, "2 here"), the size it
+ * lands at and Add. Nothing opens under a type: Add puts the type on the grid with a filter that
+ * works (widget-edit.js `newWidget`), and the caller opens its settings at Filter. "Find a type"
+ * narrows the eight. Any type can be added again, except Today, once per view. It stays open
+ * while you add several.
  * @param {{ id: string, t?: object, layout: object[], scope: "*" | string | object, config: object,
- *   open: string | null, query: string, onQuery(text: string, cx: object): void,
- *   onToggleType(type: string, cx: object): void, onAdd(widget: object, cx: object): void,
- *   onClose(cx: object): void, viewName?: string }} props `open` is the type shown open (null for
- *   none); `query` the search's text; `onAdd` gets an unplaced widget (no `id`, at 0,0) from
- *   `presetWidget`, or a Blank. `viewName`: the Dashboard view it adds to ("Overview" by default).
+ *   query: string, onQuery(text: string, cx: object): void, onAdd(widget: object, cx: object): void,
+ *   onClose(cx: object): void, viewName?: string, added?: string | null }} props `query` is the
+ *   search's text; `onAdd` gets an unplaced widget (no `id`, at 0,0) from `newWidget`.
+ *   `viewName`: the Dashboard view it adds to ("Overview" by default); `added`: the type just
+ *   added, which says "Added ✓".
  * @returns {object} The drawer.
  */
 export function AddWidgetPanel({
@@ -651,13 +892,11 @@ export function AddWidgetPanel({
   viewName = "Overview",
   layout,
   scope,
-  config,
-  open,
   query,
   onQuery,
-  onToggleType,
   onAdd,
   onClose,
+  added = null,
 }) {
   const findId = `${id}-find`;
   let find = fields.get(findId);
@@ -672,123 +911,16 @@ export function AddWidgetPanel({
     dropField(findId, cx);
     onClose?.(cx);
   };
-  const searching = Boolean(String(query ?? "").trim());
-  const listed = findPresets(query ?? "");
-  const ws = scopeWorkspace(scope, config);
-  const add = (widget, cx) => onAdd?.(widget, cx);
+  const listed = findTypes(query ?? "");
 
-  /** One preset's row under its type: its name and size, then Add, or why it can't be added. */
-  const presetRow = (presetId) => {
-    const preset = presetById(presetId);
-    const state = presetState(preset, scope, config);
-    const here = (layout ?? []).filter((widget) => widget?.preset === presetId);
-    const blockedToday = preset.type === "today" && !canAdd(layout, "today");
-    const disabled = state.disabled || blockedToday;
-    const renamed = here.find((widget) => widget.name && widget.name !== preset.name);
-    const status = state.disabled
-      ? state.reason
-      : blockedToday
-        ? "Once per view: it's here"
-        : here.length
-          ? renamed
-            ? `as "${renamed.name}" ✓`
-            : "Added ✓"
-          : state.asks
-            ? "asks for a workspace"
-            : null;
-    return (
-      h_flex()
-        .id(`${id}-p-${presetId}`)
-        .w_full()
-        .py(3)
-        .pl(14)
-        .gap(8)
-        .items_center()
-        .child(Sketch(t, sketchOf(preset.type, presetId), { faded: disabled }))
-        // The name, and under it whether it's here or why it can't be added: beside the sketch
-        // there's no room for both on one line.
-        .child(
-          v_flex()
-            .flex_1()
-            .min_w(0)
-            .gap(1)
-            .child(
-              div()
-                .truncate()
-                .text_size(12)
-                .text_color(disabled ? t.dim : t.foreground)
-                .child(preset.name),
-            )
-            .when(Boolean(status), (el) =>
-              el.child(
-                div()
-                  .id(`${id}-s-${presetId}`)
-                  .truncate()
-                  .text_size(11)
-                  .text_color(here.length && !disabled ? t.done : t.dim)
-                  .tooltip(status)
-                  .child(status),
-              ),
-            ),
-        )
-        .when(!disabled, (el) =>
-          el.child(
-            Button(
-              t,
-              `${id}-add-${presetId}`,
-              here.length ? "Add another" : "Add",
-              (cx) => add(presetWidget(presetId, config, ws), cx),
-              { tooltip: `Add ${preset.name} at ${sized(preset.size)}` },
-            ),
-          ),
-        )
-    );
-  };
-
-  /** A type's Blank: the type with no source, which opens its settings at Source. */
-  const blankRow = (type) => {
-    const kind = TYPES[type].sources[0];
-    const what =
-      kind === "search"
-        ? "write your own search"
-        : kind === "workflow"
-          ? "pick any workflow"
-          : kind === "milestone"
-            ? "pick its milestone"
-            : "set its source";
-    return h_flex()
-      .id(`${id}-blank-${type}`)
-      .w_full()
-      .py(3)
-      .pl(14)
-      .gap(8)
-      .items_center()
-      .child(Sketch(t, [], { blank: true }))
-      .child(
-        div()
-          .flex_1()
-          .min_w(0)
-          .truncate()
-          .text_size(12)
-          .text_color(t.foreground)
-          .child("Blank")
-          .child(div().text_size(11).text_color(t.dim).child(`${TYPES[type].label.toLowerCase()}: ${what}`)),
-      )
-      .child(
-        Button(t, `${id}-add-blank-${type}`, "Add", (cx) => add(blankWidget(type), cx), {
-          tooltip: `Add a Blank ${TYPES[type].label}`,
-        }),
-      );
-  };
-
-  /** One type: its row (label, tag, what it has, "N here", its size) and, open, its presets and Blank. */
-  const typeBlock = (entry) => {
-    const { type } = entry;
+  /** One type's row: its sketch, name and tag, what it shows and "N here", its size, then Add. */
+  const typeRow = (type) => {
     const spec = TYPES[type];
-    const expanded = searching || open === type;
     const here = hereCount(layout, type);
     const tag = TYPE_TAGS[type];
-    const head = h_flex()
+    const blocked = !canAdd(layout, type);
+    const add = (cx) => onAdd?.(newWidget(type), cx);
+    return h_flex()
       .id(`${id}-t-${type}`)
       .w_full()
       .px(8)
@@ -796,17 +928,8 @@ export function AddWidgetPanel({
       .gap(10)
       .items_center()
       .rounded(7)
-      .cursor_pointer()
-      .tab_index(0)
-      .bg(expanded ? t.hover : t.background)
       .hover((style) => style.bg(t.hover))
-      .focus((style) => style.bg(t.hover))
-      .on_click((_event, cx) => {
-        cx.stop_propagation();
-        if (!searching) onToggleType?.(type, cx);
-      })
-      .on_key_down(pressOnKey((cx) => !searching && onToggleType?.(type, cx)))
-      .child(Sketch(t, sketchOf(type)))
+      .child(Sketch(t, sketchOf(type), { faded: blocked }))
       .child(
         v_flex()
           .flex_1()
@@ -816,12 +939,19 @@ export function AddWidgetPanel({
             h_flex()
               .gap(6)
               .items_center()
-              .child(div().flex_none().text_size(12.5).font_semibold().text_color(t.foreground).child(spec.label))
+              .child(
+                div()
+                  .flex_none()
+                  .text_size(12.5)
+                  .font_semibold()
+                  .text_color(blocked ? t.dim : t.foreground)
+                  .child(spec.label),
+              )
               .when(Boolean(tag), (el) =>
                 el.child(div().flex_none().px(5).rounded(4).bg(t.canvas).text_size(10.5).text_color(t.dim).child(tag)),
               ),
           )
-          .child(div().text_size(11).text_color(t.dim).child(typeSummary(type, here))),
+          .child(div().truncate().text_size(11).text_color(t.dim).child(typeSummary(type, here))),
       )
       .child(
         div()
@@ -833,20 +963,21 @@ export function AddWidgetPanel({
           .text_color(t.muted)
           .child(sized(spec.sizes.default)),
       )
+      .when(added === type && !blocked, (el) =>
+        el.child(div().flex_none().text_size(11).text_color(t.done).child("Added ✓")),
+      )
       .child(
-        div()
-          .flex_none()
-          .w(10)
-          .text_size(11)
-          .text_color(t.dim)
-          .child(expanded ? "▾" : "▸"),
-      );
-    return v_flex()
-      .w_full()
-      .gap(1)
-      .child(head)
-      .when(expanded, (el) =>
-        el.children(entry.presets.map(presetRow)).when(entry.blank, (el) => el.child(blankRow(type))),
+        blocked
+          ? div()
+              .id(`${id}-once-${type}`)
+              .flex_none()
+              .text_size(11)
+              .text_color(t.dim)
+              .tooltip("Today shows once per view, and this one has it")
+              .child("Once per view")
+          : Button(t, `${id}-add-${type}`, "Add", add, {
+              tooltip: `Add a ${spec.label} at ${sized(spec.sizes.default)}`,
+            }),
       );
   };
 
@@ -866,25 +997,25 @@ export function AddWidgetPanel({
     IconButton(`${id}-close`, ICONS.close, (cx) => close(cx), { tooltip: "Close (Esc)", label: "Close" }),
   ];
   const groups = TYPE_GROUPS.map((group) => {
-    const entries = listed.filter((entry) => group.types.includes(entry.type));
-    if (!entries.length) return null;
+    const types = listed.filter((type) => group.types.includes(type));
+    if (!types.length) return null;
     return v_flex()
       .w_full()
       .gap(2)
       .child(div().px(8).pb(2).text_size(10.5).font_semibold().text_color(t.dim).child(group.label.toUpperCase()))
-      .children(entries.map(typeBlock));
+      .children(types.map(typeRow));
   }).filter(Boolean);
   const body = [
     TextField(t, findId, find?.state ?? null, {
       text: query ?? "",
-      placeholder: "Find a type or preset",
+      placeholder: "Find a type",
       onStale: () => fields.delete(findId),
       onMount: (cx) =>
         mountField(
           findId,
           {
             value: query ?? "",
-            placeholder: "Find a type or preset",
+            placeholder: "Find a type",
             focus: true,
             handlers: { change: (text, cx) => onQuery?.(text, cx) },
           },
@@ -893,13 +1024,13 @@ export function AddWidgetPanel({
     }),
     ...(groups.length
       ? groups
-      : [div().px(8).text_size(11.5).text_color(t.dim).child(`Nothing is called "${query}".`)]),
+      : [div().px(8).text_size(11.5).text_color(t.dim).child(`No type is called "${query}".`)]),
     div()
       .px(8)
       .text_size(11)
       .text_color(t.dim)
       .child(
-        "A new widget lands in the first free spot where it fits. Any widget can be added again; Today once per view.",
+        "A new widget lands in the first free spot where it fits, with a filter that works, and its settings open at Filter. Any type can be added again; Today once per view.",
       ),
   ];
   return PanelFrame(t, id, h_flex().w_full().gap(8).items_start().children(header), body, null).on_key_down(
@@ -971,6 +1102,8 @@ const FIELD_KEYS = [
   "labels",
   "featureTypes",
   "priorities",
+  "find",
+  "filterName",
 ];
 
 /** The fields' placeholders. */
@@ -990,33 +1123,53 @@ const PLACEHOLDERS = {
   labels: "None; or labels, such as product-prioritized",
   featureTypes: "Epic, Story, Improvement",
   priorities: "Blocker, Critical, Major, Minor",
+  find: "Find a filter",
+  filterName: "Name it, such as Stale PRs",
 };
 
 /**
- * A widget's settings panel (DashTypes): Name (with Reset to "<preset name>"), Source (a search
- * with its chips, the raw search and Where; a board's workspace and filter; a workflow's repo,
- * file, branch, events and jobs; a milestone's workspace and pick), Show (the type's own options),
- * the size limits, and Change type…. It edits a draft copy: nothing is saved until Save. On All
- * repos, a widget that needs a workspace shows the Workspace field first, in the accent.
+ * A widget's settings panel (DashTypes, DashFilters): Name (the filter's until you rename it;
+ * clearing it brings that back), then for a PR list, Issue list, Count card or Statistics card the
+ * Filter field and its picker (Alp's filters, yours, New filter…) with "Edit filter" beside it,
+ * and for the others their Source (a workflow's repo, file, branch, events and jobs; a milestone's
+ * workspace and pick), Show (the type's own options), the size limits, and Change type…. It edits
+ * a draft copy: nothing is saved until Save. On All repos, a widget that needs a workspace shows
+ * the Workspace field first, in the accent; a widget just added opens at Filter.
  */
 export class WidgetSettings {
   /**
    * Starts editing a copy of a widget.
    * @param {object} widget The widget, as the layout has it.
    * @param {{ config: object, scope: "*" | string | object, layout?: object[],
-   *   milestones?: (workspace: string) => string[] }} options The settings, the layout's scope,
-   *   and optionally the layout (Change type… offers Today only when it has none) and the open
-   *   milestones of a workspace by due date (the Milestone pick lists them).
+   *   milestones?: (workspace: string) => string[], filters?: object[], focus?: "filter" | null }} options
+   *   The settings, the layout's scope, and optionally the layout (Change type… offers Today only
+   *   when it has none), the open milestones of a workspace by due date (the Milestone pick lists
+   *   them), the stored filters (the settings' `filters` by default), and "filter" to open at the
+   *   Filter field (a widget just added).
    */
-  constructor(widget, { config, scope, layout = [], milestones } = {}) {
+  constructor(widget, { config, scope, layout = [], milestones, filters, focus = null } = {}) {
     this.original = copy(widget);
     this.draft = copy(widget);
     this.config = config;
     this.scope = scope;
     this.layout = layout;
     this.milestones = milestones ?? null;
-    /** The dropdown open: "workspace", or null. */
+    /** The stored filters (the settings' `filters`): the Filter picker's library. */
+    this.stored = filters ?? config?.filters ?? [];
+    /** The dropdown open: "workspace", "filter", or null. */
     this.open = null;
+    /** The Filter picker's Find text. */
+    this.find = "";
+    /** New filter… under way: `{ mode: "save" | "here" }`, its search the draft's own source; else null. */
+    this.making = null;
+    /** The name Save as filter gives the new filter. */
+    this.newName = "";
+    /** Whether Save found Save as filter's name empty: the field turns accent. */
+    this.nameWanted = false;
+    /** Whether the panel opened at Filter: the field is in the accent and takes the keyboard. */
+    this.focusFilter = focus === "filter";
+    /** The Filter trigger's focus handle, made at the first layout when the panel opens at Filter. */
+    this.filterHandle = null;
     /** Whether Change type… shows its types. */
     this.changing = false;
     /** The text fields by key, once made (see `ensureInputs`). */
@@ -1029,11 +1182,114 @@ export class WidgetSettings {
   }
 
   /**
-   * The source kind the draft edits: its source's, or for a Blank its type's first.
+   * The source kind the draft edits: its source's (a saved filter's, as it resolves), or with no
+   * source its type's first.
    * @returns {string}
    */
   kind() {
-    return this.draft.source?.kind ?? TYPES[this.draft.type].sources[0];
+    const source = this.draft.source;
+    if (savedFilterId(source)) return sourceOf(this.draft, this.stored)?.kind ?? TYPES[this.draft.type].sources[0];
+    return source?.kind ?? TYPES[this.draft.type].sources[0];
+  }
+
+  /**
+   * Whether the widget's name is its own: typed, and not the one it would have anyway.
+   * @returns {boolean}
+   */
+  renamed() {
+    const own = String(this.draft.name ?? "").trim();
+    return Boolean(own) && own !== defaultName(this.draft, this.stored);
+  }
+
+  /**
+   * The name the widget has while it isn't renamed: its filter's, "New filter" (or the name being
+   * typed) while Save as filter makes one, else its preset's or its type's.
+   * @returns {string}
+   */
+  fallbackName() {
+    if (this.making?.mode === "save") return this.newName.trim() || "New filter";
+    return defaultName(this.draft, this.stored);
+  }
+
+  /**
+   * Points the draft at a saved filter, from the picker. A name that follows the filter follows
+   * the new one; New filter… stops.
+   * @param {string} id The filter.
+   * @returns {void}
+   */
+  pickFilter(id) {
+    const renamed = this.renamed();
+    this.draft.source = { filter: id };
+    delete this.draft.preset;
+    if (!renamed) delete this.draft.name;
+    this.making = null;
+    this.open = null;
+    this.find = "";
+    this.focusFilter = false;
+    this.syncInputs();
+  }
+
+  /**
+   * New filter…: the draft gets a search of its own to edit with chips, the raw search and Where,
+   * starting from what the widget shows now, and Save as filter is picked.
+   * @returns {void}
+   */
+  startNewFilter() {
+    const now = savedFilterId(this.draft.source) ? sourceOf(this.draft, this.stored) : this.draft.source;
+    const renamed = this.renamed();
+    this.draft.source =
+      now && (now.kind === "search" || now.kind === "board")
+        ? copy(now)
+        : emptySource(TYPES[this.draft.type].sources[0], this.scope);
+    delete this.draft.preset;
+    if (!renamed) delete this.draft.name;
+    this.making = { mode: "save" };
+    this.newName = "";
+    this.nameWanted = false;
+    this.open = null;
+    this.find = "";
+    this.focusFilter = false;
+    this.syncInputs();
+  }
+
+  /**
+   * Takes the stored filters after a write elsewhere (the filter editor saved, duplicated or
+   * removed one), so the picker and the names show it.
+   * @param {object[]} stored The stored filters.
+   * @returns {void}
+   */
+  takeFilters(stored) {
+    this.stored = stored ?? [];
+    this.syncInputs();
+  }
+
+  /**
+   * Save as filter, as the panel's Save runs it: the draft's own search becomes one of your
+   * filters (handed to `onSaveFilters` to be written) and the draft points at it.
+   * @param {((stored: object[], cx: object) => void) | undefined} onSaveFilters Writes the filters.
+   * @param {object} cx The context.
+   * @returns {boolean} False when the name is empty: the field turns accent and nothing is saved.
+   */
+  commitNewFilter(onSaveFilters, cx) {
+    const name = this.newName.trim();
+    if (!name) {
+      this.nameWanted = true;
+      cx.notify();
+      return false;
+    }
+    const base = filterFromSource(cleanWidget(this.draft).source, name, this.draft.type);
+    if (!base) {
+      this.nameWanted = true;
+      cx.notify();
+      return false;
+    }
+    const id = base.id ?? newFilterId(this.stored);
+    const stored = saveFilter(this.stored, { ...base, id });
+    this.stored = stored;
+    this.draft.source = { filter: id };
+    this.making = null;
+    onSaveFilters?.(stored, cx);
+    return true;
   }
 
   /**
@@ -1080,13 +1336,17 @@ export class WidgetSettings {
     const show = this.show();
     switch (key) {
       case "name":
-        return this.draft.name ?? widgetName(this.draft);
+        return this.draft.name ?? this.fallbackName();
+      case "find":
+        return this.find;
+      case "filterName":
+        return this.newName;
       case "query":
         return source.query ?? "";
       case "labelMatch":
         return source.labelMatch ?? "";
       case "filter":
-        return source.filter ?? "";
+        return savedFilterId(source) ? "" : (source.filter ?? "");
       case "workflow":
         return source.workflow ?? "";
       case "branch":
@@ -1130,6 +1390,18 @@ export class WidgetSettings {
     switch (key) {
       case "name":
         this.draft.name = text;
+        break;
+      case "find":
+        this.find = text;
+        break;
+      case "filterName":
+        this.newName = text;
+        this.nameWanted = false;
+        // The name follows the one being typed until the widget is renamed.
+        if (!this.renamed() && this.inputs && this.inputs.name.value() !== this.fallbackName()) {
+          delete this.draft.name;
+          this.inputs.name.set_value(this.fallbackName());
+        }
         break;
       case "query":
       case "labelMatch":
@@ -1185,7 +1457,7 @@ export class WidgetSettings {
     const inputs = {};
     for (const key of FIELD_KEYS) {
       const state = InputState.new({
-        placeholder: PLACEHOLDERS[key] ?? defaultName(this.draft),
+        placeholder: PLACEHOLDERS[key] ?? "The filter's name",
         value: this.display(key),
       });
       state.on("change", (_event, cx) => {
@@ -1220,6 +1492,36 @@ export class WidgetSettings {
   release(cx) {
     releaseLater(Object.values(this.inputs ?? {}), cx);
     this.inputs = null;
+    try {
+      this.filterHandle?.release?.();
+    } catch {
+      // Already freed.
+    }
+    this.filterHandle = null;
+  }
+
+  /**
+   * Gives the Filter trigger the keyboard once, at the panel's first layout, when it opened at
+   * Filter (a widget just added).
+   * @param {object} cx The layout event's context.
+   * @returns {void}
+   */
+  ensureFocus(cx) {
+    if (!this.focusFilter || this.filterHandle) return;
+    try {
+      this.filterHandle = cx.focus_handle();
+    } catch {
+      return;
+    }
+    // Tracked from the next frame on. Kept: a dropped task wouldn't fire.
+    this.focusTask = cx.timer?.after?.(40, () => {
+      try {
+        this.filterHandle?.focus();
+      } catch {
+        // Freed meanwhile.
+      }
+    });
+    cx.notify();
   }
 
   /**
@@ -1227,7 +1529,7 @@ export class WidgetSettings {
    * @returns {object}
    */
   widget() {
-    return cleanWidget(this.draft);
+    return cleanWidget(this.draft, this.stored);
   }
 
   /**
@@ -1235,7 +1537,7 @@ export class WidgetSettings {
    * @returns {boolean}
    */
   changed() {
-    return changedParts(this.original, this.draft).length > 0;
+    return changedParts(this.original, this.draft, this.stored).length > 0;
   }
 
   /**
@@ -1405,14 +1707,171 @@ export class WidgetSettings {
   }
 
   /**
-   * The Source section's fields for the draft's kind.
+   * The Filter section (DashFilters): the Filter field, a dropdown of the filters this type can
+   * draw (Alp's, yours, New filter…) with "Edit filter" beside it for a saved one; for a search of
+   * the widget's own (or New filter… under way), its chips, raw search and Where under it, then
+   * Save as filter or Use only here (or "Save as filter…" for one kept here).
+   * @param {object} t The theme.
+   * @param {string} id The ids' prefix.
+   * @param {{ onOpenFilter?: (widget: object, cx: object) => void, onEditFilter?: (id: string, cx: object) => void,
+   *   wsFirst: boolean }} options
+   * @returns {object[]}
+   */
+  filterFields(t, id, { onOpenFilter, onEditFilter, wsFirst }) {
+    const type = this.draft.type;
+    const label = sourceLabel(this.draft.source, this.stored);
+    const making = Boolean(this.making);
+    const filter = label.filter ?? null;
+    const open = this.open === "filter";
+    const missing = label.kind === "none" || label.kind === "gone";
+    const toggle = (cx) => {
+      this.open = open ? null : "filter";
+      this.focusFilter = false;
+      this.find = "";
+      this.syncInputs();
+      cx.notify();
+    };
+    const row = h_flex()
+      .w_full()
+      .gap(6)
+      .items_center()
+      .child(
+        FilterTrigger(t, `${id}-filter`, {
+          label: making ? "New filter" : label.label,
+          open,
+          onToggle: toggle,
+          highlight: this.focusFilter || missing,
+          locked: Boolean(filter?.builtin) && !making,
+          dim: missing,
+          focus: this.filterHandle,
+        }),
+      )
+      .when(Boolean(filter) && !making && Boolean(onEditFilter), (el) =>
+        el.child(
+          Button(t, `${id}-edit-filter`, "Edit filter", (cx) => onEditFilter(filter.id, cx), {
+            kind: "quiet",
+            icon: ICONS.edit,
+            tooltip: "Edit this filter: every widget and view on it changes",
+          }),
+        ),
+      );
+    const menu = open
+      ? FilterMenu(t, `${id}-fm`, {
+          groups: pickerGroups({
+            stored: this.stored,
+            type,
+            config: this.config,
+            query: this.find,
+            current: savedFilterId(this.draft.source),
+          }),
+          find: this.text(t, id, "find"),
+          onPick: (filterId, cx) => {
+            this.pickFilter(filterId);
+            cx.notify();
+          },
+          onNew: (cx) => {
+            this.startNewFilter();
+            cx.notify();
+          },
+        })
+      : null;
+    const used = filter ? usedBy(withStored(this.config, this.stored), filter.id).length : 0;
+    const note = making
+      ? "new"
+      : filter
+        ? filter.builtin
+          ? isEdited(this.stored, filter.id)
+            ? "Alp's · edited"
+            : "Alp's"
+          : "yours"
+        : label.kind === "own"
+          ? "own search"
+          : label.kind === "gone"
+            ? "its filter is gone"
+            : this.focusFilter
+              ? "pick one"
+              : undefined;
+    const parts = [
+      Field(
+        t,
+        "Filter",
+        v_flex()
+          .w_full()
+          .gap(4)
+          .child(row)
+          .when(Boolean(menu), (el) => el.child(menu)),
+        {
+          note,
+          highlight: this.focusFilter || missing || making,
+          hint:
+            filter && !open && !making
+              ? `${RETURNS_LABELS[filter.returns] ?? filter.returns} · ${usedLabel(used)}. Its search and Where are the filter's.`
+              : label.kind === "gone"
+                ? "Pick a filter in its settings: the one it had was removed."
+                : undefined,
+        },
+      ),
+    ];
+    if (making || label.kind === "own") {
+      parts.push(...this.kindFields(t, id, { onOpenFilter, wsFirst }));
+      if (making) {
+        parts.push(
+          SaveChoice(t, `${id}-keep`, {
+            mode: this.making.mode,
+            onMode: (mode, cx) => {
+              this.making = { mode };
+              this.nameWanted = false;
+              this.syncInputs();
+              cx.notify();
+            },
+            nameField: this.text(t, id, "filterName", { highlight: this.nameWanted }),
+          }),
+        );
+      } else {
+        parts.push(
+          h_flex().child(
+            Button(
+              t,
+              `${id}-save-as`,
+              "Save as filter…",
+              (cx) => {
+                this.making = { mode: "save" };
+                this.newName = "";
+                this.syncInputs();
+                cx.notify();
+              },
+              { kind: "quiet", tooltip: "Keep this search in Your filters, for any widget or view" },
+            ),
+          ),
+        );
+      }
+    }
+    return parts;
+  }
+
+  /**
+   * The Source section's fields: the Filter section for a type that takes a filter, else the
+   * fields of the draft's kind (`kindFields`).
+   * @param {object} t The theme.
+   * @param {string} id The ids' prefix.
+   * @param {{ onOpenFilter?: (widget: object, cx: object) => void, onEditFilter?: (id: string, cx: object) => void,
+   *   wsFirst: boolean }} options `wsFirst`: the Workspace field is drawn at the top of the panel instead.
+   * @returns {object[]}
+   */
+  sourceFields(t, id, options) {
+    return takesFilter(this.draft.type) ? this.filterFields(t, id, options) : this.kindFields(t, id, options);
+  }
+
+  /**
+   * The fields for the draft's source kind: a search's chips, raw search and Where; a board's
+   * workspace and filter; a workflow's; a milestone's.
    * @param {object} t The theme.
    * @param {string} id The ids' prefix.
    * @param {{ onOpenFilter?: (widget: object, cx: object) => void, wsFirst: boolean }} options
    *   `wsFirst`: the Workspace field is drawn at the top of the panel instead.
    * @returns {object[]}
    */
-  sourceFields(t, id, { onOpenFilter, wsFirst }) {
+  kindFields(t, id, { onOpenFilter, wsFirst }) {
     const type = this.draft.type;
     const kinds = TYPES[type].sources;
     const kind = this.kind();
@@ -1950,19 +2409,22 @@ export class WidgetSettings {
    * field first, Name, Source, Show, the size limits, and the footer with Change type…, Cancel
    * and Save. Opened over Add widget, its header starts with a back arrow to it.
    * @param {{ id: string, t?: object, onSave(widget: object, cx: object): void, onCancel(cx: object): void,
-   *   onOpenFilter?(widget: object, cx: object): void, back?: string, onClose?(cx: object): void }} props
+   *   onOpenFilter?(widget: object, cx: object): void, back?: string, onClose?(cx: object): void,
+   *   onEditFilter?(id: string, cx: object): void, onSaveFilters?(stored: object[], cx: object): void }} props
    *   `onSave` gets the cleaned widget (its size may have changed with its type: re-place it with
    *   dashboard-grid.js's `resize`); `onOpenFilter` gets the draft as a widget, for the filter
    *   dialog (then call `takeSearch`). `back` names the panel under this one ("Add widget"): the
    *   header then starts with a back arrow, which cancels like Cancel and Esc, and × calls
-   *   `onClose` (closing both) in place of `onCancel`.
+   *   `onClose` (closing both) in place of `onCancel`. `onEditFilter` opens the filter editor on
+   *   the saved filter picked; `onSaveFilters` writes the stored filters once Save as filter made
+   *   one (before `onSave`).
    * @returns {object} The panel.
    */
-  render({ id, t = theme(), onSave, onCancel, onOpenFilter, back, onClose }) {
+  render({ id, t = theme(), onSave, onCancel, onOpenFilter, back, onClose, onEditFilter, onSaveFilters }) {
     const type = this.draft.type;
     const spec = TYPES[type];
     const kind = this.kind();
-    const missing = resolveSource(this.widget(), this.scope, this.config);
+    const missing = savedFilterId(this.draft.source) ? null : resolveSource(this.widget(), this.scope, this.config);
     const wsFirst = missing?.missing === "workspace" && kind !== "focus" && kind !== "repos";
     const cancel = (cx) => {
       this.release(cx);
@@ -1973,38 +2435,40 @@ export class WidgetSettings {
       (back && onClose ? onClose : onCancel)?.(cx);
     };
     const save = (cx) => {
+      if (this.making?.mode === "save" && !this.commitNewFilter(onSaveFilters, cx)) return;
       const widget = this.widget();
       this.release(cx);
       if (this.changed()) onSave?.(widget, cx);
       else onCancel?.(cx);
     };
-    const fallback = defaultName(this.draft);
-    const nameShown = (this.inputs?.name?.value() ?? this.display("name")).trim();
-    const canReset = Boolean(nameShown) && nameShown !== fallback;
-    const parts = changedParts(this.original, this.draft);
+    const fallback = this.fallbackName();
+    const parts = changedParts(this.original, this.draft, this.stored);
     const body = [];
     if (wsFirst) body.push(kind === "search" ? this.whereField(t, id, true) : this.sourceWorkspace(t, id, true));
     body.push(
       Section(t, "Name", [
         this.text(t, id, "name"),
-        canReset
-          ? h_flex().child(
-              Button(
-                t,
-                `${id}-reset-name`,
-                `Reset to "${fallback}"`,
-                (cx) => {
-                  delete this.draft.name;
-                  this.syncInputs();
-                  cx.notify();
-                },
-                { kind: "quiet" },
-              ),
-            )
+        this.renamed() || this.making?.mode === "save" || savedFilterId(this.draft.source)
+          ? div()
+              .text_size(11)
+              .text_color(t.dim)
+              .child(
+                this.renamed()
+                  ? `Your own. Clear it to go back to "${fallback}".`
+                  : this.making?.mode === "save"
+                    ? "New filter until you name it."
+                    : "The filter's name, until you rename it.",
+              )
           : null,
       ]),
     );
-    body.push(Section(t, "Source", this.sourceFields(t, id, { onOpenFilter, wsFirst })));
+    body.push(
+      Section(
+        t,
+        takesFilter(type) ? "Filter" : "Source",
+        this.sourceFields(t, id, { onOpenFilter, onEditFilter, wsFirst }),
+      ),
+    );
     body.push(Section(t, "Show", this.showFields(t, id)));
     body.push(
       Section(t, "Size", [
@@ -2017,7 +2481,7 @@ export class WidgetSettings {
       ]),
     );
     if (this.changing) {
-      const types = compatibleTypes(this.draft, this.layout);
+      const types = compatibleTypes(this.draft, this.layout, this.stored);
       body.push(
         Section(t, "Change type", [
           types.length
@@ -2027,7 +2491,7 @@ export class WidgetSettings {
                 types.map((each) => ({ value: each, label: TYPES[each].label })),
                 null,
                 (value, cx) => {
-                  this.draft = changeType(this.draft, value);
+                  this.draft = changeType(this.draft, value, this.stored);
                   this.changing = false;
                   this.open = null;
                   this.syncInputs();
@@ -2035,7 +2499,7 @@ export class WidgetSettings {
                 },
               )
             : div().text_size(11.5).text_color(t.dim).child("No other type takes this source."),
-          div().text_size(11).text_color(t.dim).child("Keeps the name and the source, and switches the drawing."),
+          div().text_size(11).text_color(t.dim).child("Keeps the name and the filter, and switches the drawing."),
         ]),
       );
     }
@@ -2063,7 +2527,11 @@ export class WidgetSettings {
               .truncate()
               .text_size(11.5)
               .text_color(t.dim)
-              .child(widgetName(this.draft) === spec.label ? spec.label : `${spec.label} · ${widgetName(this.draft)}`),
+              .child(
+                (this.draft.name?.trim() || fallback) === spec.label
+                  ? spec.label
+                  : `${spec.label} · ${this.draft.name?.trim() || fallback}`,
+              ),
           ),
       )
       .child(
@@ -2100,7 +2568,10 @@ export class WidgetSettings {
         }),
       );
     return PanelFrame(t, id, header, body, footer)
-      .on_size_change((_size, cx) => this.ensureInputs(cx))
+      .on_size_change((_size, cx) => {
+        this.ensureInputs(cx);
+        this.ensureFocus(cx);
+      })
       .on_key_down((event, cx) => {
         if (event.key !== "escape") return;
         cx.stop_propagation();

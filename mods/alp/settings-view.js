@@ -4,9 +4,9 @@
 //
 // A side list picks the page: You (GitHub, Agents, Files), then a page per workspace, then
 // Alp's Views and Updates (updates-view.js). GitHub and Agents have tabs inside them, drawn like
-// the view bar (`tabStrip`): GitHub's Repositories (the repos in scope) and Local folders (where
-// they are cloned), Agents' Claude (the prompts its buttons type). Each page remembers its tab on
-// this computer. A workspace's page holds its repository, its board and the board's fields: what
+// the view bar (`tabStrip`): GitHub's Repositories (the repos in scope), Local folders (where
+// they are cloned) and Filters (the saved-filter library), Agents' Claude (the prompts its
+// buttons type). Each page remembers its tab on this computer. A workspace's page holds its repository, its board and the board's fields: what
 // each widget lists is in the widget's own settings, and each Board view's filter is the view's.
 // The save bar stays at the bottom, under the page, which scrolls; Updates has no settings to
 // save, so it has none.
@@ -14,6 +14,13 @@
 // Views lists the Alp tab's views (the view bar in the header adds, renames, reorders and deletes
 // them, and saves at once) and has Restore default views, which puts back any starting view you
 // deleted: a change to the draft, saved with the save bar like every other page's.
+//
+// GitHub › Filters (DashFilters) lists Alp's filters, then yours, each with what it returns, how
+// many widgets use it, Edit (filter-editor.js, drawn in the page) and ⋯ (Rename, Duplicate,
+// Remove), with Find a filter, + New filter and Restore default filters. Its changes are written
+// at once, as the filter dialog and the view bar write theirs, through `filterHost` (main.js sets
+// it): a filter is picked by widgets in layouts that are saved at once too, so it doesn't wait
+// for the save bar.
 
 import { div, svg } from "gpui-kit";
 import { h_flex, v_flex, Input, InputState, NumberInput } from "gpui-base";
@@ -30,6 +37,9 @@ import {
   withWorkspaceRenames,
 } from "./config.js";
 import { DEFAULT_PRIORITY_FIELD } from "./defaults.js";
+import { FilterEditor } from "./filter-editor.js";
+import { RETURNS_LABELS, settingsRows, withStored } from "./filter-picker.js";
+import { duplicateFilter, filterById, removeFilter, restoreDefaultFilters, saveFilter, usedBy } from "./filters.js";
 import { boardFields, discover, findClones, repoDetails, saveSettings } from "./settings-data.js";
 import { Chip, ICONS, Note, TextButton, Toggle, pressOnKey, statusColor, warningColor } from "./ui.js";
 import { BAR } from "./view-bar-model.js";
@@ -87,6 +97,8 @@ const FIELDS = {
     },
   },
   filter: { scope: "ui", placeholder: "Filter" },
+  filterFind: { scope: "ui", placeholder: "Find a filter" },
+  filterRename: { scope: "ui", placeholder: "The filter's name" },
 };
 
 /** The side list's You pages, in order. */
@@ -104,6 +116,7 @@ const PAGE_TABS = {
   github: [
     { key: "repos", label: "Repositories", icon: ICONS.github },
     { key: "folders", label: "Local folders", icon: ICONS.folder },
+    { key: "filters", label: "Filters", icon: ICONS.filter },
   ],
   agents: [{ key: "claude", label: "Claude", icon: ICONS.claude }],
 };
@@ -112,7 +125,7 @@ const PAGE_TABS = {
 const MOVED_PAGES = {
   folders: ["github", "folders"],
   claude: ["agents", "claude"],
-  filters: ["github", "repos"],
+  filters: ["github", "filters"],
 };
 
 /**
@@ -186,6 +199,7 @@ export class SettingsForm {
       });
       this.inputs[key] = input;
     }
+    this.inputs.filterRename.on("submit", (_event, cx) => this.commitRename(cx));
     // The delay is a number field: it steps by 100 ms and clamps to the range on blur.
     this.inputs.autoSaveDelay.set_step(100);
     this.inputs.autoSaveDelay.set_min(AUTO_SAVE_DELAY_RANGE.min);
@@ -213,6 +227,17 @@ export class SettingsForm {
     this.tabs = rememberedTabs();
     /** Set when the page changes, so the view scrolls it back to its top. */
     this.scrollTop = false;
+    /**
+     * Where GitHub › Filters reads and writes the saved filters, set by main.js: `stored()`,
+     * `config()` (for Used by) and `write(stored, { dashboards?, views? })`, which writes at once.
+     */
+    this.filterHost = null;
+    /** The filter editor open on GitHub › Filters, or null. */
+    this.filterEditor = null;
+    /** The filter being renamed in its row, by id, or null. */
+    this.renamingFilter = null;
+    /** A line over the Filters list after a change (`{ text, undo? }`), Undo putting the stored list back. */
+    this.filterNote = null;
   }
 
   /**
@@ -257,6 +282,9 @@ export class SettingsForm {
       target.dashboards = copy(written.dashboards ?? {});
       if ("views" in written) target.views = copy(written.views);
       else delete target.views;
+      // Filters are written at once too (GitHub › Filters, a widget's Save as filter).
+      if ("filters" in written) target.filters = copy(written.filters);
+      else delete target.filters;
     }
     this.saved = JSON.stringify(saved);
     this.snapshot = text;
@@ -304,6 +332,8 @@ export class SettingsForm {
     this.removeArmed = false;
     this.scrollTop = true;
     this.inputs.filter.set_value("");
+    this.closeFilterEditor(null);
+    this.renamingFilter = null;
     if (this.draft) this.syncInputs();
   }
 
@@ -345,6 +375,7 @@ export class SettingsForm {
     this.tabs = { ...this.tabs, [page]: tab };
     this.open = null;
     this.inputs.filter.set_value("");
+    this.closeFilterEditor(null);
     try {
       localStorage.setItem(TABS_KEY, JSON.stringify(this.tabs));
     } catch (error) {
@@ -732,7 +763,11 @@ export class SettingsForm {
         Chip(this.discovery ? `signed in as ${this.discovery.login}` : "gh", { color: t.dim }),
       ]),
       this.tabStrip(t, "github"),
-      this.tabOf("github") === "folders" ? this.foldersSection(t) : this.githubSection(t),
+      this.tabOf("github") === "folders"
+        ? this.foldersSection(t)
+        : this.tabOf("github") === "filters"
+          ? this.filtersSection(t)
+          : this.githubSection(t),
     ];
   }
 
@@ -1630,6 +1665,379 @@ export class SettingsForm {
                   ? `Adds back ${names}, with ${missing.length === 1 ? "its" : "their"} default settings, at ${missing.length === 1 ? "its" : "their"} old place. Your other views stay as they are.`
                   : "Overview, Board and Herds are all here.",
               ),
+          ),
+      );
+  }
+
+  // --- filters ---------------------------------------------------------------------------------
+
+  /**
+   * The saved filters as stored, from `filterHost`; empty before main.js sets it.
+   * @returns {object[]}
+   */
+  storedFilters() {
+    return this.filterHost?.stored() ?? [];
+  }
+
+  /**
+   * The settings Used by counts in: the ones in effect (the host's), else the draft.
+   * @returns {object}
+   */
+  filterConfig() {
+    return this.filterHost?.config() ?? this.draft;
+  }
+
+  /**
+   * Writes the saved filters at once through `filterHost` (and the layouts and views a removal
+   * moved), then shows a line, with Undo when `undo` is the list to put back.
+   * @param {object[]} stored The stored filters.
+   * @param {object} cx The context.
+   * @param {{ note?: string, undo?: object[] | null, extra?: object }} [options]
+   * @returns {void}
+   */
+  writeFilters(stored, cx, { note, undo = null, extra = {} } = {}) {
+    if (!this.filterHost) return;
+    cx.spawn(async (cx) => {
+      try {
+        await this.filterHost.write(stored, extra);
+        this.filterNote = note ? { text: note, undo } : null;
+        this.filterEditor?.takeFilters(this.storedFilters(), this.filterConfig());
+      } catch (error) {
+        this.filterNote = { text: String(error?.message ?? error), error: true };
+      }
+      cx.notify();
+    });
+    cx.notify();
+  }
+
+  /**
+   * Opens the filter editor in the page: on a filter, at Remove's replace step when `removing`,
+   * or on a new filter (null).
+   * @param {string | null} id The filter.
+   * @param {object} cx The context.
+   * @param {{ removing?: boolean }} [options]
+   * @returns {void}
+   */
+  openFilterEditor(id, cx, { removing = false } = {}) {
+    this.closeFilterEditor(cx);
+    this.open = null;
+    this.renamingFilter = null;
+    this.filterEditor = new FilterEditor(id, {
+      stored: this.storedFilters(),
+      config: this.filterConfig(),
+      removing,
+    });
+    this.scrollTop = true;
+    cx.notify();
+  }
+
+  /**
+   * Closes the filter editor, letting go of its text fields.
+   * @param {object | null} cx The context.
+   * @returns {void}
+   */
+  closeFilterEditor(cx) {
+    const editor = this.filterEditor;
+    if (!editor) return;
+    this.filterEditor = null;
+    editor.release(cx);
+    cx?.notify();
+  }
+
+  /**
+   * Starts renaming a filter in its row.
+   * @param {object} row The row (filter-picker.js `settingsRows`).
+   * @param {object} cx The context.
+   * @returns {void}
+   */
+  startRename(row, cx) {
+    this.open = null;
+    this.renamingFilter = row.id;
+    this.inputs.filterRename.set_value(row.name);
+    this.inputs.filterRename.focus();
+    cx.notify();
+  }
+
+  /**
+   * Saves the name typed in a row being renamed; an empty one changes nothing.
+   * @param {object} cx The context.
+   * @returns {void}
+   */
+  commitRename(cx) {
+    const id = this.renamingFilter;
+    if (!id) return;
+    this.renamingFilter = null;
+    const stored = this.storedFilters();
+    const filter = filterById(stored, id);
+    const name = this.inputs.filterRename.value().trim();
+    if (!filter || !name || name === filter.name) return cx.notify();
+    this.writeFilters(saveFilter(stored, { ...filter, name }), cx, { note: `Renamed to "${name}".`, undo: stored });
+  }
+
+  /**
+   * Remove from a row's ⋯: at once (with Undo) when nothing uses it, else the editor at its
+   * replace step ("Replace in N widgets with…").
+   * @param {object} row The row.
+   * @param {object} cx The context.
+   * @returns {void}
+   */
+  removeFilterRow(row, cx) {
+    this.open = null;
+    const stored = this.storedFilters();
+    const settings = withStored(this.filterConfig(), stored);
+    if (usedBy(settings, row.id).length) {
+      this.openFilterEditor(row.id, cx, { removing: true });
+      return;
+    }
+    const result = removeFilter(settings, row.id);
+    if (!result) return;
+    this.writeFilters(result.stored, cx, { note: `Removed "${row.name}".`, undo: stored });
+  }
+
+  /**
+   * One filter's row: what it returns, its name (and "edited"), how many use it, then Edit and ⋯,
+   * whose menu has Rename, Duplicate and Remove. A row being renamed has its name's field and
+   * Save in place of them.
+   * @param {object} t The theme.
+   * @param {object} row The row (filter-picker.js `settingsRows`).
+   * @param {number} index Its place, for the stripes.
+   * @returns {object}
+   */
+  filterRow(t, row, index) {
+    const key = `st-flt-${row.id}`;
+    const menuKey = `fmenu-${row.id}`;
+    const renaming = this.renamingFilter === row.id;
+    const line = h_flex()
+      .id(key)
+      .w_full()
+      .h(32)
+      .px(10)
+      .gap(10)
+      .items_center()
+      .rounded(7)
+      .when(index % 2 === 1, (el) => el.bg(t.hover))
+      .child(
+        div()
+          .flex_none()
+          .w(52)
+          .child(
+            Chip(row.returnsLabel, {
+              color: row.returns === "prs" ? t.accent : row.returns === "items" ? t.working : t.done,
+            }),
+          ),
+      )
+      .when(renaming, (el) =>
+        el
+          .child(div().flex_1().min_w(0).child(this.text(t, "filterRename")))
+          .child(TextButton(`${key}-rn-save`, "Save", (cx) => this.commitRename(cx)))
+          .child(
+            TextButton(`${key}-rn-cancel`, "Cancel", (cx) => {
+              this.renamingFilter = null;
+              cx.notify();
+            }),
+          ),
+      )
+      .when(!renaming, (el) =>
+        el
+          .child(
+            h_flex()
+              .flex_1()
+              .min_w(0)
+              .gap(6)
+              .items_center()
+              .when(row.builtin, (inner) => inner.child(svg(ICONS.lock).size(10).flex_none().text_color(t.dim)))
+              .child(div().min_w(0).truncate().text_size(12.5).text_color(t.foreground).child(row.name))
+              .when(row.edited, (inner) =>
+                inner.child(div().flex_none().text_size(11.5).text_color(warningColor(t)).child("· edited")),
+              ),
+          )
+          .child(
+            div()
+              .flex_none()
+              .w(110)
+              .text_size(11.5)
+              .text_color(row.used ? t.muted : t.dim)
+              .child(row.usedLabel),
+          )
+          .child(
+            TextButton(`${key}-edit`, "Edit", (cx) => this.openFilterEditor(row.id, cx), {
+              tooltip: "Edit this filter",
+            }),
+          )
+          .child(
+            TextButton(`${key}-more`, "⋯", (cx) => this.togglePicker(menuKey, cx), {
+              tooltip: "Rename, Duplicate, Remove",
+            }),
+          ),
+      );
+    if (this.open !== menuKey) return line;
+    const option = (name, label, onClick, accent = false) =>
+      this.optionRow(t, `${key}-${name}`, { label }, { onClick, accent });
+    return v_flex()
+      .w_full()
+      .gap(2)
+      .child(line)
+      .child(
+        h_flex()
+          .w_full()
+          .justify_end()
+          .child(
+            v_flex()
+              .w(180)
+              .p(4)
+              .gap(2)
+              .rounded(6)
+              .border_1()
+              .border_color(t.border)
+              .bg(t.background)
+              .child(option("rename", "Rename", (cx) => this.startRename(row, cx)))
+              .child(
+                option("dup", "Duplicate", (cx) => {
+                  this.open = null;
+                  const stored = this.storedFilters();
+                  const made = duplicateFilter(stored, row.id, `${row.name} (copy)`);
+                  if (made) this.writeFilters(made.stored, cx, { note: `Made "${row.name} (copy)".`, undo: stored });
+                }),
+              )
+              .child(
+                option("remove", row.used ? "Remove… (asks for a replacement)" : "Remove", (cx) =>
+                  this.removeFilterRow(row, cx),
+                ),
+              ),
+          ),
+      );
+  }
+
+  /**
+   * GitHub › Filters (DashFilters): Find a filter, + New filter and Restore default filters, then
+   * Alp's filters and yours, each row with what it returns, its name, how many widgets use it,
+   * Edit and ⋯. Edit and + New filter open the filter editor in the page in place of the list.
+   * Every change is written at once.
+   * @param {object} t The theme.
+   * @returns {object} The tab's body.
+   */
+  filtersSection(t) {
+    if (this.filterEditor) {
+      return this.filterEditor.render({
+        id: "st-filter-editor",
+        t,
+        frame: "card",
+        onCancel: (cx) => this.closeFilterEditor(cx),
+        onSave: (stored, id, cx) => {
+          const name = filterById(stored, id)?.name ?? "The filter";
+          this.closeFilterEditor(cx);
+          this.writeFilters(stored, cx, { note: `Saved "${name}".` });
+        },
+        onDuplicate: (stored, id, cx) =>
+          this.writeFilters(stored, cx, { note: `Made "${filterById(stored, id)?.name ?? "a copy"}".` }),
+        onRemove: (result, cx) => {
+          this.closeFilterEditor(cx);
+          this.writeFilters(result.stored, cx, {
+            note: "Removed, and the widgets on it moved.",
+            extra: { dashboards: result.dashboards, views: result.views },
+          });
+        },
+      });
+    }
+    const stored = this.storedFilters();
+    const query = this.inputs.filterFind.value().trim();
+    const rows = settingsRows(stored, this.filterConfig(), query);
+    const restorable = rows.removed + rows.edited;
+    const group = (label, list, empty) =>
+      v_flex()
+        .w_full()
+        .gap(4)
+        .child(this.heading(t, `${label} · ${list.length}`))
+        .when(!list.length, (el) => el.child(div().px(10).child(Note(empty))))
+        .when(list.length > 0, (el) =>
+          el.child(
+            v_flex()
+              .w_full()
+              .p(4)
+              .gap(2)
+              .rounded(8)
+              .border_1()
+              .border_color(t.border)
+              .bg(t.background)
+              .children(list.map((row, index) => this.filterRow(t, row, index))),
+          ),
+        );
+    return v_flex()
+      .gap(12)
+      .child(
+        div()
+          .text_size(12)
+          .text_color(t.muted)
+          .child(
+            "What your widgets, Table views and Board views show. Editing a filter changes every widget that uses it; Duplicate makes one of your own. Changes here save at once.",
+          ),
+      )
+      .child(
+        h_flex()
+          .gap(10)
+          .items_center()
+          .child(div().w(240).child(this.text(t, "filterFind")))
+          .child(
+            TextButton("st-flt-new", "+ New filter", (cx) => this.openFilterEditor(null, cx), {
+              tooltip: "A filter of your own, for any widget or view",
+            }),
+          )
+          .child(div().flex_1())
+          .child(
+            this.primaryButton(t, "st-flt-restore", "Restore default filters", restorable > 0, (cx) => {
+              const before = this.storedFilters();
+              this.writeFilters(restoreDefaultFilters(before), cx, {
+                note: "Alp's filters are back as they ship.",
+                undo: before,
+              });
+            }),
+          ),
+      )
+      .when(restorable > 0, (el) =>
+        el.child(
+          div()
+            .text_size(11.5)
+            .text_color(t.dim)
+            .child(
+              `Restore default filters ${[
+                rows.removed ? `brings back ${rows.removed} removed` : null,
+                rows.edited ? `resets ${rows.edited} edited` : null,
+              ]
+                .filter(Boolean)
+                .join(" and ")} of Alp's.`,
+            ),
+        ),
+      )
+      .when(Boolean(this.filterNote), (el) =>
+        el.child(
+          h_flex()
+            .gap(8)
+            .items_center()
+            .child(Note(this.filterNote.text, this.filterNote.error ? t.blocked : t.done))
+            .when(Boolean(this.filterNote.undo), (row) =>
+              row.child(
+                TextButton("st-flt-undo", "Undo", (cx) => {
+                  const undo = this.filterNote.undo;
+                  this.writeFilters(undo, cx, { note: "Undone." });
+                }),
+              ),
+            ),
+        ),
+      )
+      .child(group("Alp's filters", rows.builtin, query ? "None of Alp's matches." : "Every one of Alp's is removed."))
+      .child(
+        group(
+          "Your filters",
+          rows.yours,
+          query ? "None of yours matches." : "None yet: + New filter, or Save as filter in a widget's settings.",
+        ),
+      )
+      .child(
+        div()
+          .text_size(11.5)
+          .text_color(t.dim)
+          .child(
+            `${RETURNS_LABELS.prs} filters feed PR lists, ${RETURNS_LABELS.issues.toLowerCase()} filters issue lists, Board filters Board views; Count and Statistics cards and Table views take more than one kind.`,
           ),
       );
   }

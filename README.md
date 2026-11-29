@@ -126,11 +126,16 @@ the Overview starts on all your repositories, with a card that offers to add a w
     a layout per workspace and one for All repos, as the Overview does; without it, one layout.
     A Blank one opens straight into edit mode with Add widget open; a copy of the Overview starts
     from the layouts it shows.
-  - **Board:** a workspace's board (or the shown one), and its own filter, so "Bugs board" can be
-    a board filtered to `type:Bug`. Every Board view's filter, the starting Board's too, is a
-    preview until you Save it in the view.
-  - **Table:** issues or PRs as rows, from a GitHub search or a workspace's board and its filter
-    (see Table below).
+  - **Board:** a workspace's board (or the shown one), and its filter: one of the saved board
+    filters (Team in flight, say), the workspace's own, or one of the view's own, so "Bugs board"
+    can be a board filtered to `type:Bug`. Every Board view's filter, the starting Board's too,
+    is a preview until you Save it in the view.
+  - **Table:** issues or PRs as rows, from a saved filter (PRs, issues or a board's items) or a
+    GitHub search or workspace's board of its own (see Table below).
+
+  In View settings the filter is a dropdown, as a widget's is: the saved filters the layout can
+  use, then **+ New filter…**, which edits a search in place and on Save keeps it as one of your
+  filters (**Save as filter**, with a name) or on the view alone (**Use only here**).
   - **Herds:** your sessions, on the Map or as Cards, in every space or the ones you pick.
 
   A Board or a Table you changed and didn't save shows an orange dot on its view, with Save and
@@ -176,15 +181,32 @@ the Overview starts on all your repositories, with a card that offers to add a w
     a cell (into empty room too), ⇧ and an arrow resize it, ⌫ removes it and ↵ opens its
     settings. To put a widget under the one below it, move that one up. While you edit, the
     header stays put. Add widget opens a pane on the right, from under the header to the bottom
-    of the tab, that scrolls on its own and stays open while you add: every type, each with a
-    small sketch of how it looks and its presets (each with its own sketch) and a Blank one. The
+    of the tab, that scrolls on its own and stays open while you add: the eight types (lists,
+    then numbers), each with a small sketch of how it looks, a line on what it shows, how many
+    the layout has ("2 here"), the size it lands at and **Add**. Find a type narrows them. Add
+    puts the type on the grid with a filter that works (a PR list and a Count card on Waiting
+    for your review, an Issue list and a Statistics card on Your issues, an Action process on the
+    default branches' checks, a Milestone on Next) and opens its settings at **Filter**. The
     grid takes the width the pane leaves and shows 4 columns only when that is 1000 px or more,
     else 2 until you close the pane; on a tab under 1000 px the pane lies over the grid's right
     side instead. A widget's settings open in the same pane; opened from Add widget, they take its
     place with a ← back to it. A new widget lands in the first free spot its size fits (a gap counts), with a purple
     ring, and the tab scrolls to it. Any widget can be added twice,
     except Today, once per layout. A widget that reads one workspace (Milestone, say) opens its
-    settings by itself on All repos, to pick it. "Added Milestone · Undo", "Removed Milestone ·
+    settings at Workspace on All repos, to pick it.
+  - **A widget's settings:** its Name (the filter's until you rename it; clear it to go back),
+    then for a list, count or statistics widget its **Filter**: a dropdown of Alp's filters (each
+    with a lock, "edited" when you changed it) and yours, only the kinds it can draw, each with
+    "Used by N widgets", and **+ New filter…**, which opens the chips, the GitHub search and
+    Where in place; Save then asks **Save as filter** (a name: it joins your filters and the
+    widget points at it) or **Use only here** (the search stays on this widget). **Edit filter**,
+    beside the field, opens the filter's editor in the pane: its name, search and Where, "Used by
+    3 widgets:" with each one (Overview › Herdr core › Escalations), Save (it says how many
+    widgets it updates), **Duplicate and edit** (a copy of your own, with only this widget moved
+    onto it), Remove (in use, it asks "Replace in 3 widgets with…" first) and, for one of Alp's
+    you changed, Reset to Alp's. Show options (red above N, by Priority, the statuses kept) stay
+    the widget's. A widget's filter icon edits its filter too: on a saved filter, for every widget
+    on it. "Added Milestone · Undo", "Removed Milestone ·
     Undo" or "Tidied up · Undo" in the bar undoes the last add, remove or Tidy up. Done writes the layout once; Cancel drops
     every change since Edit; Reset to default (it asks first) puts back the layout Alp ships.
     Leaving the tab keeps your edits for when you come back without saving them. On a narrow
@@ -236,7 +258,7 @@ the Overview starts on all your repositories, with a card that offers to add a w
     Team in flight), one you saved, or a search kept on that widget alone. Editing a filter
     changes every widget and Table view on it. They are kept in `~/.config/alp/settings.json`
     under `filters`, only yours and Alp's you edited or removed; Settings › GitHub › Filters is
-    where you edit, duplicate, remove and restore them. A file from before filters has each
+    where you edit, rename, duplicate, remove and restore them. A file from before filters has each
     widget's and Table view's own search moved in once: one equal to Alp's points at Alp's, any
     other becomes a filter of yours named after its widget ("To triage · Herdr core").
   - **Each widget carries its own filter** and Show options: a workspace is only its repository,
@@ -343,11 +365,13 @@ previous file as `settings.json.bak`; Revert drops the unsaved changes.
 A side list picks the page: **You** (GitHub, Agents, Files), then a page per workspace and
 "+ Add workspace", then **Alp** › Views and [Updates](#updates). GitHub and Agents have tabs
 across their top, drawn like the view bar; each page remembers its tab on this computer.
+GitHub › Filters saves each change at once, as the view bar does; the other pages wait for Save.
 
 | Page | What you set |
 |---|---|
 | GitHub › Repositories | the repos in scope: all your repositories (new ones join on their own; archived ones optional), or only the ones you pick |
 | GitHub › Local folders | each repository's clone, where its Claude buttons open; clones found under `~/projects`, `~/code` and the like are offered |
+| GitHub › Filters | the saved filters: Alp's, then yours, each with what it returns (PRs, Issues or Board), its name, how many widgets use it, Edit (the filter's editor, in the page) and ⋯ (Rename, Duplicate, Remove: one in use asks for a replacement first, one nobody uses goes at once with Undo). Find a filter, + New filter, and Restore default filters, which brings back Alp's you removed and resets the ones you edited |
 | Agents › Claude | what the Claude buttons type into the new Claude tab. `{repo}` and `{number}` are filled in; a `/command` works too |
 | Files | the Files editor's auto save and its delay |
 | Views | Alp's views in their order, each with its layout's icon, and Restore default views: it adds back any of Overview, Board and Herds you deleted (with its default settings, at its old place) and leaves your other views alone. It is off while all three are there, and saves with the Save bar. Adding, renaming, reordering and deleting views happens in the header |

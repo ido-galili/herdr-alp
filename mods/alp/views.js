@@ -7,7 +7,9 @@
 // working. A view's dashboard layouts are under `dashboards[<view id>]` (config.js).
 //
 //   { id, name, layout: "dashboard", switch }                  switch: a layout per workspace
-//   { id, name, layout: "board", workspace?, boardView? }      boardView overrides the workspace's
+//   { id, name, layout: "board", workspace?, boardView?, source? }  boardView overrides the workspace's;
+//                                                               source { filter } names the saved board filter
+//                                                               boardView.query was copied from
 //   { id, name, layout: "table", source?, columns?, sort? }    source as a widget's: a filter or its own
 //   { id, name, layout: "herds", herds?: { mode?, spaces? } }
 //
