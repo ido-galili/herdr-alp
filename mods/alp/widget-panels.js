@@ -29,7 +29,7 @@ import { DEFAULT_FEATURE_TYPES, DEFAULT_PRIORITIES, DEFAULT_STATUSES, guessRoles
 import { toggleTerm } from "./search-terms.js";
 import { ACTION_RUNS_DEFAULT, resolveSource } from "./sources.js";
 import { ICONS, IconButton, Toggle, pressOnKey, warningColor } from "./ui.js";
-import { filterFromSource, newFilterId, saveFilter, sourceOf, usedBy } from "./filters.js";
+import { filterFromSource, newFilterId, saveFilter, sourceOf, usedBy, withSourceOf } from "./filters.js";
 import {
   RETURNS_LABELS,
   isEdited,
@@ -2077,8 +2077,9 @@ export class WidgetSettings {
           ),
         ];
       case "issueList": {
-        // The board's statuses: the workspace the source names, else the one on show.
-        const named = this.source().workspace;
+        // The board's statuses: the workspace the source names (a saved filter's board's), else
+        // the one on show.
+        const named = withSourceOf(this.draft, this.stored).source?.workspace;
         const ws =
           (named && this.config?.workspaces?.find((each) => each.name === named)) ||
           scopeWorkspace(this.scope, this.config);

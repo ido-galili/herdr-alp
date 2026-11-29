@@ -60,7 +60,15 @@ import { FocusStore, pickId } from "./focus.js";
 import { FilterDialog, openFilterDialog } from "./filter-dialog.js";
 import { FilterEditor } from "./filter-editor.js";
 import { savedFilterId } from "./filter-picker.js";
-import { BUILTIN_FILTERS, allFilters, filterById, inlineSource, saveFilter, sourceOf } from "./filters.js";
+import {
+  BUILTIN_FILTERS,
+  allFilters,
+  filterById,
+  inlineSource,
+  saveFilter,
+  sourceOf,
+  withSourceOf,
+} from "./filters.js";
 import { demoSpaces, loadDemoHerds } from "./demo-herds.js";
 import { demoBoardView, demoConfig, demoDiscovery, demoFocus, demoModel } from "./demo-data.js";
 import { loadHerds, saveTabLink, sessionsDir } from "./herds-data.js";
@@ -238,7 +246,7 @@ const CHIP_KEYS = {
  *   filterId: string | null } | null}
  */
 function filterField(widget, stored = []) {
-  const filterId = widget?.source?.filter && widget.source.kind === undefined ? widget.source.filter : null;
+  const filterId = savedFilterId(widget?.source);
   const source = filterId ? sourceOf(widget, stored) : widget?.source;
   if (source?.kind === "search" && typeof source.labelMatch === "string") {
     return { field: "labelMatch", mode: "customer", value: source.labelMatch, filterId };
@@ -1449,7 +1457,7 @@ export default class AlpView extends View {
    * @returns {string | null}
    */
   filterFallback(scope, widget) {
-    const saved = widget.source?.kind === undefined ? widget.source?.filter : null;
+    const saved = savedFilterId(widget.source);
     if (saved) {
       const builtin = BUILTIN_FILTERS.find((filter) => filter.id === saved);
       return builtin ? (filterField({ source: inlineSource(builtin) })?.value ?? null) : null;
@@ -1574,7 +1582,10 @@ export default class AlpView extends View {
    */
   async widgetFilterCount(scope, widget, target, value) {
     if (!this.config) throw new Error("The settings aren't read yet.");
-    const spec = resolveSource(withSourceField(widget, target.field, value), scope, this.config, this.known());
+    // A widget on a saved filter counts the filter's search with the change: its `{ filter }`
+    // would resolve to the search as saved.
+    const base = withSourceOf(widget, this.filters());
+    const spec = resolveSource(withSourceField(base, target.field, value), scope, this.config, this.known());
     if (spec.missing) throw new Error(spec.message);
     const data = this.demo ? await demoFetcher(spec, this.config) : await loadOne(spec, this.config);
     return countOf(data) ?? 0;

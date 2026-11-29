@@ -19,7 +19,7 @@ import { h_flex, v_flex } from "gpui-base";
 import { theme } from "herdr";
 import { Avatar } from "./board-view.js";
 import { searchUrl } from "./data.js";
-import { allFilters } from "./filters.js";
+import { allFilters, withSourceOf } from "./filters.js";
 import { daysSinceAdded } from "./focus.js";
 import { inFlightWords, prChip } from "./in-flight.js";
 import { ClaudeButton, checksChip, decisionChip } from "./my-day.js";
@@ -695,7 +695,7 @@ export function prList(widget, options) {
   const data = result.data ?? {};
   const show = showOf(widget);
   const rows = prRows(data, show);
-  const quiet = isReviewRequests(data.query ?? widget.source?.query);
+  const quiet = isReviewRequests(data.query ?? withSourceOf(widget, ctx.config?.filters).source?.query);
   const layout = listLayout(widget, result, opts.w, opts.h, layoutContext(widget, ctx));
   const count = data.count ?? rows.length;
   return Frame(widget, opts, {
