@@ -24,20 +24,30 @@ const LAYER_HINT = {
   local: "Saved in .herdr/alp.local.json: yours, in this repo only. Git ignores it.",
 };
 
-/** A dialog button. */
+/**
+ * A dialog button, in Alp's numbers (mods/alp/ui.js `Button`, size md): 26 high, 10 side
+ * padding, radius 7, 12 px words; the primary one semibold.
+ * @param {object} t The theme.
+ * @param {string} id A unique element id.
+ * @param {string} label Its words.
+ * @param {boolean} primary Whether it is the dialog's main action.
+ * @param {(event: object, cx: object) => void} action Called on a click.
+ * @returns {object} The button.
+ */
 export function button(t, id, label, primary, action) {
   return h_flex()
     .id(id)
-    .h(32)
-    .px(14)
+    .h(26)
+    .px(10)
     .items_center()
-    .rounded(8)
+    .rounded(7)
     .border_1()
     .border_color(primary ? t.solid : t.input)
     .bg(primary ? t.solid : t.raised)
     .text_color(primary ? t.solid_foreground : t.foreground)
-    .text_size(12.5)
-    .font_medium()
+    .text_size(12)
+    .when(primary, (el) => el.font_semibold())
+    .when(!primary, (el) => el.font_medium())
     .cursor_pointer()
     .hover((style) => style.opacity(0.88))
     .on_click(action)
@@ -47,9 +57,14 @@ export function button(t, id, label, primary, action) {
 /** A field's label. */
 const fieldLabel = (t, text) => div().pt(12).pb(6).text_size(11.5).text_color(t.dim).child(text);
 
-/** A text field over an InputState. */
+/**
+ * A text field over an InputState, as Alp's (28 high, radius 7, 12 px words).
+ * @param {object} t The theme.
+ * @param {object} state The field's InputState.
+ * @returns {object} The field.
+ */
 const textField = (t, state) =>
-  Input.new(state).h(34).px(10).rounded(8).border_1().border_color(t.input).bg(t.background).text_size(12.5);
+  Input.new(state).h(28).px(8).rounded(7).border_1().border_color(t.input).bg(t.background).text_size(12);
 
 /**
  * The dialog's frame: a title with Esc, the fields, and the buttons.
@@ -77,7 +92,7 @@ export function dialog(t, part, title, fields, buttons) {
     .child(
       h_flex()
         .items_center()
-        .child(div().flex_1().text_size(15).font_semibold().truncate().child(title))
+        .child(div().flex_1().text_size(14).font_semibold().truncate().child(title))
         .child(div().text_size(11.5).text_color(t.dim).child("Esc")),
     )
     .child(v_flex().flex_1().min_h(0).overflow_y_scrollbar().children(fields))
@@ -86,7 +101,9 @@ export function dialog(t, part, title, fields, buttons) {
 }
 
 /**
- * A choice of one value among a few, as joined buttons.
+ * A choice of one value among a few, as Alp's segmented control (mods/alp/ui.js `Segmented`):
+ * 26 high in all, 20 px parts in a 1 px border and 2 px padding on the canvas, radius 7 (parts
+ * 5), 11.5 px words; the chosen part raised on `selected` in foreground, the rest muted.
  * @param {object} t The theme.
  * @param {string} id Element id prefix.
  * @param {{ value: string, label: string }[]} options The choices.
@@ -97,24 +114,31 @@ export function dialog(t, part, title, fields, buttons) {
 export function segmented(t, id, options, value, onChange) {
   return h_flex()
     .self_start()
-    .rounded(8)
+    .h(26)
+    .gap(2)
+    .p(2)
+    .rounded(7)
+    .bg(t.canvas ?? t.background)
     .border_1()
-    .border_color(t.input)
-    .overflow_hidden()
+    .border_color(t.border)
     .children(
-      options.map((option) =>
-        div()
+      options.map((option) => {
+        const on = option.value === value;
+        return h_flex()
           .id(`${id}-${option.value}`)
-          .px(12)
-          .py(6)
-          .text_size(12)
+          .h(20)
+          .px(8)
+          .items_center()
+          .rounded(5)
+          .text_size(11.5)
           .cursor_pointer()
-          .bg(option.value === value ? t.selected : t.background)
-          .text_color(option.value === value ? t.foreground : t.muted)
-          .hover((style) => style.bg(t.hover))
+          .bg(on ? t.selected : (t.canvas ?? t.background))
+          .text_color(on ? t.foreground : t.muted)
+          .when(on, (el) => el.font_medium())
+          .hover((style) => style.text_color(t.foreground))
           .on_click((_event, cx) => onChange(option.value, cx))
-          .child(option.label),
-      ),
+          .child(option.label);
+      }),
     );
 }
 

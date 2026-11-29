@@ -23,7 +23,7 @@ const RESTART_ICON = "mods/alp-runs/restart.svg";
 const CLOSE_ICON = "mods/workspace-chrome/x.svg";
 const ESCALATE_MS = 4000;
 
-/** A 24px icon button. */
+/** A 24px icon button, radius 7, as Alp's small icon button (mods/alp/ui.js `Button`). */
 function iconButton(t, id, icon, tooltip, action) {
   return h_flex()
     .id(id)
@@ -31,7 +31,7 @@ function iconButton(t, id, icon, tooltip, action) {
     .size(24)
     .items_center()
     .justify_center()
-    .rounded(6)
+    .rounded(7)
     .cursor_pointer()
     .text_color(t.muted)
     .hover((style) => style.bg(t.hover).text_color(t.foreground))
@@ -206,10 +206,10 @@ export class SessionsPart {
         h_flex()
           .id(`session-close-${session.address}`)
           .flex_none()
-          .size(20)
+          .size(24)
           .items_center()
           .justify_center()
-          .rounded(5)
+          .rounded(7)
           .text_color(t.dim)
           .hover((style) => style.bg(t.hover).text_color(t.foreground))
           .tooltip(session.running ? "Stop and close" : "Close")
