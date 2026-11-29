@@ -3,6 +3,12 @@
 Every release of herdr-alp: the layout, theme and mods, and the `alp` Claude Code plugin, which
 share one version. Made by git-cliff from the titles of merged pull requests.
 
+## [0.10.0](https://github.com/ido-galili/herdr-alp/releases/tag/v0.10.0) - 2026-11-29
+
+### Added
+
+- **overview**: fine-tune the widgets: whole text, a bigger count, Last runs, a stacked chart and milestone bars ([#66](https://github.com/ido-galili/herdr-alp/pull/66))
+
 ## [0.9.0](https://github.com/ido-galili/herdr-alp/releases/tag/v0.9.0) - 2026-11-29
 
 ### Breaking
