@@ -3,7 +3,28 @@
 Every release of herdr-alp: the layout, theme and mods, and the `alp` Claude Code plugin, which
 share one version. Made by git-cliff from the titles of merged pull requests.
 
-## [0.8.1](https://github.com/ido-galili/herdr-alp/releases/tag/v0.8.1) - 2026-11-28
+## [0.9.0](https://github.com/ido-galili/herdr-alp/releases/tag/v0.9.0) - 2026-11-29
+
+### Breaking
+
+- **settings**: a workspace is its repository, board and fields; widget searches move into the widgets ([#62](https://github.com/ido-galili/herdr-alp/pull/62))
+
+### Added
+
+- **alp**: a Re-review chip on review requests that follow your review ([#61](https://github.com/ido-galili/herdr-alp/pull/61))
+- **overview**: one widget per type, with saved filters you pick, edit and share ([#63](https://github.com/ido-galili/herdr-alp/pull/63))
+- **alp**: alp's tabs become views you can add, rename, reorder and delete ([#60](https://github.com/ido-galili/herdr-alp/pull/60))
+- **overview**: the Overview becomes a dashboard you can edit ([#55](https://github.com/ido-galili/herdr-alp/pull/55))
+
+### Changed
+
+- **alp**: one set of controls, a type scale with an 11.5 px floor, and readable chips ([#64](https://github.com/ido-galili/herdr-alp/pull/64))
+
+## [0.8.1](https://github.com/ido-galili/herdr-alp/releases/tag/v0.8.1) - 2026-11-29
+
+### Added
+
+- **alp,alp-tabs**: the llama is Alp's icon, in its header and on the Alp tab ([#59](https://github.com/ido-galili/herdr-alp/pull/59))
 
 ### Faster
 
