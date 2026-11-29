@@ -10,7 +10,7 @@
 import { div } from "gpui-kit";
 import { h_flex, v_flex, Input, InputState } from "gpui-base";
 import { closeOverlay, openOverlay, props, theme } from "herdr";
-import { pressOnKey } from "./ui.js";
+import { Button, CONTROL, ICONS, Pill, TYPE } from "./ui.js";
 
 /** The open dialogs' sessions, by id, put here by the copy that opened each one. */
 const sessions = new Map();
@@ -301,14 +301,14 @@ export class FilterDialog {
       return root
         .child(
           div()
-            .text_size(12)
+            .text_size(TYPE.body)
             .text_color(t.muted)
             .child("This filter is gone (Alp was reloaded). Close and open it again."),
         )
         .child(
           h_flex()
             .child(div().flex_1())
-            .child(this.button(t, "cancel", "Close", () => this.dismiss(), "plain")),
+            .child(Button("fd-cancel", { label: "Close", variant: "quiet", onPress: () => this.dismiss() })),
         );
     }
     const draft = this.draft();
@@ -322,9 +322,24 @@ export class FilterDialog {
           .gap(8)
           .items_center()
           .child(
-            div().flex_1().min_w(0).truncate().text_size(14).font_semibold().text_color(t.foreground).child(spec.title),
+            div()
+              .flex_1()
+              .min_w(0)
+              .truncate()
+              .text_size(TYPE.heading)
+              .font_semibold()
+              .text_color(t.foreground)
+              .child(spec.title),
           )
-          .child(this.button(t, "close", "✕", () => this.dismiss(), "icon", "Close without saving (Esc)")),
+          .child(
+            Button("fd-close", {
+              variant: "icon",
+              size: "sm",
+              icon: ICONS.close,
+              tooltip: "Close without saving (Esc)",
+              onPress: () => this.dismiss(),
+            }),
+          ),
       )
       .when(spec.groups.length > 0, (el) =>
         el.child(
@@ -336,25 +351,25 @@ export class FilterDialog {
       .child(
         v_flex()
           .gap(5)
-          .child(div().text_size(11.5).text_color(t.dim).child(spec.inputLabel))
+          .child(div().text_size(TYPE.small).text_color(t.dim).child(spec.inputLabel))
           .child(
             Input.new(this.input)
-              .h(30)
+              .h(CONTROL.field)
               .px(9)
-              .rounded(6)
+              .rounded(7)
               .border_1()
               .border_color(refused ? t.blocked : t.border)
               .bg(t.canvas)
-              .text_size(12)
+              .text_size(TYPE.body)
               .text_color(t.foreground),
           )
-          .child(div().text_size(11.5).text_color(t.dim).child(spec.hint)),
+          .child(div().text_size(TYPE.small).text_color(t.dim).child(spec.hint)),
       )
       .child(this.countLine(t, spec, result))
       .when(Boolean(this.message), (el) =>
         el.child(
           div()
-            .text_size(11.5)
+            .text_size(TYPE.small)
             .text_color(this.message.error ? t.blocked : t.dim)
             .child(this.message.text),
         ),
@@ -368,27 +383,30 @@ export class FilterDialog {
           .border_t_1()
           .border_color(t.border)
           .child(
-            this.button(
-              t,
-              "reset",
-              "Reset to default",
-              (cx) => this.setDraft(this.session.fallback, cx),
-              "plain",
-              "Fill in the default filter; Save keeps it",
-            ),
+            Button("fd-reset", {
+              label: "Reset to default",
+              variant: "quiet",
+              tooltip: "Fill in the default filter; Save keeps it",
+              onPress: (cx) => this.setDraft(this.session.fallback, cx),
+            }),
           )
           .child(div().flex_1())
-          .child(this.button(t, "cancel", "Cancel", () => this.dismiss(), "plain", "Close without saving (Esc)"))
           .child(
-            this.button(
-              t,
-              "save",
-              this.saving ? "Saving…" : spec.saveLabel,
-              (cx) => this.save(cx),
-              "primary",
-              spec.demo ? "Demo: kept in this tab only, nothing is written" : null,
-              refused || this.saving,
-            ),
+            Button("fd-cancel", {
+              label: "Cancel",
+              variant: "quiet",
+              tooltip: "Close without saving (Esc)",
+              onPress: () => this.dismiss(),
+            }),
+          )
+          .child(
+            Button("fd-save", {
+              label: this.saving ? "Saving…" : spec.saveLabel,
+              variant: "primary",
+              disabled: refused || this.saving,
+              tooltip: spec.demo ? "Demo: kept in this tab only, nothing is written" : undefined,
+              onPress: (cx) => this.save(cx),
+            }),
           ),
       );
   }
@@ -403,7 +421,7 @@ export class FilterDialog {
    */
   countLine(t, spec, result) {
     const now = spec.now == null ? null : `now ${spec.now}`;
-    const line = h_flex().gap(6).items_center().text_size(12);
+    const line = h_flex().gap(6).items_center().text_size(TYPE.body);
     if (result?.error) return line.child(div().min_w(0).text_color(t.blocked).child(result.error));
     if (!result || this.counting) {
       return line
@@ -430,7 +448,17 @@ export class FilterDialog {
     return h_flex()
       .gap(8)
       .items_start()
-      .child(div().flex_none().w(64).h(24).flex().items_center().text_size(11.5).text_color(t.dim).child(group.label))
+      .child(
+        div()
+          .flex_none()
+          .w(64)
+          .h(CONTROL.pill)
+          .flex()
+          .items_center()
+          .text_size(TYPE.small)
+          .text_color(t.dim)
+          .child(group.label),
+      )
       .child(
         h_flex()
           .flex_1()
@@ -440,89 +468,27 @@ export class FilterDialog {
           .items_center()
           .children(group.chips.map((chip) => this.chip(t, chip)))
           .when(Boolean(group.note), (row) =>
-            row.child(div().h(24).flex().items_center().text_size(11.5).text_color(t.dim).child(group.note)),
+            row.child(
+              div().h(CONTROL.pill).flex().items_center().text_size(TYPE.small).text_color(t.dim).child(group.note),
+            ),
           ),
       );
   }
 
   /**
-   * A chip that turns a term on or off: ticked and in the accent while on, dashed for "+ Label".
-   * A Tab stop: Enter or Space presses it.
+   * A chip that turns a term on or off: Alp's `Pill`, ticked and framed in the accent while on,
+   * dashed for "+ Label". A Tab stop: Enter or Space presses it.
    * @param {object} t The theme.
    * @param {DialogChip} chip The chip.
    * @returns {object}
    */
   chip(t, chip) {
-    const press = (cx) => this.pressChip(chip, cx);
-    return h_flex()
-      .id(`fd-${chip.id}`)
-      .flex_none()
-      .h(24)
-      .px(10)
-      .items_center()
-      .rounded(12)
-      .border_1()
-      .when(Boolean(chip.add), (el) => el.border_dashed())
-      .border_color(chip.on ? t.accent : t.border)
-      .bg(chip.on ? t.selected : t.background)
-      .text_size(11.5)
-      .text_color(chip.on ? t.foreground : chip.add ? t.dim : t.muted)
-      .cursor_pointer()
-      .tab_index(0)
-      .hover((style) => style.border_color(chip.on ? t.accent : t.input).text_color(t.foreground))
-      .focus((style) => style.border_color(t.accent).text_color(t.foreground))
-      .when(Boolean(chip.tooltip), (el) => el.tooltip(chip.tooltip))
-      .on_click((_event, cx) => {
-        cx.stop_propagation();
-        press(cx);
-      })
-      .on_key_down(pressOnKey(press))
-      .child(chip.on ? `✓ ${chip.label}` : chip.label);
-  }
-
-  /**
-   * A button of the dialog: "primary" (the accent, for Save), "plain" (quiet words) or "icon" (the ✕).
-   * A Tab stop: Enter or Space presses it.
-   * @param {object} t The theme.
-   * @param {string} name Its id's end.
-   * @param {string} label Its words.
-   * @param {(cx: object) => void} press What it does.
-   * @param {"primary" | "plain" | "icon"} kind Its look.
-   * @param {string | null} [tooltip] Its tooltip.
-   * @param {boolean} [off] Whether it is off, drawn faint and not pressable.
-   * @returns {object}
-   */
-  button(t, name, label, press, kind, tooltip = null, off = false) {
-    const primary = kind === "primary";
-    const act = (cx) => {
-      if (!off) press(cx);
-    };
-    return h_flex()
-      .id(`fd-${name}`)
-      .flex_none()
-      .h(kind === "icon" ? 24 : 28)
-      .px(kind === "icon" ? 7 : primary ? 14 : 10)
-      .items_center()
-      .justify_center()
-      .rounded(6)
-      .text_size(12)
-      .when(primary, (el) =>
-        el
-          .font_semibold()
-          .bg(t.accent)
-          .text_color(t.accent_foreground ?? t.background),
-      )
-      .when(!primary, (el) => el.text_color(t.muted).hover((style) => style.bg(t.hover).text_color(t.foreground)))
-      .when(off, (el) => el.opacity(0.5))
-      .cursor_pointer()
-      .tab_index(0)
-      .focus((style) => (primary ? style.opacity(0.85) : style.bg(t.hover).text_color(t.foreground)))
-      .when(Boolean(tooltip), (el) => el.tooltip(tooltip))
-      .on_click((_event, cx) => {
-        cx.stop_propagation();
-        act(cx);
-      })
-      .on_key_down(pressOnKey(act))
-      .child(label);
+    const pill = Pill(`fd-${chip.id}`, {
+      label: chip.on ? `✓ ${chip.label}` : chip.label,
+      on: chip.on,
+      tooltip: chip.tooltip,
+      onPress: (cx) => this.pressChip(chip, cx),
+    });
+    return chip.add ? pill.border_dashed() : pill;
   }
 }
