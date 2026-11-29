@@ -2933,18 +2933,20 @@ export default class AlpView extends View {
       .w(Math.min(PANE_WIDTH, this.width / (Number(settings().zoom) || 1)))
       .h_full()
       .min_h(0)
-      .border_l_1()
-      .border_t_1()
-      .rounded_tl(10)
+      // A card with the page's own 18 px margin on the right and at the bottom, so it lines up
+      // with the header and the grid instead of touching the tab's edge.
+      .border_1()
+      .rounded(10)
       .overflow_hidden()
       .border_color(t.border)
       .bg(t.background)
+      .when(!over, (el) => el.mr(18).mb(18))
       .when(over, (el) =>
         el
           .absolute()
           .top(0)
-          .right(0)
-          .bottom(0)
+          .right(18)
+          .bottom(18)
           .shadow_lg()
           // A press or a scroll over the pane stays off the grid under it.
           .on_mouse_down("left", (_event, cx) => cx.stop_propagation())
