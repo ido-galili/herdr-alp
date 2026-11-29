@@ -101,14 +101,14 @@ const PR_STANDINGS = {
   MERGED: { text: "Merged", color: "done" },
   CLOSED: { text: "Closed", color: "dim" },
   APPROVED: { text: "Approved", color: "done" },
-  CHANGES_REQUESTED: { text: "Changes", color: "blocked" },
+  CHANGES_REQUESTED: { text: "Changes requested", color: "blocked" },
   REVIEW_REQUIRED: { text: "In review", color: "muted" },
 };
 
 /** A review decision's words, for a Statistics card broken down by review decision. */
 const DECISION_WORDS = {
   APPROVED: "Approved",
-  CHANGES_REQUESTED: "Changes",
+  CHANGES_REQUESTED: "Changes requested",
   REVIEW_REQUIRED: "In review",
   Unset: "No review",
 };
@@ -1400,6 +1400,8 @@ export function milestone(widget, options) {
 
 /**
  * Where a PR on Today stands, as of the last refresh: Merged or Closed, else its review decision.
+ * In a narrow column, once the title has no room left, the chip's words are cut with "…" rather
+ * than run into the next column ("Changes requested" is long).
  * @param {object} t The theme.
  * @param {object} item The focus item.
  * @returns {object | null} The chip, or null for an issue, a todo, or a PR not yet read.
@@ -1407,7 +1409,11 @@ export function milestone(widget, options) {
 function prStanding(t, item) {
   if (item.kind !== "pr") return null;
   const standing = PR_STANDINGS[item.state === "OPEN" ? item.review : (item.state ?? item.review)];
-  return standing ? Chip(standing.text, { color: t[standing.color] ?? t.muted }) : null;
+  if (!standing) return null;
+  return Chip(standing.text, { color: t[standing.color] ?? t.muted })
+    .flex_shrink(1)
+    .min_w(0)
+    .truncate();
 }
 
 /**
