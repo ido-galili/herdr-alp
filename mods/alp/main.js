@@ -213,12 +213,11 @@ const CACHE_VERSION = 4;
 /** Set after a dashboard layout is written, so every other copy reads the settings again. */
 const LAYOUT_STAMP_KEY = "alp.layoutStamp";
 
-/** How wide Add widget and a widget's settings are, beside the grid on a wide tab. */
-const PANEL_WIDTH = 340;
-
-/** The smallest height Add widget or a widget's settings gets, and the room above them (the tab's padding, header and edit bar). */
-const PANEL_MIN_HEIGHT = 420;
-const PANEL_TOP = 150;
+/**
+ * How wide the edit pane is, where Add widget and a widget's settings open: beside the grid, which
+ * takes the width left (4 columns when that is `WIDE` or more), or over it on a narrow tab.
+ */
+const PANE_WIDTH = 340;
 
 /** The filter dialog's chips for a widget's search, by its preset (my-day.js `filterChips`). */
 const CHIP_KEYS = {
@@ -497,7 +496,6 @@ export default class AlpView extends View {
     this.revealTask = null;
     this.headerHeight = 0;
     this.aboveGridHeight = 0;
-    this.panelsAboveGrid = 0;
     // Which workspace picker is open: "overview", "board" or null, and when a press outside closed it.
     this.pickerOpen = null;
     this.pickerClosedAt = 0;
@@ -2859,57 +2857,118 @@ export default class AlpView extends View {
   }
 
   /**
-   * The panels edit mode opens: a widget's settings, and Add widget, which stays open while
-   * widgets are added.
+   * The panel the edit pane shows: a widget's settings, else Add widget, which stays open while
+   * widgets are added. Settings opened while Add widget is open take its place, with a back
+   * arrow to it; closing them shows Add widget again as it was.
    * @param {object} t The theme.
    * @param {object[]} layout The draft.
-   * @returns {object[]} The panels shown.
+   * @returns {object | null} The panel, or null when neither is open.
    */
-  editPanels(t, layout) {
+  editPanel(t, layout) {
     const edit = this.edit;
-    const panels = [];
     if (edit.settings) {
-      panels.push(
-        edit.settings.form.render({
-          id: "dash-widget-settings",
-          t,
-          onSave: (widget, cx) => this.saveWidgetSettings(widget, cx),
-          onCancel: (cx) => {
-            edit.settings = null;
-            cx.notify();
-          },
-          onOpenFilter: (widget) =>
-            this.openWidgetFilter(edit.scope, widget.id, { draftWidget: widget, settingsForm: edit.settings.form }),
-        }),
-      );
+      return edit.settings.form.render({
+        id: "dash-widget-settings",
+        t,
+        back: edit.add ? "Add widget" : undefined,
+        onSave: (widget, cx) => this.saveWidgetSettings(widget, cx),
+        onCancel: (cx) => {
+          edit.settings = null;
+          cx.notify();
+        },
+        onClose: (cx) => {
+          edit.settings = null;
+          edit.add = null;
+          cx.notify();
+        },
+        onOpenFilter: (widget) =>
+          this.openWidgetFilter(edit.scope, widget.id, { draftWidget: widget, settingsForm: edit.settings.form }),
+      });
     }
     if (edit.add) {
-      panels.push(
-        AddWidgetPanel({
-          id: `dash-add-${this.copyId}`,
-          t,
-          layout,
-          scope: edit.scope,
-          config: this.config,
-          open: edit.add.open,
-          query: edit.add.query,
-          onQuery: (text, cx) => {
-            edit.add.query = text;
-            cx.notify();
-          },
-          onToggleType: (type, cx) => {
-            edit.add.open = edit.add.open === type ? null : type;
-            cx.notify();
-          },
-          onAdd: (widget, cx) => this.addWidget(widget, cx),
-          onClose: (cx) => {
-            edit.add = null;
-            cx.notify();
-          },
-        }),
-      );
+      return AddWidgetPanel({
+        id: `dash-add-${this.copyId}`,
+        t,
+        layout,
+        scope: edit.scope,
+        config: this.config,
+        open: edit.add.open,
+        query: edit.add.query,
+        onQuery: (text, cx) => {
+          edit.add.query = text;
+          cx.notify();
+        },
+        onToggleType: (type, cx) => {
+          edit.add.open = edit.add.open === type ? null : type;
+          cx.notify();
+        },
+        onAdd: (widget, cx) => this.addWidget(widget, cx),
+        onClose: (cx) => {
+          edit.add = null;
+          cx.notify();
+        },
+      });
     }
-    return panels;
+    return null;
+  }
+
+  /**
+   * The edit pane: Add widget or a widget's settings (`editPanel`) in a column at the right of
+   * Alp's content, from under the header to the bottom of the tab. It scrolls on its own, not with
+   * the grid. Beside the grid on a wide tab; on a narrow one it lies over the grid's right side,
+   * so the grid keeps its width.
+   * @param {object} t The theme.
+   * @returns {object | null} The pane, or null when edit mode shows no panel.
+   */
+  editPane(t) {
+    const edit = this.edit;
+    if (!edit || this.tab !== TABS.dashboard || edit.key !== scopeKey(this.shownWorkspace() ?? ALL_SCOPE)) return null;
+    const panel = this.editPanel(t, edit.draft);
+    if (!panel) return null;
+    const over = this.width < WIDE;
+    return v_flex()
+      .id("dash-pane")
+      .flex_none()
+      .w(Math.min(PANE_WIDTH, this.width / (Number(settings().zoom) || 1)))
+      .h_full()
+      .min_h(0)
+      .border_l_1()
+      .border_t_1()
+      .rounded_tl(10)
+      .overflow_hidden()
+      .border_color(t.border)
+      .bg(t.background)
+      .when(over, (el) =>
+        el
+          .absolute()
+          .top(0)
+          .right(0)
+          .bottom(0)
+          .shadow_lg()
+          // A press or a scroll over the pane stays off the grid under it.
+          .on_mouse_down("left", (_event, cx) => cx.stop_propagation())
+          .on_scroll_wheel((_event, cx) => cx.stop_propagation()),
+      )
+      .on_key_down((event, cx) => this.editEscape(event, cx))
+      .child(panel);
+  }
+
+  /**
+   * Esc in edit mode that nothing under it took (no drag to cancel, no dropdown to close) closes a
+   * panel: the rename field, then a widget's settings, then Add widget. It never throws edits away.
+   * @param {object} event The key event.
+   * @param {object} cx The event's context.
+   * @returns {void}
+   */
+  editEscape(event, cx) {
+    if (event.key !== "escape" || !this.edit) return;
+    const open = this.edit;
+    if (open.renaming) open.renaming = null;
+    else if (open.settings) this.dropWidgetSettings(cx);
+    else if (open.add) open.add = null;
+    else return;
+    cx.stop_propagation();
+    cx.notify();
   }
 
   /**
@@ -2949,9 +3008,9 @@ export default class AlpView extends View {
   /**
    * The Overview: the workspace row (the switch and Edit) or, in edit mode, the edit bar; the
    * first run's card and GitHub's errors; then the shown layout's widgets on the grid. In edit
-   * mode Add widget and a widget's settings open beside the grid (over it on a narrow tab).
+   * mode Add widget and a widget's settings open in the edit pane (`editPane`), not here.
    * @param {object} config The settings.
-   * @param {boolean} wide Whether the tab is wide enough for the 4-column grid.
+   * @param {boolean} wide Whether the grid has room for 4 columns (the edit pane's width taken off).
    * @param {object} cx The render's context, to fetch what the shown widgets lack.
    * @returns {object} The tab's content.
    */
@@ -2972,6 +3031,7 @@ export default class AlpView extends View {
       editing: Boolean(edit),
       wide,
       title: "Overview",
+      narrowHint: this.width >= WIDE ? "Close the panel or widen the tab to arrange side by side" : undefined,
       subtitle: ws ? ws.name : "All repos",
       renderWidget: (widget, size) => this.drawWidget(widget, size, scope, ctx),
       contentRows: (widget, { w }) => contentRows(widget, this.resultOf(widget, scope), w, ctx),
@@ -3008,23 +3068,11 @@ export default class AlpView extends View {
       onDone: (next, cx) => this.finishEdit(next, cx),
       onUndo: (cx) => this.undoEdit(cx),
     };
-    // In edit mode, Esc that the grid passes on (no drag to cancel) closes a panel: the rename
-    // field, then a widget's settings, then Add widget. It never throws edits away.
+    // In edit mode, Esc that the grid passes on (no drag to cancel) closes a panel (`editEscape`).
     let content = v_flex()
       .id("dash-page")
       .gap(14)
-      .when(Boolean(edit), (el) =>
-        el.on_key_down((event, cx) => {
-          if (event.key !== "escape" || !this.edit) return;
-          const open = this.edit;
-          if (open.renaming) open.renaming = null;
-          else if (open.settings) this.dropWidgetSettings(cx);
-          else if (open.add) open.add = null;
-          else return;
-          cx.stop_propagation();
-          cx.notify();
-        }),
-      );
+      .when(Boolean(edit), (el) => el.on_key_down((event, cx) => this.editEscape(event, cx)));
     // What sits over the grid, measured so a widget just added can be scrolled into view
     // (`revealAnchor`).
     let above = v_flex()
@@ -3047,34 +3095,7 @@ export default class AlpView extends View {
     }
     const note = this.githubNote(t, specs);
     if (note) above = above.child(note);
-    content = content.child(above);
-    const grid = this.dashView.render(props);
-    const panels = edit ? this.editPanels(t, layout) : [];
-    // The panels fill the height they are given: beside the grid, the tab's height under the
-    // header and the edit bar, shared between them; over a narrow grid, a fixed height each.
-    const room = Math.max(PANEL_MIN_HEIGHT, this.height / (Number(settings().zoom) || 1) - PANEL_TOP);
-    const holder = (panel, h) => v_flex().w_full().h(h).min_h(0).child(panel);
-    // Narrow, the panels sit between the bar and the grid.
-    this.panelsAboveGrid = !wide ? panels.length * (PANEL_MIN_HEIGHT + 14) : 0;
-    if (!panels.length) content = content.child(grid);
-    else if (wide) {
-      content = content.child(
-        h_flex()
-          .w_full()
-          .gap(14)
-          .items_start()
-          .child(v_flex().flex_1().min_w(0).child(grid))
-          .child(
-            v_flex()
-              .flex_none()
-              .w(PANEL_WIDTH)
-              .gap(10)
-              .children(panels.map((panel) => holder(panel, (room - 10 * (panels.length - 1)) / panels.length))),
-          ),
-      );
-    } else {
-      content = content.children(panels.map((panel) => holder(panel, PANEL_MIN_HEIGHT))).child(grid);
-    }
+    content = content.child(above).child(this.dashView.render(props));
     if (ws && !ws.repo) {
       content = content.child(
         this.settingsLine(
@@ -3187,8 +3208,8 @@ export default class AlpView extends View {
    * Where a widget just added is on the page, for the page to scroll to: the ScrollHandle only
    * reveals the scroll area's direct children, and the grid's widgets sit deep inside it, so the
    * page draws an empty box over the widget as its second child and asks the handle for it. The
-   * box's top is the page's padding, the header, what sits over the grid and the widget's place
-   * in it; its height is the widget's, up to a screenful, so its top shows. It waits a frame
+   * box's top is what sits over the grid and the widget's place in it (in edit mode the header
+   * sits over the page, not in it, and the page has no top padding); its height is the widget's, up to a screenful, so its top shows. It waits a frame
    * first, so what sits over the grid is measured with the add's "Added … · Undo" in it, and the
    * box goes a frame after the scroll is asked for.
    * @param {object} cx The render's context.
@@ -3223,7 +3244,7 @@ export default class AlpView extends View {
         cx.notify();
       });
     }
-    const top = 18 + this.headerHeight + 14 + this.aboveGridHeight + 14 + this.panelsAboveGrid + box.top;
+    const top = this.aboveGridHeight + 14 + box.top;
     const screen = this.height / (Number(settings().zoom) || 1);
     return { top, height: Math.max(40, Math.min(box.height, screen - 80)) };
   }
@@ -3243,7 +3264,12 @@ export default class AlpView extends View {
     this.syncOpenSettings(cx);
     this.fetchIfStale(cx);
     const t = theme();
-    const wide = this.width >= WIDE;
+    // In the Overview's edit mode the header stays over the page, and the edit pane runs beside it
+    // (`editPane`): the grid gets the width the pane leaves.
+    const editing = this.tab === TABS.dashboard && Boolean(this.edit);
+    const pane = editing ? this.editPane(t) : null;
+    const paneSide = pane && this.width >= WIDE ? PANE_WIDTH * (Number(settings().zoom) || 1) : 0;
+    const wide = this.width - paneSide >= WIDE;
     const config = this.config;
     const model = this.model;
     const root = v_flex()
@@ -3277,21 +3303,19 @@ export default class AlpView extends View {
     const page = v_flex().id("alp-page").size_full().overflow_y_scrollbar().track_scroll(this.scroll);
     // The Herds canvas in full tab hides the header too: the canvas takes the whole tab.
     const fullCanvas = this.tab === TABS.herds && this.herdsCanvas.full;
+    const header = div()
+      .id("alp-header")
+      .w_full()
+      .on_size_change((size) => {
+        this.headerHeight = size.height / (Number(settings().zoom) || 1);
+      })
+      .child(this.header(t));
     let content = v_flex()
       .w_full()
       .p(18)
       .gap(14)
-      .when(!fullCanvas, (el) =>
-        el.child(
-          div()
-            .id("alp-header")
-            .w_full()
-            .on_size_change((size) => {
-              this.headerHeight = size.height / (Number(settings().zoom) || 1);
-            })
-            .child(this.header(t)),
-        ),
-      );
+      .when(editing, (el) => el.pt(0))
+      .when(!fullCanvas && !editing, (el) => el.child(header));
     if (this.tab === TABS.herds) {
       if (this.herdsFailure) content = content.child(Note(`Reading sessions failed: ${this.herdsFailure}`, t.blocked));
       content = content.child(
@@ -3341,13 +3365,21 @@ export default class AlpView extends View {
     }
     const toast = this.toastOverlay(t);
     const anchor = this.revealAnchor(cx);
-    return root
-      .child(
-        page
-          .child(content)
-          // The page's second child, which `revealAnchor` scrolls to: where the new widget is.
-          .when(Boolean(anchor), (el) => el.child(div().absolute().left(0).top(anchor.top).w(1).h(anchor.height))),
-      )
-      .when(Boolean(toast), (el) => el.child(toast));
+    const scrolled = page
+      .child(content)
+      // The page's second child, which `revealAnchor` scrolls to: where the new widget is.
+      .when(Boolean(anchor), (el) => el.child(div().absolute().left(0).top(anchor.top).w(1).h(anchor.height)));
+    if (editing) {
+      return root.child(div().flex_none().px(18).pt(18).pb(14).child(header)).child(
+        h_flex()
+          .relative()
+          .flex_1()
+          .min_h(0)
+          .w_full()
+          .child(scrolled.flex_1().min_w(0))
+          .when(Boolean(pane), (el) => el.child(pane)),
+      );
+    }
+    return root.child(scrolled).when(Boolean(toast), (el) => el.child(toast));
   }
 }

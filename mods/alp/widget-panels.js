@@ -3,8 +3,9 @@
 // works out what they show; this file draws it.
 //
 // Mounting them (main.js does): draw `AddWidgetPanel(...)` or a `WidgetSettings`'s
-// `render(...)` at the dashboard's right edge while edit mode is on; both fill the height they
-// are given and are 340 px wide. `AddWidgetPanel` keeps nothing: which type is open and the search
+// `render(...)` in the edit pane at the right of Alp's content while edit mode is on; both fill
+// the pane, which gives them their width, border and height, and scroll their own body.
+// `AddWidgetPanel` keeps nothing: which type is open and the search
 // text are the caller's props. A `WidgetSettings` keeps the draft it edits, so keep the one you
 // made until Save or Cancel. `RenameField` goes in place of the widget's name in its title row.
 //
@@ -44,9 +45,6 @@ import {
   workspaceChoices,
 } from "./widget-edit.js";
 import { TYPES, canAdd, presetById, presetWidget, widgetName } from "./widget-schema.js";
-
-/** How wide both panels are. */
-const PANEL_W = 340;
 
 /** A deep copy of plain JSON data. */
 const copy = (value) => (value === undefined ? undefined : JSON.parse(JSON.stringify(value)));
@@ -439,8 +437,8 @@ function Section(t, title, children) {
 }
 
 /**
- * The frame both panels share: a column at the right edge, its header, a body that scrolls and a
- * footer.
+ * The frame both panels share: a column filling the edit pane, its header, a body that scrolls
+ * and a footer.
  * @param {object} t The theme.
  * @param {string} id A unique element id.
  * @param {object} header The header row.
@@ -451,12 +449,8 @@ function Section(t, title, children) {
 function PanelFrame(t, id, header, body, footer) {
   return v_flex()
     .id(id)
-    .flex_none()
-    .w(PANEL_W)
-    .h_full()
+    .size_full()
     .min_h(0)
-    .border_l_1()
-    .border_color(t.border)
     .bg(t.background)
     .child(
       h_flex().flex_none().px(14).pt(12).pb(10).gap(8).items_start().border_b_1().border_color(t.border).child(header),
@@ -1904,14 +1898,17 @@ export class WidgetSettings {
   /**
    * Draws the panel: the header, then (on All repos, when a workspace is needed) the Workspace
    * field first, Name, Source, Show, the size limits, and the footer with Change type…, Cancel
-   * and Save.
+   * and Save. Opened over Add widget, its header starts with a back arrow to it.
    * @param {{ id: string, t?: object, onSave(widget: object, cx: object): void, onCancel(cx: object): void,
-   *   onOpenFilter?(widget: object, cx: object): void }} props `onSave` gets the cleaned widget
-   *   (its size may have changed with its type: re-place it with dashboard-grid.js's `resize`);
-   *   `onOpenFilter` gets the draft as a widget, for the filter dialog (then call `takeSearch`).
+   *   onOpenFilter?(widget: object, cx: object): void, back?: string, onClose?(cx: object): void }} props
+   *   `onSave` gets the cleaned widget (its size may have changed with its type: re-place it with
+   *   dashboard-grid.js's `resize`); `onOpenFilter` gets the draft as a widget, for the filter
+   *   dialog (then call `takeSearch`). `back` names the panel under this one ("Add widget"): the
+   *   header then starts with a back arrow, which cancels like Cancel and Esc, and × calls
+   *   `onClose` (closing both) in place of `onCancel`.
    * @returns {object} The panel.
    */
-  render({ id, t = theme(), onSave, onCancel, onOpenFilter }) {
+  render({ id, t = theme(), onSave, onCancel, onOpenFilter, back, onClose }) {
     const type = this.draft.type;
     const spec = TYPES[type];
     const kind = this.kind();
@@ -1920,6 +1917,10 @@ export class WidgetSettings {
     const cancel = (cx) => {
       this.release(cx);
       onCancel?.(cx);
+    };
+    const close = (cx) => {
+      this.release(cx);
+      (back && onClose ? onClose : onCancel)?.(cx);
     };
     const save = (cx) => {
       const widget = this.widget();
@@ -1992,6 +1993,15 @@ export class WidgetSettings {
       .w_full()
       .gap(8)
       .items_start()
+      .when(Boolean(back), (el) =>
+        el.child(
+          IconButton(`${id}-back`, null, (cx) => cancel(cx), {
+            mark: div().text_size(14).child("←"),
+            tooltip: `Back to ${back}, without saving (Esc)`,
+            label: "Back",
+          }),
+        ),
+      )
       .child(
         v_flex()
           .flex_1()
@@ -2007,8 +2017,8 @@ export class WidgetSettings {
           ),
       )
       .child(
-        IconButton(`${id}-close`, ICONS.close, (cx) => cancel(cx), {
-          tooltip: "Close without saving (Esc)",
+        IconButton(`${id}-close`, ICONS.close, (cx) => close(cx), {
+          tooltip: back ? `Close, and ${back} with it, without saving` : "Close without saving (Esc)",
           label: "Close",
         }),
       );

@@ -149,8 +149,9 @@ in `alp-view`, shown from the pinned tab; it also opens as a tab with
     (quiet; packs the draft upward once with `pack()`, closing every gap), Reset to default
     (quiet; asks first in the bar: "Put back the layout Alp ships for this dashboard?", Keep
     editing | Reset to default), Cancel and Done (`accent`). Narrow, it takes two lines: "Editing
-    Overview · <scope>" and the undo note, then "Widen the tab to arrange side by side" (which
-    gives way first) and the buttons, without Tidy up and with Reset to default as "Reset"; edit
+    Overview · <scope>" and the undo note, then "Widen the tab to arrange side by side" ("Close
+    the panel or widen the tab to arrange side by side" when the edit pane is what makes it
+    narrow; it gives way first) and the buttons, without Tidy up and with Reset to default as "Reset"; edit
     mode only reorders there. Wide, placement is free (`dashboard-grid.js` with `{ free: true }`):
     a widget stays where it's dropped and gaps stay; a widget in its way is pushed down, and
     whatever that one then hits; shrinking or removing a widget leaves its room empty. Saved
@@ -166,8 +167,24 @@ in `alp-view`, shown from the pinned tab; it also opens as a tab with
     to what it shows (`contentRows`: a list's rows, a number's lines; up to 6). Keys, on the focused widget: Tab/⇧Tab, arrows move exactly a cell (into empty room
     too; a same-size neighbour that way swaps with it), ⇧+arrows resize, ⌫/Del
     remove, ↵ opens its settings, Esc cancels a drag, else closes the rename field, the
-    widget's settings, then Add widget. Add widget and a widget's settings open in a 300px
-    column right of the grid (above it when narrow); Add widget stays open while you add. A new
+    widget's settings, then Add widget. In edit mode the header stays over the page (it doesn't
+    scroll), and Add widget and a widget's settings open in the edit pane: a 340px column at the
+    right of Alp's content, from under the header to the bottom of the tab (a top and left
+    `border`, the top-left corner rounded, `background`), with its own scroll, so scrolling the
+    grid doesn't move it and the other way round. Beside the grid when the tab is 1000px or
+    wider; the grid takes the width left and is 4 columns only when that is 1000px or more.
+    Under 1000px the pane lies over the grid's right side, full height, with a shadow, and the
+    grid keeps its width. The pane shows one panel at a time: a widget's settings opened while
+    Add widget is open take its place, with a ← back arrow before "Widget settings" (back,
+    Cancel and Esc show Add widget again as it was; × closes both). Each Add widget type row
+    starts with a 52×34 sketch (DashToday's `.th`): lines for PR and Issue lists, table rows for
+    Repository list, a green progress bar over lines for Milestone, checkbox lines for Today, a
+    number over a coloured bar for Statistics and Count, a status dot over a run strip for
+    Action. Each preset has its own variation (Red default branches is a red bar, Waiting on CI
+    yellow dots, No milestone an empty bar), greyed with the preset when it can't be added, and
+    Blank an empty dashed frame with +; a preset's "Added ✓" or reason sits under its name.
+    The sketches are data (`widget-edit.js` `sketchOf`) drawn with divs. Add widget stays open
+    while you add. A new
     widget lands with `place()` (the first free spot its size fits, a gap included, else under
     everything; nothing else moves), and
     the tab scrolls it into view; one that needs a workspace (on All repos) or a search opens
