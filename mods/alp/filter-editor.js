@@ -73,9 +73,9 @@ export class FilterEditor {
    * Starts editing one filter, or a new one.
    * @param {string | null} id The filter, or null for a new one.
    * @param {{ stored: object[], config: object, returns?: "prs" | "issues" | "items", removing?: boolean,
-   *   from?: string | null }} options The stored filters and the settings (for Used by and the
+   *   from?: { viewId: string, scope: string, widgetId: string } | null }} options The stored filters and the settings (for Used by and the
    *   workspaces); for a new filter, its kind; `removing` opens at Remove's replace step; `from`
-   *   names the widget it was opened from ("this one" in Used by).
+   *   names the widget it was opened from (`{ viewId, scope, widgetId }`: "this one" in Used by).
    */
   constructor(id, { stored, config, returns = "issues", removing = false, from = null } = {}) {
     this.stored = stored ?? [];
@@ -558,7 +558,12 @@ export class FilterEditor {
             .bg(t.canvas)
             .children(
               rows.map((row, index) => {
-                const here = Boolean(this.from) && entries[index]?.widgetId === this.from;
+                const entry = entries[index];
+                const here =
+                  Boolean(this.from) &&
+                  entry?.widgetId === this.from.widgetId &&
+                  entry?.viewId === this.from.viewId &&
+                  entry?.scope === this.from.scope;
                 return h_flex()
                   .id(`${id}-used-${index}`)
                   .h(24)
@@ -784,6 +789,8 @@ export class FilterEditor {
     if (this.gone()) {
       body.push(div().text_size(12).text_color(t.dim).child("This filter was removed meanwhile."));
     } else {
+      // Remove's replace step goes first, where it is seen.
+      if (this.removing) body.push(this.replaceBox(t, id, onRemove));
       body.push(Field(t, "Name", this.text(t, id, "name", { highlight: this.isNew && !draft.name.trim() })));
       if (this.isNew) {
         body.push(
@@ -811,7 +818,6 @@ export class FilterEditor {
       }
       body.push(Section(t, "Search", [...this.searchFields(t, id), this.whereField(t, id)]));
       body.push(this.usedByField(t, id));
-      if (this.removing) body.push(this.replaceBox(t, id, onRemove));
     }
     if (this.message) {
       body.push(
@@ -821,56 +827,68 @@ export class FilterEditor {
           .child(this.message.text),
       );
     }
-    const footer = h_flex()
+    const footer = v_flex()
       .w_full()
       .gap(6)
-      .items_center()
-      .when(!this.isNew && !this.gone(), (el) =>
-        el.child(
-          h_flex()
-            .id(`${id}-remove`)
-            .flex_none()
-            .h(24)
-            .px(6)
-            .items_center()
-            .rounded(6)
-            .text_size(11.5)
-            .text_color(t.blocked)
-            .cursor_pointer()
-            .hover((style) => style.bg(t.hover))
-            .tooltip(count ? `Used by ${count}: asks for a replacement first` : "Remove it now")
-            .on_click((_event, cx) => {
-              cx.stop_propagation();
-              this.remove(onRemove, cx);
-            })
-            .child("Remove"),
-        ),
-      )
-      .when(edited, (el) =>
-        el.child(
-          Button(t, `${id}-reset`, "Reset to Alp's", (cx) => this.reset(onSave, cx), {
-            kind: "quiet",
-            tooltip: "Put this filter back as Alp ships it",
-          }),
-        ),
-      )
-      .child(div().flex_1())
-      .when(!this.isNew && !this.gone(), (el) =>
-        el.child(
-          Button(t, `${id}-dup`, "Duplicate and edit", (cx) => this.duplicate(onDuplicate, cx), {
-            kind: "quiet",
-            tooltip: this.from
-              ? "A copy of your own, with this widget moved onto it; the others stay"
-              : "A copy of your own; nothing moves onto it",
-          }),
-        ),
-      )
-      .child(Button(t, `${id}-cancel`, "Cancel", (cx) => onCancel?.(cx)))
       .child(
-        Button(t, `${id}-save`, this.isNew ? "Save filter" : saveLabel(count), (cx) => this.save(onSave, cx), {
-          kind: "primary",
-          tooltip: this.problem() ?? (changed ? "Save the filter" : "Nothing changed yet"),
-        }),
+        h_flex()
+          .w_full()
+          .gap(6)
+          .items_center()
+          .when(!this.isNew && !this.gone(), (el) =>
+            el.child(
+              h_flex()
+                .id(`${id}-remove`)
+                .flex_none()
+                .h(24)
+                .px(6)
+                .items_center()
+                .rounded(6)
+                .text_size(11.5)
+                .text_color(t.blocked)
+                .cursor_pointer()
+                .hover((style) => style.bg(t.hover))
+                .tooltip(count ? `Used by ${count}: asks for a replacement first` : "Remove it now")
+                .on_click((_event, cx) => {
+                  cx.stop_propagation();
+                  this.remove(onRemove, cx);
+                })
+                .child("Remove"),
+            ),
+          )
+          .when(edited, (el) =>
+            el.child(
+              Button(t, `${id}-reset`, "Reset to Alp's", (cx) => this.reset(onSave, cx), {
+                kind: "quiet",
+                tooltip: "Put this filter back as Alp ships it",
+              }),
+            ),
+          )
+          .child(div().flex_1())
+          .when(!this.isNew && !this.gone(), (el) =>
+            el.child(
+              Button(t, `${id}-dup`, "Duplicate and edit", (cx) => this.duplicate(onDuplicate, cx), {
+                kind: "quiet",
+                tooltip: this.from
+                  ? "A copy of your own, with this widget moved onto it; the others stay"
+                  : "A copy of your own; nothing moves onto it",
+              }),
+            ),
+          ),
+      )
+      .child(
+        h_flex()
+          .w_full()
+          .gap(6)
+          .items_center()
+          .child(div().flex_1())
+          .child(Button(t, `${id}-cancel`, "Cancel", (cx) => onCancel?.(cx)))
+          .child(
+            Button(t, `${id}-save`, this.isNew ? "Save filter" : saveLabel(count), (cx) => this.save(onSave, cx), {
+              kind: "primary",
+              tooltip: this.problem() ?? (changed ? "Save the filter" : "Nothing changed yet"),
+            }),
+          ),
       );
     const escape = (event, cx) => {
       if (event.key !== "escape") return;

@@ -3551,7 +3551,11 @@ export default class AlpView extends View {
     if (!edit?.settings) return;
     this.dropFilterEditor(cx);
     edit.filterEditor = {
-      editor: new FilterEditor(filterId, { stored: this.filters(), config: this.config, from: edit.settings.id }),
+      editor: new FilterEditor(filterId, {
+        stored: this.filters(),
+        config: this.config,
+        from: { viewId: edit.viewId, scope: edit.key, widgetId: edit.settings.id },
+      }),
     };
     cx.notify();
   }
