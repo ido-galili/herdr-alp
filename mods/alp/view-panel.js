@@ -17,7 +17,10 @@
 // (`filterStart`); hand what the dialog saved back through `takeFilter(filter)`. The Filter field's
 // picker lists the saved filters the layout can use, and + New filter… edits one in place: on
 // Create or Save, "Save as filter" hands the new stored list to `onSaveFilters(stored, cx)` to be
-// written, and the view points at it; "Use only here" keeps the search on the view.
+// written, and the view points at it; "Use only here" keeps the search on the view. "Edit filter"
+// beside the picker calls `onEditFilter(id, cx)`: open filter-editor.js's `FilterEditor` (it
+// writes the filter, for every widget and view on it), and hand what it saved back through
+// `takeFilters`, and the filter a Duplicate and edit made through `pickFilter`.
 //
 // Text fields: Herdr makes a text field's state only in an event handler, never in `render`. The
 // panel makes its fields in the constructor when that runs in a handler (a click on New view),
@@ -757,6 +760,7 @@ export class ViewPanel {
           },
         })
       : null;
+    const editable = label.kind === "filter" && !making && Boolean(this.handlers.onEditFilter);
     const fields = [
       Field(
         t,
@@ -778,6 +782,17 @@ export class ViewPanel {
                   dim: label.kind === "gone",
                   highlight: label.kind === "gone" || making,
                 }),
+              )
+              .when(editable, (el) =>
+                el.child(
+                  Button(
+                    t,
+                    `${id}-edit-filter`,
+                    "Edit filter",
+                    (cx) => this.handlers.onEditFilter(label.filter.id, cx),
+                    { kind: "quiet", tooltip: "Edit this filter: every widget and view on it changes" },
+                  ),
+                ),
               )
               .when(board && label.kind !== "default", (el) =>
                 el.child(
@@ -805,9 +820,11 @@ export class ViewPanel {
           hint:
             label.kind === "gone"
               ? "Pick a filter: the one this view had was removed."
-              : label.kind === "filter" && !making
-                ? "A saved filter: Settings › GitHub › Filters edits it, for every widget and view on it."
-                : null,
+              : editable
+                ? "A saved filter: Edit filter changes it for every widget and view on it."
+                : label.kind === "filter" && !making
+                  ? "A saved filter: Settings › GitHub › Filters edits it, for every widget and view on it."
+                  : null,
         },
       ),
     ];
@@ -1205,8 +1222,10 @@ export class ViewPanel {
    * and Cancel and Create view (or Save).
    * @param {{ id: string, t?: object, onCreate(view: object, options: { copyLayoutsFrom?: string }, cx: object): void,
    *   onSave(view: object, cx: object): void, onCancel(cx: object): void,
-   *   onOpenFilter(start: object, cx: object): void, onSaveFilters?(stored: object[], cx: object): void }} props
-   *   `onSaveFilters` writes the saved filters when Save as filter made one. `id` prefixes every element id
+   *   onOpenFilter(start: object, cx: object): void, onSaveFilters?(stored: object[], cx: object): void,
+   *   onEditFilter?(filterId: string, cx: object): void }} props
+   *   `onSaveFilters` writes the saved filters when Save as filter made one. `onEditFilter` opens
+   *   the filter editor on the saved filter picked (Edit filter shows only with it). `id` prefixes every element id
    *   (give it the copy's own id). `onCreate` gets a view without an id (the views model gives it
    *   one and makes its name unique), and `copyLayoutsFrom` when a Dashboard starts as a copy, so
    *   its layouts are copied too. `onSave` gets the whole view, its id kept. `onOpenFilter` gets

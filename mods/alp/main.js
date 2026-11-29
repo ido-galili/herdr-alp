@@ -2777,6 +2777,8 @@ export default class AlpView extends View {
                 onCancel: (cx) => this.closeViewPanel(cx),
                 onOpenFilter: (start, cx) => this.openPanelFilter(panel, start, cx),
                 onSaveFilters: (stored, cx) => this.saveFilters(stored, cx),
+                onEditFilter: (filterId, cx) =>
+                  this.openViewFilterEditor(filterId, panel.view?.id ?? null, cx, { panel }),
               }),
             ),
           ),
