@@ -214,8 +214,9 @@ const CACHE_VERSION = 4;
 const LAYOUT_STAMP_KEY = "alp.layoutStamp";
 
 /**
- * How wide the edit pane is, where Add widget and a widget's settings open: beside the grid, which
- * takes the width left (4 columns when that is `WIDE` or more), or over it on a narrow tab.
+ * How wide the edit pane is, where Add widget and a widget's settings open: beside the grid on a
+ * wide tab, or over it on a narrow one. The grid keeps the columns the tab's own width gives it, so
+ * opening the pane never rearranges the layout; it only gets narrower.
  */
 const PANE_WIDTH = 340;
 
@@ -3031,7 +3032,6 @@ export default class AlpView extends View {
       editing: Boolean(edit),
       wide,
       title: "Overview",
-      narrowHint: this.width >= WIDE ? "Close the panel or widen the tab to arrange side by side" : undefined,
       subtitle: ws ? ws.name : "All repos",
       renderWidget: (widget, size) => this.drawWidget(widget, size, scope, ctx),
       contentRows: (widget, { w }) => contentRows(widget, this.resultOf(widget, scope), w, ctx),
@@ -3268,8 +3268,8 @@ export default class AlpView extends View {
     // (`editPane`): the grid gets the width the pane leaves.
     const editing = this.tab === TABS.dashboard && Boolean(this.edit);
     const pane = editing ? this.editPane(t) : null;
-    const paneSide = pane && this.width >= WIDE ? PANE_WIDTH * (Number(settings().zoom) || 1) : 0;
-    const wide = this.width - paneSide >= WIDE;
+    // The tab's own width picks the columns: the pane narrows the grid but doesn't reflow it.
+    const wide = this.width >= WIDE;
     const config = this.config;
     const model = this.model;
     const root = v_flex()
