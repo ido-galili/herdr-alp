@@ -36,6 +36,7 @@ const {
   saveFilter,
   savedFilterId,
   sourceOf,
+  uniqueFilterName,
   usedBy,
   withSourceOf,
 } = await import("../mods/alp/filters.js");
@@ -480,6 +481,16 @@ test("an inline board filter whose text is a filter's id is no saved filter", ()
   const moved = removeFilter({ ...config, filters: own }, "inFlight", "f9");
   assert.deepEqual(moved.views.find((view) => view.id === "board").source, { filter: "f9" });
   assert.deepEqual(moved.views.find((view) => view.id === "own-rows").source, board("inFlight"));
+});
+
+test("a renamed filter's name is made unique, its own name aside", () => {
+  const all = allFilters([ESCALATIONS, { id: "f2", name: "Escalations 2", returns: "issues", query: "is:issue" }]);
+  assert.equal(uniqueFilterName(all, "Support", "f2"), "Support");
+  assert.equal(uniqueFilterName(all, "escalations", "mine"), "escalations 3", "in any case, past the 2 taken");
+  assert.equal(uniqueFilterName(all, "Escalations", "f2"), "Escalations 2", "f2's own name is free to it");
+  assert.equal(uniqueFilterName(all, "Escalations", "f3k9"), "Escalations", "its own name is free");
+  assert.equal(uniqueFilterName(all, "Your issues", "f2"), "Your issues 2", "Alp's names count too");
+  assert.equal(uniqueFilterName(all, "  ", "f2"), "Filter");
 });
 
 test("newFilterId and filterFromSource", () => {

@@ -39,7 +39,16 @@ import {
 import { DEFAULT_PRIORITY_FIELD } from "./defaults.js";
 import { FilterEditor } from "./filter-editor.js";
 import { RETURNS_LABELS, settingsRows, withStored } from "./filter-picker.js";
-import { duplicateFilter, filterById, removeFilter, restoreDefaultFilters, saveFilter, usedBy } from "./filters.js";
+import {
+  allFilters,
+  duplicateFilter,
+  filterById,
+  removeFilter,
+  restoreDefaultFilters,
+  saveFilter,
+  uniqueFilterName,
+  usedBy,
+} from "./filters.js";
 import { boardFields, discover, findClones, repoDetails, saveSettings } from "./settings-data.js";
 import { Chip, ICONS, Note, TextButton, Toggle, pressOnKey, statusColor, warningColor } from "./ui.js";
 import { BAR } from "./view-bar-model.js";
@@ -1759,7 +1768,8 @@ export class SettingsForm {
   }
 
   /**
-   * Saves the name typed in a row being renamed; an empty one changes nothing.
+   * Saves the name typed in a row being renamed, made unique among the filters (" 2" after a
+   * name another has); an empty one, or the name it has, changes nothing.
    * @param {object} cx The context.
    * @returns {void}
    */
@@ -1769,8 +1779,10 @@ export class SettingsForm {
     this.renamingFilter = null;
     const stored = this.storedFilters();
     const filter = filterById(stored, id);
-    const name = this.inputs.filterRename.value().trim();
-    if (!filter || !name || name === filter.name) return cx.notify();
+    const typed = this.inputs.filterRename.value().trim();
+    if (!filter || !typed || typed === filter.name) return cx.notify();
+    const name = uniqueFilterName(allFilters(stored), typed, id);
+    if (name === filter.name) return cx.notify();
     this.writeFilters(saveFilter(stored, { ...filter, name }), cx, { note: `Renamed to "${name}".`, undo: stored });
   }
 
