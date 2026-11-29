@@ -22,7 +22,8 @@ const TERMINAL_ICON = "mods/workspace-chrome/terminal.svg";
 const PIN_ICON = "mods/workspace-chrome/pin.svg";
 const CLOSE_ICON = "mods/workspace-chrome/x.svg";
 const EDIT_ICON = "mods/alp/pencil.svg";
-const SETTINGS_ICON = "mods/workspace-chrome/settings.svg";
+// Alp's gear: alp-chrome's, as the sidebar's Settings draws it.
+const SETTINGS_ICON = "mods/alp-chrome/settings.svg";
 /** What this tab remembers, in its own storage: the key hidden, grouping, and the repo filter. */
 const KEY_HIDDEN_KEY = "daypack.keyHidden";
 const GROUP_KEY = "daypack.groupByRepo";
@@ -33,8 +34,8 @@ const PR_STANDINGS = {
   MERGED: { text: "Merged", color: "done" },
   CLOSED: { text: "Closed", color: "dim" },
   APPROVED: { text: "Approved", color: "done" },
-  CHANGES_REQUESTED: { text: "Changes", color: "blocked", tooltip: "A reviewer asked for changes" },
-  REVIEW_REQUIRED: { text: "In Review", color: "muted" },
+  CHANGES_REQUESTED: { text: "Changes requested", color: "blocked", tooltip: "A reviewer asked for changes" },
+  REVIEW_REQUIRED: { text: "In review", color: "muted" },
 };
 const SESSION_STATUS_LABELS = { working: "working", blocked: "needs you", done: "done", idle: "idle" };
 const SECTIONS = [
@@ -266,7 +267,8 @@ export default class Daypack extends View {
   }
 
   /**
-   * A 22px icon button, as Alp draws one: an icon only, its words in the tooltip, a Tab stop
+   * A 24px icon button (radius 7), as Alp draws one (mods/alp/ui.js `Button` with `variant: "icon",
+   * size: "sm"`): an icon only, its words in the tooltip, a Tab stop
    * (Enter or Space presses it).
    * @param {Record<string, string>} t The theme.
    * @param {string} id A unique element id.
@@ -290,10 +292,10 @@ export default class Daypack extends View {
     return h_flex()
       .id(id)
       .flex_none()
-      .size(22)
+      .size(24)
       .items_center()
       .justify_center()
-      .rounded(5)
+      .rounded(7)
       .text_color(color ?? t.dim)
       .cursor_pointer()
       .when(faded, (el) => el.opacity(0.65))
@@ -360,10 +362,10 @@ export default class Daypack extends View {
     return h_flex()
       .id(`ds-session-${item.id}`)
       .flex_none()
-      .size(22)
+      .size(24)
       .items_center()
       .justify_center()
-      .rounded(5)
+      .rounded(7)
       .cursor_pointer()
       .hover((style) => style.bg(t.selected))
       .tooltip(`Claude tab ${tab.name} in ${space.name}: ${status}. Click to show it.`)
@@ -386,12 +388,13 @@ export default class Daypack extends View {
     if (item.kind !== "pr") return null;
     const standing = PR_STANDINGS[item.state === "OPEN" ? item.review : (item.state ?? item.review)];
     if (!standing) return null;
+    // Alp's chip (mods/alp/ui.js `Chip`): 20 high, 6 side padding, radius 5.
     const chip = h_flex()
       .flex_none()
-      .px(5)
-      .h(18)
+      .px(6)
+      .h(20)
       .items_center()
-      .rounded(4)
+      .rounded(5)
       .bg(t.hover)
       .text_size(11.5)
       .text_color(t[standing.color] ?? t.muted)
@@ -552,7 +555,8 @@ export default class Daypack extends View {
   }
 
   /**
-   * A small text button, as Alp's "Hide key".
+   * A small text button, as Alp's "Hide key" (mods/alp/ui.js `Button` with `variant: "text",
+   * size: "sm"`): 24 high, 8 side padding, radius 7, 11.5 px words, here in the accent.
    * @param {Record<string, string>} t The theme.
    * @param {string} id A unique element id.
    * @param {string} label The words.
@@ -564,10 +568,10 @@ export default class Daypack extends View {
     return h_flex()
       .id(id)
       .flex_none()
-      .h(20)
-      .px(6)
+      .h(24)
+      .px(8)
       .items_center()
-      .rounded(5)
+      .rounded(7)
       .text_size(11.5)
       .text_color(t.accent)
       .cursor_pointer()
@@ -662,14 +666,15 @@ export default class Daypack extends View {
       { key: "", title: "Todos", sub: "without a repo", count: open(items.filter((item) => !repoOf(item))) },
     ];
     const picked = rows.find((row) => row.key === this.filter)?.title ?? "All repos";
+    // Alp's dropdown trigger (mods/alp/ui.js `Dropdown`): 28 high, 10 side padding, radius 7.
     const trigger = h_flex()
       .id("daypack-filter")
       .flex_none()
-      .h(24)
-      .px(8)
-      .gap(6)
+      .h(28)
+      .px(10)
+      .gap(8)
       .items_center()
-      .rounded(6)
+      .rounded(7)
       .border_1()
       .border_color(this.menuOpen ? t.accent : t.border)
       .bg(t.background)
@@ -688,10 +693,10 @@ export default class Daypack extends View {
     if (!this.menuOpen) return trigger;
     const list = v_flex()
       .id("daypack-filter-list")
-      .mt(28)
+      .mt(32)
       .w(240)
       .p(4)
-      .gap(1)
+      .gap(2)
       .rounded(8)
       .border_1()
       .border_color(t.border)
@@ -705,8 +710,9 @@ export default class Daypack extends View {
         rows.map((row, index) =>
           h_flex()
             .id(`daypack-filter-row-${index}`)
+            .min_h(28)
             .px(8)
-            .py(4)
+            .py(5)
             .gap(8)
             .items_center()
             .rounded(5)
@@ -752,7 +758,7 @@ export default class Daypack extends View {
         Input.new(this.input)
           .h(28)
           .px(8)
-          .rounded(6)
+          .rounded(7)
           .border_1()
           .border_color(t.input)
           .bg(t.background)

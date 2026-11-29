@@ -50,7 +50,22 @@ import {
   usedBy,
 } from "./filters.js";
 import { boardFields, discover, findClones, repoDetails, saveSettings } from "./settings-data.js";
-import { Chip, ICONS, Note, TextButton, Toggle, pressOnKey, statusColor, warningColor } from "./ui.js";
+import {
+  Button,
+  CONTROL,
+  Chip,
+  Dropdown,
+  ICONS,
+  Menu,
+  MenuItem,
+  Note,
+  Pills,
+  TYPE,
+  Toggle,
+  pressOnKey,
+  statusColor,
+  warningColor,
+} from "./ui.js";
 import { BAR } from "./view-bar-model.js";
 import { UpdatesPage } from "./updates-view.js";
 import { LAYOUTS, missingStartingViews, normalizeViews, restoreDefaultViews } from "./views.js";
@@ -631,8 +646,12 @@ export class SettingsForm {
         .when(Boolean(options.configError), (el) =>
           el.child(
             h_flex().child(
-              TextButton("st-reset", "Start from the defaults", (cx) => options.onReset(cx), {
+              Button("st-reset", {
+                label: "Start from the defaults",
+                variant: "text",
+                size: "sm",
                 tooltip: "Edit fresh settings; Save keeps the broken file as settings.json.bak",
+                onPress: (cx) => options.onReset(cx),
               }),
             ),
           ),
@@ -682,11 +701,11 @@ export class SettingsForm {
       .id(id)
       .w_full()
       .flex_none()
-      .h(28)
+      .h(CONTROL.field)
       .px(10)
       .items_center()
       .rounded(7)
-      .text_size(12)
+      .text_size(TYPE.body)
       .bg(current ? t.selected : t.canvas)
       .text_color(current ? t.foreground : accent ? t.accent : t.muted)
       .cursor_pointer()
@@ -705,7 +724,8 @@ export class SettingsForm {
    * @returns {object} The list.
    */
   sideList(t) {
-    const group = (text) => div().px(10).pt(12).pb(4).text_size(11.5).font_semibold().text_color(t.dim).child(text);
+    const group = (text) =>
+      div().px(10).pt(12).pb(4).text_size(TYPE.small).font_semibold().text_color(t.dim).child(text);
     return v_flex()
       .id("st-side")
       .flex_none()
@@ -748,8 +768,12 @@ export class SettingsForm {
         h_flex()
           .px(4)
           .child(
-            TextButton("st-rediscover", "Reload choices", (cx) => this.rediscover(cx), {
+            Button("st-rediscover", {
+              label: "Reload choices",
+              variant: "text",
+              size: "sm",
               tooltip: "Read your repositories, boards and local clones again",
+              onPress: (cx) => this.rediscover(cx),
             }),
           ),
       );
@@ -769,7 +793,7 @@ export class SettingsForm {
     if (this.page === "updates") return this.updates.parts(t, this);
     return [
       this.pageTitle(t, "GitHub", [
-        Chip(this.discovery ? `signed in as ${this.discovery.login}` : "gh", { color: t.dim }),
+        Chip(this.discovery ? `Signed in as ${this.discovery.login}` : "gh", { color: t.dim }),
       ]),
       this.tabStrip(t, "github"),
       this.tabOf("github") === "folders"
@@ -809,7 +833,7 @@ export class SettingsForm {
             .items_center()
             .border_b_2()
             .border_color(active ? t.accent : "#00000000")
-            .text_size(12.5)
+            .text_size(TYPE.cardTitle)
             .font_medium()
             .cursor_pointer()
             .text_color(active ? t.foreground : t.muted)
@@ -843,7 +867,7 @@ export class SettingsForm {
     return h_flex()
       .gap(10)
       .items_center()
-      .child(div().text_size(15).font_semibold().text_color(t.foreground).child(text))
+      .child(div().text_size(TYPE.heading).font_semibold().text_color(t.foreground).child(text))
       .children(extras);
   }
 
@@ -870,7 +894,7 @@ export class SettingsForm {
       .child(
         div()
           .flex_none()
-          .text_size(12)
+          .text_size(TYPE.body)
           .text_color(changes ? warningColor(t) : t.dim)
           .child(changes ? `${counted(changes, "unsaved change")}` : idle),
       )
@@ -885,36 +909,22 @@ export class SettingsForm {
       .child(div().flex_1())
       .when(changes > 0, (el) =>
         el.child(
-          TextButton("st-revert", "Revert", (cx) => options.onRevert(cx), { tooltip: "Drop the unsaved changes" }),
+          Button("st-revert", {
+            label: "Revert",
+            variant: "quiet",
+            tooltip: "Drop the unsaved changes",
+            onPress: (cx) => options.onRevert(cx),
+          }),
         ),
       )
       .child(
-        this.primaryButton(t, "st-save", this.saving ? "Saving…" : "Save", changes > 0 && !this.saving, (cx) =>
-          this.save(cx),
-        ),
-      );
-  }
-
-  /** A filled button, dimmed while `enabled` is false. */
-  primaryButton(t, id, label, enabled, onClick) {
-    return h_flex()
-      .id(id)
-      .flex_none()
-      .px(14)
-      .h(28)
-      .items_center()
-      .rounded(6)
-      .text_size(12)
-      .font_semibold()
-      .bg(enabled ? t.accent : t.hover)
-      .text_color(enabled ? (t.accent_foreground ?? t.background) : t.dim)
-      .when(enabled, (el) =>
-        el.cursor_pointer().on_click((_event, cx) => {
-          cx.stop_propagation();
-          onClick(cx);
+        Button("st-save", {
+          label: this.saving ? "Saving…" : "Save",
+          variant: "primary",
+          disabled: !(changes > 0 && !this.saving),
+          onPress: (cx) => this.save(cx),
         }),
-      )
-      .child(label);
+      );
   }
 
   /**
@@ -931,27 +941,32 @@ export class SettingsForm {
       .min_w(0)
       .gap(12)
       .items_start()
-      .child(div().flex_none().w(150).pt(5).text_size(11.5).text_color(t.muted).child(label))
+      .child(div().flex_none().w(150).pt(6).text_size(TYPE.small).text_color(t.muted).child(label))
       .child(
         v_flex()
           .flex_1()
           .min_w(0)
           .gap(4)
           .child(control)
-          .when(Boolean(hint), (el) => el.child(div().text_size(11.5).text_color(t.dim).child(hint))),
+          .when(Boolean(hint), (el) => el.child(div().text_size(TYPE.small).text_color(t.dim).child(hint))),
       );
   }
 
-  /** A text field. */
+  /**
+   * A text field, as high as a dropdown's trigger and with its radius.
+   * @param {object} t The theme.
+   * @param {string} key The field's key in `FIELDS`.
+   * @returns {object} The field.
+   */
   text(t, key) {
     return Input.new(this.inputs[key])
-      .h(28)
+      .h(CONTROL.field)
       .px(8)
-      .rounded(6)
+      .rounded(7)
       .border_1()
       .border_color(t.input)
       .bg(t.background)
-      .text_size(12)
+      .text_size(TYPE.body)
       .text_color(t.foreground);
   }
 
@@ -962,205 +977,86 @@ export class SettingsForm {
    * @returns {object} The heading.
    */
   heading(t, text) {
-    return div().pt(8).text_size(11.5).font_semibold().text_color(t.dim).child(text);
+    return div().pt(8).text_size(TYPE.small).font_semibold().text_color(t.dim).child(text);
   }
 
   /**
-   * A row of pills, one of them picked. `options`: `[{ value, label, tooltip? }]`.
-   * @param {object} t The theme.
-   * @param {string} id A unique element id prefix.
-   * @param {object[]} options The pills.
-   * @param {string} current The picked value.
-   * @param {Function} onPick Called with the new value.
-   * @returns {object} The row.
-   */
-  pills(t, id, options, current, onPick) {
-    return h_flex()
-      .flex_wrap()
-      .gap(4)
-      .children(
-        options.map((option, index) => {
-          const picked = option.value === current;
-          const pill = h_flex()
-            .id(`${id}-${index}`)
-            .px(8)
-            .h(22)
-            .items_center()
-            .rounded(6)
-            .border_1()
-            .border_color(picked ? t.accent : t.border)
-            .bg(picked ? t.selected : t.background)
-            .text_size(11.5)
-            .text_color(picked ? t.foreground : t.dim)
-            .cursor_pointer()
-            .hover((style) => style.text_color(t.foreground))
-            .on_click((_event, cx) => {
-              cx.stop_propagation();
-              onPick(option.value, cx);
-            })
-            .child(option.label);
-          return option.tooltip ? pill.tooltip(option.tooltip) : pill;
-        }),
-      );
-  }
-
-  /** A 14px checkbox. */
-  check(t, id, checked, onToggle, { disabled = false, tooltip } = {}) {
-    const box = h_flex()
-      .id(id)
-      .flex_none()
-      .size(14)
-      .items_center()
-      .justify_center()
-      .rounded(4)
-      .border_1()
-      .border_color(checked ? t.accent : t.input)
-      .bg(checked ? t.accent : t.background)
-      .when(!disabled, (el) =>
-        el.cursor_pointer().on_click((_event, cx) => {
-          cx.stop_propagation();
-          onToggle(cx);
-        }),
-      )
-      .when(checked, (el) => el.child(div().text_size(10).text_color(t.background).child("✓")));
-    return tooltip ? box.tooltip(tooltip) : box;
-  }
-
-  /**
-   * A dropdown's open list. It never scrolls on its own, so it cannot fight the page's scroll:
-   * it shows the first PICKER_ROWS matches of the filter, and says how many more there are.
-   * @param {object} t The theme.
-   * @param {string} key The dropdown's key, for row ids.
+   * What a picker's open list shows: the options matching the find field (by label and note),
+   * the first PICKER_ROWS of them, with the find field over them and "N more" under them. The
+   * list never scrolls on its own, so it cannot fight the page's scroll.
    * @param {{ value: any, label: string, sub?: string }[]} options Every option.
-   * @param {(option: object, index: number) => object} row Draws one option's row.
-   * @param {object[]} [footer] Elements under the rows, such as a Done button.
-   * @returns {object}
+   * @returns {{ shown: object[], header: object[], footer: object[] }} The options to list, as
+   *   `Dropdown` options (`sub` as the hint on the right), and what goes over and under them.
    */
-  optionList(t, key, options, row, footer = []) {
+  pickerRows(options) {
+    const t = theme();
     const filter = this.inputs.filter.value().trim().toLowerCase();
     const matching = options.filter(
       (option) => !filter || `${option.label} ${option.sub ?? ""}`.toLowerCase().includes(filter),
     );
     const more = matching.length - PICKER_ROWS;
-    return v_flex()
-      .id(`pk-list-${key}`)
-      .w_full()
-      .p(4)
-      .gap(2)
-      .rounded(6)
-      .border_1()
-      .border_color(t.border)
-      .bg(t.background)
-      .when(options.length > PICKER_ROWS, (el) => el.child(this.text(t, "filter")))
-      .when(!matching.length, (el) => el.child(div().px(6).py(4).child(Note("Nothing matches."))))
-      .children(matching.slice(0, PICKER_ROWS).map(row))
-      .when(more > 0, (el) =>
-        el.child(
-          div()
-            .px(6)
-            .py(4)
-            .child(Note(`${more} more: type to narrow the list.`)),
-        ),
-      )
-      .when(footer.length > 0, (el) => el.child(h_flex().pt(2).gap(6).children(footer)));
+    const footer = [];
+    if (!matching.length) footer.push(div().px(8).py(4).child(Note("Nothing matches.")));
+    if (more > 0)
+      footer.push(
+        div()
+          .px(8)
+          .py(4)
+          .child(Note(`${more} more: type to narrow the list.`)),
+      );
+    return {
+      shown: matching
+        .slice(0, PICKER_ROWS)
+        .map((option) => ({ value: option.value, label: option.label, hint: option.sub || undefined })),
+      header: options.length > PICKER_ROWS ? [div().pb(2).child(this.text(t, "filter"))] : [],
+      footer,
+    };
   }
 
   /**
-   * One option row in a dropdown's list: an optional lead (a checkbox), the label, its note.
-   * @param {object} t The theme.
-   * @param {string} id A unique element id.
-   * @param {object} option The option: its label, and an optional note in `sub`.
-   * @param {{ lead?: object, accent?: boolean, onClick: Function }} row Its lead, whether it is in the accent color, and what a click does.
-   * @returns {object} The row.
+   * Opens or closes a picker, clearing its find field: a Dropdown's `onOpenChange`.
+   * @param {string} key The picker's key.
+   * @param {boolean} open Whether it opens.
+   * @returns {void}
    */
-  optionRow(t, id, option, { lead, accent = false, onClick }) {
-    return h_flex()
-      .id(id)
-      .w_full()
-      .flex_none()
-      .h(26)
-      .px(6)
-      .gap(8)
-      .items_center()
-      .rounded(5)
-      .text_size(12)
-      .cursor_pointer()
-      .text_color(accent ? t.accent : t.foreground)
-      .hover((style) => style.bg(t.hover))
-      .on_click((_event, cx) => {
-        cx.stop_propagation();
-        onClick(cx);
-      })
-      .when(Boolean(lead), (el) => el.child(lead))
-      .child(div().flex_1().min_w(0).truncate().child(option.label))
-      .when(Boolean(option.sub), (el) =>
-        el.child(div().flex_none().text_size(11.5).text_color(t.dim).child(option.sub)),
-      );
-  }
-
-  /** A dropdown's trigger: the shown text and an arrow, accented while open. */
-  trigger(t, key, text, { dim = false, width } = {}) {
-    const open = this.open === key;
-    return h_flex()
-      .id(`pk-${key}`)
-      .when(!width, (el) => el.w_full())
-      .when(Boolean(width), (el) => el.w(width))
-      .h(28)
-      .px(8)
-      .gap(6)
-      .items_center()
-      .rounded(6)
-      .border_1()
-      .border_color(open ? t.accent : t.input)
-      .bg(t.background)
-      .cursor_pointer()
-      .on_click((_event, cx) => this.togglePicker(key, cx))
-      .child(
-        div()
-          .flex_1()
-          .min_w(0)
-          .truncate()
-          .text_size(12)
-          .text_color(dim ? t.dim : t.foreground)
-          .child(text),
-      )
-      .child(
-        div()
-          .text_size(10)
-          .text_color(t.dim)
-          .child(open ? "▲" : "▼"),
-      );
+  setPicker(key, open) {
+    this.open = open ? key : null;
+    this.inputs.filter.set_value("");
   }
 
   /**
-   * A dropdown: the current choice, and under it the options while open, with a filter when
-   * there are many. `options`: `[{ value, label, sub? }]`; a null value is "none".
+   * A dropdown (`Dropdown`, the Workspace switch's look) that opens in place under its trigger:
+   * the current choice, and the options while open, with a find field when there are many.
+   * `options`: `[{ value, label, sub? }]`; a null value is "none".
+   * @param {object} t The theme.
+   * @param {string} key The dropdown's key: `open` holds it while open.
+   * @param {any} current The picked value.
+   * @param {{ value: any, label: string, sub?: string }[]} options Every option.
+   * @param {(value: any, cx: object) => void} onPick Called with the picked value.
+   * @param {{ placeholder?: string }} [options] The trigger's words with nothing picked.
+   * @returns {object} The dropdown.
    */
   picker(t, key, current, options, onPick, { placeholder = "Choose…" } = {}) {
     const chosen = options.find((option) => JSON.stringify(option.value) === JSON.stringify(current));
-    const label = chosen ? `${chosen.label}${chosen.sub ? `  ·  ${chosen.sub}` : ""}` : placeholder;
-    return v_flex()
-      .w_full()
-      .gap(4)
-      .child(this.trigger(t, key, label, { dim: !chosen }))
-      .when(this.open === key, (el) =>
-        el.child(
-          this.optionList(t, key, options, (option, index) =>
-            this.optionRow(t, `pk-${key}-${index}`, option, {
-              accent: option === chosen,
-              onClick: (cx) => {
-                this.open = null;
-                onPick(option.value, cx);
-                cx.notify();
-              },
-            }),
-          ),
-        ),
-      );
+    const { shown, header, footer } = this.pickerRows(options);
+    return Dropdown(`pk-${key}`, {
+      options: shown,
+      value: chosen ? chosen.value : undefined,
+      label: chosen ? `${chosen.label}${chosen.sub ? `  ·  ${chosen.sub}` : ""}` : undefined,
+      placeholder,
+      open: this.open === key,
+      onOpenChange: (open) => this.setPicker(key, open),
+      onPick: (value, cx) => onPick(value, cx),
+      inline: true,
+      fill: true,
+      header,
+      footer,
+    });
   }
 
   /**
-   * A dropdown with a checkbox per option. It stays open while you tick, until Done.
+   * A dropdown with a checkbox per option (`Dropdown` with `multiple`). It stays open while you
+   * tick, until Done.
    * @param {object} t The theme.
    * @param {string} key The dropdown's key.
    * @param {string} label The trigger's text.
@@ -1170,66 +1066,53 @@ export class SettingsForm {
    * @returns {object}
    */
   multiPicker(t, key, label, options, isChecked, onToggle) {
-    return v_flex()
-      .w_full()
-      .gap(4)
-      .child(this.trigger(t, key, label, { dim: true, width: 220 }))
-      .when(this.open === key, (el) =>
-        el.child(
-          this.optionList(
-            t,
-            key,
-            options,
-            (option, index) =>
-              this.optionRow(t, `pk-${key}-${index}`, option, {
-                lead: this.check(t, `pk-${key}-check-${index}`, isChecked(option.value), (cx) => {
-                  onToggle(option.value, cx);
-                  cx.notify();
-                }),
-                onClick: (cx) => {
-                  onToggle(option.value, cx);
-                  cx.notify();
-                },
-              }),
-            [TextButton(`pk-${key}-done`, "Done", (cx) => this.togglePicker(key, cx))],
+    const { shown, header, footer } = this.pickerRows(options);
+    return Dropdown(`pk-${key}`, {
+      options: shown,
+      value: options.filter((option) => isChecked(option.value)).map((option) => option.value),
+      multiple: true,
+      label,
+      open: this.open === key,
+      onOpenChange: (open) => this.setPicker(key, open),
+      onPick: (value, cx) => onToggle(value, cx),
+      inline: true,
+      width: 220,
+      header,
+      footer: [
+        ...footer,
+        h_flex()
+          .pt(2)
+          .child(
+            Button(`pk-${key}-done`, {
+              label: "Done",
+              variant: "text",
+              size: "sm",
+              onPress: (cx) => this.togglePicker(key, cx),
+            }),
           ),
-        ),
-      );
+      ],
+    });
   }
 
-  /** A chip with a × that removes it. */
+  /**
+   * A chip with a × that removes it.
+   * @param {object} t The theme.
+   * @param {string} id A unique element id.
+   * @param {string} label The chip's words.
+   * @param {(cx: object) => void} onRemove Called when the × is pressed.
+   * @param {string} [tooltip] Words shown on hover.
+   * @returns {object} The chip.
+   */
   removableChip(t, id, label, onRemove, tooltip) {
-    const chip = h_flex()
-      .id(id)
-      .flex_none()
-      .h(22)
-      .pl(8)
-      .pr(2)
-      .gap(2)
-      .items_center()
-      .rounded(6)
-      .bg(t.hover)
-      .text_size(11.5)
-      .text_color(t.foreground)
-      .child(label)
-      .child(
-        h_flex()
-          .id(`${id}-x`)
-          .size(18)
-          .items_center()
-          .justify_center()
-          .rounded(4)
-          .text_color(t.dim)
-          .cursor_pointer()
-          .hover((style) => style.bg(t.selected).text_color(t.foreground))
-          .on_click((_event, cx) => {
-            cx.stop_propagation();
-            onRemove(cx);
-            cx.notify();
-          })
-          .child("×"),
-      );
-    return tooltip ? chip.tooltip(tooltip) : chip;
+    return Chip(label, {
+      id,
+      tooltip,
+      color: t.foreground,
+      onRemove: (cx) => {
+        onRemove(cx);
+        cx.notify();
+      },
+    });
   }
 
   // --- account ---------------------------------------------------------------------------------
@@ -1307,7 +1190,9 @@ export class SettingsForm {
     );
     return v_flex()
       .gap(8)
-      .when(!picked && chosen.length > 0, (el) => el.child(div().text_size(11.5).text_color(t.dim).child("Left out")))
+      .when(!picked && chosen.length > 0, (el) =>
+        el.child(div().text_size(TYPE.small).text_color(t.dim).child("Left out")),
+      )
       .when(chips.length > 0, (el) => el.child(h_flex().flex_wrap().gap(6).children(chips)))
       .when(picked && !chips.length, (el) => el.child(Note("No repositories picked yet.")))
       .child(
@@ -1354,49 +1239,60 @@ export class SettingsForm {
     return h_flex()
       .id(`st-folder-row-${repo}`)
       .w_full()
-      .h(28)
+      .h(CONTROL.row)
       .px(6)
       .gap(10)
       .items_center()
       .rounded(6)
       .hover((style) => style.bg(t.hover))
       .when(named, (el) =>
-        el.child(div().w(260).flex_none().truncate().text_size(12).text_color(t.foreground).child(repo)),
+        el.child(div().w(260).flex_none().truncate().text_size(TYPE.body).text_color(t.foreground).child(repo)),
       )
       .child(
         div()
           .flex_1()
           .min_w(0)
           .truncate()
-          .text_size(11.5)
+          .text_size(TYPE.small)
           .text_color(folder ? t.muted : t.dim)
           .child(folder ?? `found ${found}`),
       )
       .when(Boolean(found), (el) =>
         el.child(
-          TextButton(
-            `st-use-${repo}`,
-            "Use",
-            (cx) => {
+          Button(`st-use-${repo}`, {
+            label: "Use",
+            variant: "text",
+            size: "sm",
+            tooltip: "A local clone of this repository",
+            onPress: (cx) => {
               account.folders[repo] = found;
               cx.notify();
             },
-            { tooltip: "A local clone of this repository" },
-          ),
+          }),
         ),
       )
       .when(Boolean(folder), (el) =>
-        el.child(TextButton(`st-change-${repo}`, "Change", (cx) => this.chooseFolder(repo, cx))).child(
-          TextButton(
-            `st-forget-${repo}`,
-            "×",
-            (cx) => {
-              delete account.folders[repo];
-              cx.notify();
-            },
-            { tooltip: "Forget this folder" },
+        el
+          .child(
+            Button(`st-change-${repo}`, {
+              label: "Change",
+              variant: "text",
+              size: "sm",
+              onPress: (cx) => this.chooseFolder(repo, cx),
+            }),
+          )
+          .child(
+            Button(`st-forget-${repo}`, {
+              variant: "icon",
+              size: "sm",
+              icon: ICONS.close,
+              tooltip: "Forget this folder",
+              onPress: (cx) => {
+                delete account.folders[repo];
+                cx.notify();
+              },
+            }),
           ),
-        ),
       );
   }
 
@@ -1420,9 +1316,14 @@ export class SettingsForm {
       .when(suggestions.length > 1, (el) =>
         el.child(
           h_flex().child(
-            TextButton("st-use-all", `Use all ${suggestions.length} found`, (cx) => {
-              for (const [repo, folder] of suggestions) account.folders[repo] = folder;
-              cx.notify();
+            Button("st-use-all", {
+              label: `Use all ${suggestions.length} found`,
+              variant: "text",
+              size: "sm",
+              onPress: (cx) => {
+                for (const [repo, folder] of suggestions) account.folders[repo] = folder;
+                cx.notify();
+              },
             }),
           ),
         ),
@@ -1465,8 +1366,7 @@ export class SettingsForm {
                 .gap(10)
                 .items_center()
                 .child(
-                  this.pills(
-                    t,
+                  Pills(
                     "st-scope-mode",
                     [
                       {
@@ -1521,12 +1421,17 @@ export class SettingsForm {
       .child(this.field(t, "On a PR", this.text(t, "prPrompt")))
       .child(
         h_flex().child(
-          TextButton("st-default-prompts", "Use the default prompts", (cx) => {
-            account.launch.issue = DEFAULT_ISSUE_PROMPT;
-            account.launch.pr = DEFAULT_PR_PROMPT;
-            this.inputs.issuePrompt.set_value(DEFAULT_ISSUE_PROMPT);
-            this.inputs.prPrompt.set_value(DEFAULT_PR_PROMPT);
-            cx.notify();
+          Button("st-default-prompts", {
+            label: "Use the default prompts",
+            variant: "text",
+            size: "sm",
+            onPress: (cx) => {
+              account.launch.issue = DEFAULT_ISSUE_PROMPT;
+              account.launch.pr = DEFAULT_PR_PROMPT;
+              this.inputs.issuePrompt.set_value(DEFAULT_ISSUE_PROMPT);
+              this.inputs.prPrompt.set_value(DEFAULT_PR_PROMPT);
+              cx.notify();
+            },
           }),
         ),
       );
@@ -1552,7 +1457,7 @@ export class SettingsForm {
         .flex()
         .items_center()
         .justify_center()
-        .text_size(13)
+        .text_size(TYPE.subheading)
         .text_color(t.muted)
         .cursor_pointer()
         .hover((style) => style.bg(t.hover).text_color(t.foreground))
@@ -1563,24 +1468,24 @@ export class SettingsForm {
       .child(
         NumberInput.new(this.inputs.autoSaveDelay)
           .w(140)
-          .h(28)
-          .rounded(6)
+          .h(CONTROL.field)
+          .rounded(7)
           .border_1()
           .border_color(t.input)
           .bg(t.background)
-          .text_size(12)
+          .text_size(TYPE.body)
           .text_color(t.foreground)
           .decrement_button(step("−"))
           .increment_button(step("+")),
       )
-      .child(div().text_size(12).text_color(t.muted).child("ms"));
+      .child(div().text_size(TYPE.body).text_color(t.muted).child("ms"));
     return v_flex()
       .gap(10)
       .child(
         this.field(
           t,
           "Auto save",
-          this.pills(t, "st-autosave", AUTO_SAVE_CHOICES, files.autoSave, (value, cx) => {
+          Pills("st-autosave", AUTO_SAVE_CHOICES, files.autoSave, (value, cx) => {
             files.autoSave = value;
             cx.notify();
           }),
@@ -1625,15 +1530,17 @@ export class SettingsForm {
             .flex_none()
             .text_color(t.muted),
         )
-        .child(div().flex_1().min_w(0).truncate().text_size(12.5).text_color(t.foreground).child(view.name))
+        .child(div().flex_1().min_w(0).truncate().text_size(TYPE.cardTitle).text_color(t.foreground).child(view.name))
         .when(!savedIds.has(view.id), (el) =>
-          el.child(div().flex_none().text_size(11.5).text_color(warningColor(t)).child("restored · not saved yet")),
+          el.child(
+            div().flex_none().text_size(TYPE.small).text_color(warningColor(t)).child("restored · not saved yet"),
+          ),
         )
         .child(
           div()
             .flex_none()
             .w(90)
-            .text_size(11.5)
+            .text_size(TYPE.small)
             .text_color(t.dim)
             .child(LAYOUTS[view.layout]?.label ?? view.layout),
         );
@@ -1648,7 +1555,7 @@ export class SettingsForm {
       .gap(12)
       .child(
         div()
-          .text_size(12)
+          .text_size(TYPE.body)
           .text_color(t.muted)
           .child(
             "The tabs in Alp's header, in their order. Add, rename, reorder and delete them in the header: New view, and each view's ▾ menu. Those changes save at once.",
@@ -1662,12 +1569,16 @@ export class SettingsForm {
           .gap(12)
           .items_center()
           .child(
-            this.primaryButton(t, "st-views-restore", "Restore default views", missing.length > 0, (cx) => restore(cx)),
+            Button("st-views-restore", {
+              label: "Restore default views",
+              disabled: !missing.length,
+              onPress: (cx) => restore(cx),
+            }),
           )
           .child(
             div()
               .min_w(0)
-              .text_size(11.5)
+              .text_size(TYPE.small)
               .text_color(t.dim)
               .child(
                 missing.length
@@ -1841,11 +1752,24 @@ export class SettingsForm {
       .when(renaming, (el) =>
         el
           .child(div().flex_1().min_w(0).child(this.text(t, "filterRename")))
-          .child(TextButton(`${key}-rn-save`, "Save", (cx) => this.commitRename(cx)))
           .child(
-            TextButton(`${key}-rn-cancel`, "Cancel", (cx) => {
-              this.renamingFilter = null;
-              cx.notify();
+            Button(`${key}-rn-save`, {
+              label: "Save",
+              variant: "text",
+              size: "sm",
+              color: t.accent,
+              onPress: (cx) => this.commitRename(cx),
+            }),
+          )
+          .child(
+            Button(`${key}-rn-cancel`, {
+              label: "Cancel",
+              variant: "text",
+              size: "sm",
+              onPress: (cx) => {
+                this.renamingFilter = null;
+                cx.notify();
+              },
             }),
           ),
       )
@@ -1858,33 +1782,40 @@ export class SettingsForm {
               .gap(6)
               .items_center()
               .when(row.builtin, (inner) => inner.child(svg(ICONS.lock).size(10).flex_none().text_color(t.dim)))
-              .child(div().min_w(0).truncate().text_size(12.5).text_color(t.foreground).child(row.name))
+              .child(div().min_w(0).truncate().text_size(TYPE.cardTitle).text_color(t.foreground).child(row.name))
               .when(row.edited, (inner) =>
-                inner.child(div().flex_none().text_size(11.5).text_color(warningColor(t)).child("· edited")),
+                inner.child(div().flex_none().text_size(TYPE.small).text_color(warningColor(t)).child("· edited")),
               ),
           )
           .child(
             div()
               .flex_none()
               .w(110)
-              .text_size(11.5)
+              .text_size(TYPE.small)
               .text_color(row.used ? t.muted : t.dim)
               .child(row.usedLabel),
           )
           .child(
-            TextButton(`${key}-edit`, "Edit", (cx) => this.openFilterEditor(row.id, cx), {
+            Button(`${key}-edit`, {
+              label: "Edit",
+              variant: "text",
+              size: "sm",
               tooltip: "Edit this filter",
+              onPress: (cx) => this.openFilterEditor(row.id, cx),
             }),
           )
           .child(
-            TextButton(`${key}-more`, "⋯", (cx) => this.togglePicker(menuKey, cx), {
+            Button(`${key}-more`, {
+              label: "⋯",
+              variant: "text",
+              size: "sm",
+              lit: this.open === menuKey,
               tooltip: "Rename, Duplicate, Remove",
+              onPress: (cx) => this.togglePicker(menuKey, cx),
             }),
           ),
       );
     if (this.open !== menuKey) return line;
-    const option = (name, label, onClick, accent = false) =>
-      this.optionRow(t, `${key}-${name}`, { label }, { onClick, accent });
     return v_flex()
       .w_full()
       .gap(2)
@@ -1894,28 +1825,28 @@ export class SettingsForm {
           .w_full()
           .justify_end()
           .child(
-            v_flex()
-              .w(180)
-              .p(4)
-              .gap(2)
-              .rounded(6)
-              .border_1()
-              .border_color(t.border)
-              .bg(t.background)
-              .child(option("rename", "Rename", (cx) => this.startRename(row, cx)))
-              .child(
-                option("dup", "Duplicate", (cx) => {
-                  this.open = null;
-                  const stored = this.storedFilters();
-                  const made = duplicateFilter(stored, row.id, `${row.name} (copy)`);
-                  if (made) this.writeFilters(made.stored, cx, { note: `Made "${row.name} (copy)".`, undo: stored });
+            Menu(
+              `${key}-menu`,
+              [
+                MenuItem(`${key}-rename`, { label: "Rename", onPress: (cx) => this.startRename(row, cx) }),
+                MenuItem(`${key}-dup`, {
+                  label: "Duplicate",
+                  onPress: (cx) => {
+                    this.open = null;
+                    const stored = this.storedFilters();
+                    const made = duplicateFilter(stored, row.id, `${row.name} (copy)`);
+                    if (made) this.writeFilters(made.stored, cx, { note: `Made "${row.name} (copy)".`, undo: stored });
+                  },
                 }),
-              )
-              .child(
-                option("remove", row.used ? "Remove… (asks for a replacement)" : "Remove", (cx) =>
-                  this.removeFilterRow(row, cx),
-                ),
-              ),
+                MenuItem(`${key}-remove`, {
+                  label: row.used ? "Remove…" : "Remove",
+                  hint: row.used ? "asks for a replacement" : undefined,
+                  tone: "danger",
+                  onPress: (cx) => this.removeFilterRow(row, cx),
+                }),
+              ],
+              { width: 260, floating: false },
+            ),
           ),
       );
   }
@@ -1978,7 +1909,7 @@ export class SettingsForm {
       .gap(12)
       .child(
         div()
-          .text_size(12)
+          .text_size(TYPE.body)
           .text_color(t.muted)
           .child(
             "What your widgets, Table views and Board views show. Editing a filter changes every widget that uses it; Duplicate makes one of your own. Changes here save at once.",
@@ -1990,25 +1921,33 @@ export class SettingsForm {
           .items_center()
           .child(div().w(240).child(this.text(t, "filterFind")))
           .child(
-            TextButton("st-flt-new", "+ New filter", (cx) => this.openFilterEditor(null, cx), {
+            Button("st-flt-new", {
+              label: "+ New filter",
+              variant: "text",
+              color: t.accent,
               tooltip: "A filter of your own, for any widget or view",
+              onPress: (cx) => this.openFilterEditor(null, cx),
             }),
           )
           .child(div().flex_1())
           .child(
-            this.primaryButton(t, "st-flt-restore", "Restore default filters", restorable > 0, (cx) => {
-              const before = this.storedFilters();
-              this.writeFilters(restoreDefaultFilters(before), cx, {
-                note: "Alp's filters are back as they ship.",
-                undo: before,
-              });
+            Button("st-flt-restore", {
+              label: "Restore default filters",
+              disabled: !(restorable > 0),
+              onPress: (cx) => {
+                const before = this.storedFilters();
+                this.writeFilters(restoreDefaultFilters(before), cx, {
+                  note: "Alp's filters are back as they ship.",
+                  undo: before,
+                });
+              },
             }),
           ),
       )
       .when(restorable > 0, (el) =>
         el.child(
           div()
-            .text_size(11.5)
+            .text_size(TYPE.small)
             .text_color(t.dim)
             .child(
               `Restore default filters ${[
@@ -2028,9 +1967,15 @@ export class SettingsForm {
             .child(Note(this.filterNote.text, this.filterNote.error ? t.blocked : t.done))
             .when(Boolean(this.filterNote.undo), (row) =>
               row.child(
-                TextButton("st-flt-undo", "Undo", (cx) => {
-                  const undo = this.filterNote.undo;
-                  this.writeFilters(undo, cx, { note: "Undone." });
+                Button("st-flt-undo", {
+                  label: "Undo",
+                  variant: "text",
+                  size: "sm",
+                  color: t.accent,
+                  onPress: (cx) => {
+                    const undo = this.filterNote.undo;
+                    this.writeFilters(undo, cx, { note: "Undone." });
+                  },
                 }),
               ),
             ),
@@ -2046,7 +1991,7 @@ export class SettingsForm {
       )
       .child(
         div()
-          .text_size(11.5)
+          .text_size(TYPE.small)
           .text_color(t.dim)
           .child(
             `${RETURNS_LABELS.prs} filters feed PR lists, ${RETURNS_LABELS.issues.toLowerCase()} filters issue lists, Board filters Board views; Count and Statistics cards and Table views take more than one kind.`,
@@ -2075,21 +2020,12 @@ export class SettingsForm {
       h_flex()
         .pt(6)
         .child(
-          h_flex()
-            .id("st-ws-remove")
-            .h(24)
-            .px(6)
-            .items_center()
-            .rounded(5)
-            .text_size(12)
-            .text_color(t.blocked)
-            .cursor_pointer()
-            .hover((style) => style.bg(t.hover))
-            .on_click((_event, cx) => {
-              cx.stop_propagation();
-              this.removeWorkspace(cx);
-            })
-            .child(this.removeArmed ? "Click again to remove this workspace" : "Remove this workspace"),
+          Button("st-ws-remove", {
+            label: this.removeArmed ? "Click again to remove this workspace" : "Remove this workspace",
+            variant: "text",
+            color: t.blocked,
+            onPress: (cx) => this.removeWorkspace(cx),
+          }),
         ),
     ];
   }
@@ -2215,8 +2151,15 @@ export class SettingsForm {
     return h_flex()
       .gap(10)
       .items_center()
-      .child(div().text_size(11.5).text_color(t.dim).child("None: Claude tabs open in the space's folder"))
-      .child(TextButton(`st-ws-folder-${repo}`, "Choose…", (cx) => this.chooseFolder(repo, cx)));
+      .child(div().text_size(TYPE.small).text_color(t.dim).child("None: Claude tabs open in the space's folder"))
+      .child(
+        Button(`st-ws-folder-${repo}`, {
+          label: "Choose…",
+          variant: "text",
+          size: "sm",
+          onPress: (cx) => this.chooseFolder(repo, cx),
+        }),
+      );
   }
 
   /**
@@ -2243,17 +2186,15 @@ export class SettingsForm {
       .flex_wrap()
       .gap(6)
       .children(
-        ws.statuses.map((status, index) =>
-          h_flex()
-            .id(`st-status-${index}`)
-            .h(22)
-            .px(8)
-            .gap(6)
-            .items_center()
-            .rounded(6)
-            .bg(t.hover)
-            .child(div().size(7).rounded(4).bg(statusColor(t, status)))
-            .child(div().text_size(11.5).text_color(t.foreground).child(status)),
+        ws.statuses.map((status) =>
+          Chip(
+            h_flex()
+              .gap(6)
+              .items_center()
+              .child(div().size(7).rounded(4).bg(statusColor(t, status)))
+              .child(status),
+            { color: t.foreground },
+          ),
         ),
       );
     return section
@@ -2309,9 +2250,15 @@ export class SettingsForm {
                   .items_center()
                   .child(Note("The board's statuses differ from these.", warningColor(t)))
                   .child(
-                    TextButton("st-use-statuses", "Use the board's statuses", (cx) => {
-                      this.useBoardStatuses(ws);
-                      cx.notify();
+                    Button("st-use-statuses", {
+                      label: "Use the board's statuses",
+                      variant: "text",
+                      size: "sm",
+                      color: t.accent,
+                      onPress: (cx) => {
+                        this.useBoardStatuses(ws);
+                        cx.notify();
+                      },
                     }),
                   ),
               ),

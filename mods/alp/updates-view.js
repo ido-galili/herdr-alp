@@ -8,7 +8,7 @@ import { div } from "gpui-kit";
 import { h_flex, v_flex } from "gpui-base";
 import { appHome, home, run, spaces } from "herdr";
 import { tildePath } from "./config.js";
-import { Chip, Note, TextButton, formatDate, formatTime, openUrl, warningColor } from "./ui.js";
+import { Button, Chip, Note, TYPE, formatDate, formatTime, openUrl, warningColor } from "./ui.js";
 import { RELEASES_URL, check, isDevBuild, isNewer, readCheck, readInstalled, updatePrompt } from "./updates-data.js";
 
 /** The name of the Claude tab Update with Claude opens. */
@@ -198,15 +198,21 @@ export class UpdatesPage {
   /**
    * A row's two ways to update: Copy prompt, and Update with Claude when Claude Code is there.
    * @param {object} t The theme.
-   * @param {object} form The settings form, for its buttons.
+   * @param {object} form The settings form.
    * @param {"alp" | "plugin"} row The row.
    * @returns {object[]} The buttons.
    */
   updateButtons(t, form, row) {
-    const buttons = [TextButton(`up-copy-${row}`, "Copy prompt", (cx) => this.copyPrompt(row, cx))];
+    const buttons = [
+      Button(`up-copy-${row}`, { label: "Copy prompt", variant: "quiet", onPress: (cx) => this.copyPrompt(row, cx) }),
+    ];
     if (this.check?.plugin?.state !== "no-claude") {
       buttons.push(
-        form.primaryButton(t, `up-claude-${row}`, "Update with Claude", true, (cx) => this.updateWithClaude(row, cx)),
+        Button(`up-claude-${row}`, {
+          label: "Update with Claude",
+          variant: "primary",
+          onPress: (cx) => this.updateWithClaude(row, cx),
+        }),
       );
     }
     return buttons;
@@ -221,7 +227,7 @@ export class UpdatesPage {
    * @returns {object[]} The page's parts.
    */
   parts(t, form) {
-    const checked = this.check ? `checked ${when(this.check.checkedAt)}` : "not checked yet";
+    const checked = this.check ? `Checked ${when(this.check.checkedAt)}` : "Not checked yet";
     return [
       h_flex()
         .w_full()
@@ -230,9 +236,11 @@ export class UpdatesPage {
         .child(form.pageTitle(t, "Updates", [Chip(checked, { color: t.dim })]))
         .child(div().flex_1())
         .child(
-          form.primaryButton(t, "up-check", this.checking ? "Checking…" : "Check for updates", !this.checking, (cx) =>
-            this.runCheck(cx),
-          ),
+          Button("up-check", {
+            label: this.checking ? "Checking…" : "Check for updates",
+            disabled: this.checking,
+            onPress: (cx) => this.runCheck(cx),
+          }),
         ),
       this.alpRow(t, form),
       this.pluginRow(t, form),
@@ -241,7 +249,14 @@ export class UpdatesPage {
         .gap(10)
         .items_center()
         .child(div().flex_1().min_w(0).child(Note("Checks run only when you press Check for updates.")))
-        .child(TextButton("up-releases", "All releases on GitHub", () => openUrl(RELEASES_URL))),
+        .child(
+          Button("up-releases", {
+            label: "All releases on GitHub",
+            variant: "text",
+            size: "sm",
+            onPress: () => openUrl(RELEASES_URL),
+          }),
+        ),
     ];
   }
 
@@ -274,10 +289,10 @@ export class UpdatesPage {
                 h_flex()
                   .gap(8)
                   .items_center()
-                  .child(div().text_size(13).font_semibold().text_color(t.foreground).child(name))
+                  .child(div().text_size(TYPE.subheading).font_semibold().text_color(t.foreground).child(name))
                   .children(pills),
               )
-              .child(div().text_size(11.5).text_color(t.dim).child(meta)),
+              .child(div().text_size(TYPE.small).text_color(t.dim).child(meta)),
           )
           .children(buttons),
       )
@@ -303,7 +318,7 @@ export class UpdatesPage {
     else if (this.check) pills.push(Chip("No releases yet", { color: t.dim }));
     if (dev) {
       pills.push(
-        Chip("dev build", {
+        Chip("Dev build", {
           color: warningColor(t),
           id: "up-dev",
           tooltip: `Installed with sync.sh from ${tildePath(installed.from)} at ${installed.describe ?? "an unknown commit"}`,
@@ -318,9 +333,13 @@ export class UpdatesPage {
     const buttons = [];
     if (latest) {
       buttons.push(
-        TextButton("up-notes", this.notesOpen ? "Hide notes" : "Notes", (cx) => {
-          this.notesOpen = !this.notesOpen;
-          cx.notify();
+        Button("up-notes", {
+          label: this.notesOpen ? "Hide notes" : "Notes",
+          variant: "quiet",
+          onPress: (cx) => {
+            this.notesOpen = !this.notesOpen;
+            cx.notify();
+          },
         }),
       );
       buttons.push(...this.updateButtons(t, form, "alp"));
@@ -356,10 +375,10 @@ export class UpdatesPage {
             .child(
               h_flex()
                 .gap(8)
-                .child(div().text_size(12).font_semibold().text_color(t.foreground).child(release.tag))
+                .child(div().text_size(TYPE.body).font_semibold().text_color(t.foreground).child(release.tag))
                 .child(
                   div()
-                    .text_size(11.5)
+                    .text_size(TYPE.small)
                     .text_color(t.dim)
                     .child(formatDate(Date.parse(release.date))),
                 ),
@@ -369,13 +388,20 @@ export class UpdatesPage {
               release.notes.map((group) =>
                 v_flex()
                   .gap(2)
-                  .child(div().pt(2).text_size(11).font_semibold().text_color(t.dim).child(group.group.toUpperCase()))
+                  .child(
+                    div()
+                      .pt(2)
+                      .text_size(TYPE.small)
+                      .font_semibold()
+                      .text_color(t.dim)
+                      .child(group.group.toUpperCase()),
+                  )
                   .children(
                     group.items.map((item) =>
                       h_flex()
                         .gap(4)
                         .items_start()
-                        .text_size(12)
+                        .text_size(TYPE.body)
                         .text_color(t.muted)
                         .child(div().flex_none().child("·"))
                         .when(Boolean(item.scope), (el) =>
@@ -404,7 +430,7 @@ export class UpdatesPage {
     if (plugin?.state === "no-claude") meta = "Claude Code isn't installed";
     else if (plugin?.state === "missing") meta = "Not installed. To add it: claude plugin install alp@herdr-alp";
     else if (plugin?.state === "clone") {
-      pills.push(Chip("from your clone", { color: t.dim }));
+      pills.push(Chip("From your clone", { color: t.dim }));
       meta = `version ${plugin.version}, loaded from ${tildePath(plugin.path ?? "a folder")}: it runs that folder, so there's nothing to update`;
     } else if (plugin?.state === "marketplace") {
       meta = `installed ${plugin.version} · from the herdr-alp marketplace`;

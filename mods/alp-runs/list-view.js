@@ -39,7 +39,8 @@ const PLAY_ICON = "mods/alp-runs/play.svg";
 const STOP_ICON = "mods/alp-runs/stop.svg";
 const OUTPUT_ICON = "mods/alp-runs/terminal.svg";
 const PLUS_ICON = "mods/workspace-chrome/plus.svg";
-const RELOAD_ICON = "mods/alp-runs/reload.svg";
+// Alp's reset-layout drawing (mods/alp): one file per drawing.
+const RELOAD_ICON = "mods/alp/reset-layout.svg";
 /** A second stop this soon after the first terminates the run instead of interrupting it. */
 const ESCALATE_MS = 4000;
 /** How many rows can take the keyboard on their ⋯ (focus handles are made once, in `init`). */
@@ -454,10 +455,10 @@ export class ListPart {
           h_flex()
             .id(`run-play-${entry.key}`)
             .flex_none()
-            .size(22)
+            .size(24)
             .items_center()
             .justify_center()
-            .rounded(5)
+            .rounded(7)
             .text_color(running ? t.blocked : t.accent)
             .hover((style) => style.bg(t.selected))
             .tooltip(
@@ -475,10 +476,10 @@ export class ListPart {
         h_flex()
           .id(`run-more-${entry.key}`)
           .flex_none()
-          .size(22)
+          .size(24)
           .items_center()
           .justify_center()
-          .rounded(5)
+          .rounded(7)
           .text_size(14)
           .text_color(t.muted)
           .opacity(showMore ? 1 : 0)
@@ -567,11 +568,11 @@ export class ListPart {
     return h_flex()
       .id("run-output-toggle")
       .flex_none()
-      .h(22)
-      .px(7)
+      .h(24)
+      .px(8)
       .gap(5)
       .items_center()
-      .rounded(5)
+      .rounded(7)
       .cursor_pointer()
       .text_size(11.5)
       .bg(open ? t.selected : t.chrome)
@@ -671,7 +672,7 @@ export class ListPart {
               .size(24)
               .items_center()
               .justify_center()
-              .rounded(6)
+              .rounded(7)
               .cursor_pointer()
               .text_color(t.dim)
               .hover((style) => style.bg(t.hover).text_color(t.foreground))
@@ -689,7 +690,7 @@ export class ListPart {
               .size(24)
               .items_center()
               .justify_center()
-              .rounded(6)
+              .rounded(7)
               .cursor_pointer()
               .text_color(t.dim)
               .hover((style) => style.bg(t.hover).text_color(t.foreground))

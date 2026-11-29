@@ -120,7 +120,7 @@ the Overview starts on all your repositories, with a card that offers to add a w
   "Bugs 2") and never empty. Delete takes a view away at once, with "Deleted "Bugs" · Undo"
   over the view until you open another; any view can go, the starting ones too, but not the
   last. Every change to the views saves at once. When they don't fit, the views out of sight go
-  into "⌄ 3 more" (the open one always stays), and on a narrow tab New view shrinks to its +.
+  into "▾ 3 more" (the open one always stays), and on a narrow tab New view shrinks to its +.
   The four layouts:
   - **Dashboard:** widgets on a grid, as the Overview below. With the workspace switch, it keeps
     a layout per workspace and one for All repos, as the Overview does; without it, one layout.
@@ -524,6 +524,14 @@ herdr-app check ~/.config/herdr-app/mods/alp-pane-agent
 
 `npm install` sets up the dev tools and a pre-commit hook that runs oxlint and oxfmt on the
 files you commit (`npm run lint`, `npm run format` for the whole repo).
+
+Alp draws with one of each control from `mods/alp/ui.js`: `Button`, `Chip` (20px), `Segmented`,
+`Pill`, `Dropdown` with its `Menu`, `Row` and `Card`, and its tokens: the type scale (18, 14, 13,
+12.5, 12 and 11.5px, nothing smaller for words), the controls' heights, the carets (▾ opens a
+menu, ▸ and ▾ fold, ↑ and ↓ sort) and a contrast lift that keeps chip words at 4.5:1. Chip words
+are in sentence case. The other mods can't import it, so they copy its numbers. An icon is one
+SVG file on the 24 grid at stroke 1.5, and a mod that needs another's points at it rather than
+copying it. RECIPE.md has the details under **The look**.
 
 ### Pull requests and releases
 
