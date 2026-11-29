@@ -7,7 +7,7 @@
 // pan, and Cmd- or Ctrl-scroll to zoom. The class also keeps what the whole Herds tab remembers:
 // Map or Cards, full tab, the key, the session hovered and the outlined Needs you cards.
 
-import { div, svg, PathBuilder } from "gpui-kit";
+import { div, PathBuilder } from "gpui-kit";
 import { h_flex, v_flex, Popup } from "gpui-base";
 import { run, settings } from "herdr";
 import { agentChildren, agentsByAge } from "./herds-data.js";
@@ -24,7 +24,18 @@ import {
   sortedBySpace,
   statusOf,
 } from "./herds-view.js";
-import { ICONS, IconButton, Segmented, TextButton, ago, formatTime } from "./ui.js";
+import {
+  Button,
+  CARET,
+  ICONS,
+  Menu as MenuFrame,
+  MenuHeading,
+  MenuItem,
+  Segmented,
+  TYPE,
+  ago,
+  formatTime,
+} from "./ui.js";
 
 /** Card sizes on the canvas at 100%: a session's is the one card both views draw. */
 const SESSION = CARD;
@@ -176,54 +187,26 @@ function boundsOf(cards) {
  * @returns {object} The menu.
  */
 function Menu(t, id, heading, rows, onClose) {
-  return v_flex()
-    .id(id)
-    .w(180)
-    .p(6)
-    .gap(2)
-    .rounded(8)
-    .border_1()
-    .border_color(t.border)
-    .bg(t.popover ?? t.background)
-    .shadow_lg()
-    .on_mouse_down_out((_event, cx) => onClose(cx))
-    .when(Boolean(heading), (el) =>
-      el.child(div().px(8).py(3).text_size(11.5).font_semibold().text_color(t.dim).child(heading)),
-    )
-    .children(
-      rows.map((row) =>
-        h_flex()
-          .id(`${id}-${row.key}`)
-          .h(26)
-          .px(8)
-          .gap(8)
-          .items_center()
-          .rounded(5)
-          .text_size(12)
-          .text_color(row.ticked ? t.foreground : t.muted)
-          .bg(row.ticked ? t.hover : (t.popover ?? t.background))
-          .cursor_pointer()
-          .hover((style) => style.bg(t.hover).text_color(t.foreground))
-          .on_click((_event, cx) => {
-            cx.stop_propagation();
-            row.onPick(cx);
-          })
-          .child(
-            div()
-              .w(12)
-              .flex_none()
-              .when(Boolean(row.ticked), (el) =>
-                el.child(svg("mods/workspace-chrome/check.svg").size(12).text_color(t.done)),
-              ),
-          )
-          .when(Boolean(row.icon), (el) => el.child(svg(row.icon).size(15).flex_none()))
-          .child(div().flex_1().min_w(0).truncate().child(row.label)),
+  return MenuFrame(
+    id,
+    [
+      heading ? MenuHeading(heading) : null,
+      ...rows.map((row) =>
+        MenuItem(`${id}-${row.key}`, {
+          label: row.label,
+          icon: row.icon,
+          picked: Boolean(row.ticked),
+          onPress: (cx) => row.onPick(cx),
+        }),
       ),
-    );
+    ],
+    { width: 200 },
+  ).on_mouse_down_out((_event, cx) => onClose(cx));
 }
 
 /**
- * A toolbar button that opens a menu: its label and a chevron, lit while the menu is open.
+ * A toolbar button that opens a menu: Alp's quiet small `Button`, its label and the menu caret
+ * (▾), lit while the menu is open.
  * @param {object} t The theme.
  * @param {string} id A unique element id.
  * @param {string} label The label.
@@ -233,26 +216,15 @@ function Menu(t, id, heading, rows, onClose) {
  * @returns {object} The button.
  */
 function MenuButton(t, id, label, open, onClick, tooltip) {
-  return h_flex()
-    .id(id)
-    .flex_none()
-    .h(22)
-    .px(8)
-    .gap(4)
-    .items_center()
-    .rounded(6)
-    .text_size(11.5)
-    .text_color(open ? t.foreground : t.muted)
-    .bg(open ? (t.selected ?? t.hover) : t.background)
-    .cursor_pointer()
-    .hover((style) => style.bg(t.hover).text_color(t.foreground))
-    .tooltip(tooltip)
-    .on_click((_event, cx) => {
-      cx.stop_propagation();
-      onClick(cx);
-    })
-    .child(label)
-    .child(svg("mods/workspace-chrome/chevron-down.svg").size(11).flex_none());
+  return Button(id, {
+    label,
+    variant: "quiet",
+    size: "sm",
+    lit: open,
+    tooltip,
+    onPress: onClick,
+    children: [div().text_color(t.dim).child(CARET.menu)],
+  });
 }
 
 /**
@@ -494,9 +466,19 @@ export class HerdsCanvas {
   /** Full tab, or back: the last control in the toolbar. */
   fullButton() {
     return this.full
-      ? IconButton("herds-full", ICONS.exitFullTab, (cx) => this.setFull(false, cx), { tooltip: "Exit full tab" })
-      : IconButton("herds-full", ICONS.fullTab, (cx) => this.setFull(true, cx), {
+      ? Button("herds-full", {
+          variant: "icon",
+          size: "sm",
+          icon: ICONS.exitFullTab,
+          tooltip: "Exit full tab",
+          onPress: (cx) => this.setFull(false, cx),
+        })
+      : Button("herds-full", {
+          variant: "icon",
+          size: "sm",
+          icon: ICONS.fullTab,
           tooltip: "Full tab: fill the whole tab with Herds",
+          onPress: (cx) => this.setFull(true, cx),
         });
   }
 
@@ -546,7 +528,13 @@ export class HerdsCanvas {
       close,
     );
     return [
-      TextButton("herds-fit", "Fit", (cx) => this.fit(cx), { tooltip: "Fit: show the herds" }),
+      Button("herds-fit", {
+        label: "Fit",
+        variant: "quiet",
+        size: "sm",
+        tooltip: "Fit: show the herds",
+        onPress: (cx) => this.fit(cx),
+      }),
       Popup.new(
         "herds-zoom",
         MenuButton(
@@ -567,8 +555,12 @@ export class HerdsCanvas {
         .anchor("top_right")
         .when(this.menu === "lines", (el) => el.content(linesMenu)),
       Object.keys(this.moved).length
-        ? IconButton("herds-reset", ICONS.resetLayout, (cx) => this.resetLayout(cx), {
+        ? Button("herds-reset", {
+            variant: "icon",
+            size: "sm",
+            icon: ICONS.resetLayout,
             tooltip: "Reset layout: put the cards you moved back in place",
+            onPress: (cx) => this.resetLayout(cx),
           })
         : null,
     ].filter(Boolean);
@@ -996,7 +988,7 @@ export class HerdsCanvas {
             .py(2)
             .rounded(5)
             .bg(t.background)
-            .text_size(11.5)
+            .text_size(TYPE.small)
             .text_color(t.dim)
             .child("drag to pan · scroll to pan · Cmd-scroll to zoom · drag a card to move it and what's under it"),
         )

@@ -10,7 +10,19 @@ import { div, svg } from "gpui-kit";
 import { h_flex, v_flex } from "gpui-base";
 import { agents, panes, run, shared, spaces, theme } from "herdr";
 import { agentsByAge, herdsOf } from "./herds-data.js";
-import { Chip, Note, StatusTile, TextButton, formatTime } from "./ui.js";
+import {
+  Button,
+  CARD as FRAME,
+  CARET,
+  Chip,
+  Menu,
+  MenuHeading,
+  MenuItem,
+  Note,
+  StatusTile,
+  TYPE,
+  formatTime,
+} from "./ui.js";
 
 /**
  * The marks for who is who in a herd, Alp's own line icons: the herdsman's crook, a cow for a
@@ -34,11 +46,19 @@ export const CARD = { w: 210, h: 54 };
 export function LinkButton(session, actions, prefix) {
   if (session.kind !== "bg" || (session.shownIn && !session.linked)) return null;
   return session.linked
-    ? TextButton(`${prefix}-unlink-${session.id}`, "Unlink tab", (cx) => actions.link(session.id, null, cx), {
+    ? Button(`${prefix}-unlink-${session.id}`, {
+        label: "Unlink tab",
+        variant: "text",
+        size: "sm",
         tooltip: "Forget which tab shows this session",
+        onPress: (cx) => actions.link(session.id, null, cx),
       })
-    : TextButton(`${prefix}-link-${session.id}`, "Link a tab", (cx) => actions.pick(session.id, cx), {
+    : Button(`${prefix}-link-${session.id}`, {
+        label: "Link a tab",
+        variant: "text",
+        size: "sm",
         tooltip: "Pick the tab that shows this background session",
+        onPress: (cx) => actions.pick(session.id, cx),
       });
 }
 
@@ -135,42 +155,30 @@ function TabPicker(t, sessionId, sessions, live, actions) {
   const tabs = [...live.values()]
     .filter((agent) => agent.app === "claude-code")
     .sort((a, b) => Number(viewers.has(b.address)) - Number(viewers.has(a.address)));
-  return v_flex()
-    .w_full()
-    .max_w(320)
-    .p(6)
-    .gap(2)
-    .rounded(8)
-    .border_1()
-    .border_color(t.border)
-    .bg(t.background)
-    .child(div().px(6).py(2).text_size(11.5).text_color(t.dim).child("Which tab shows it?"))
-    .children(
-      tabs.map((agent) =>
-        h_flex()
-          .id(`hp-${agent.address}`)
-          .px(6)
-          .py(4)
-          .gap(6)
-          .rounded(5)
-          .text_size(11.5)
-          .text_color(t.foreground)
-          .cursor_pointer()
-          .hover((style) => style.bg(t.hover))
-          .on_click((_event, cx) => actions.link(sessionId, agent.address, cx))
-          .child(
-            div()
-              .flex_1()
-              .min_w(0)
-              .truncate()
-              .child(`${agent.space_name} / ${agent.title || agent.tab_name}`),
-          )
-          .when(viewers.has(agent.address), (el) =>
-            el.child(div().text_size(11.5).text_color(t.accent).child("shows a background session")),
-          ),
+  return Menu(
+    `hp-menu-${sessionId}`,
+    [
+      MenuHeading("Which tab shows it?"),
+      ...tabs.map((agent) =>
+        MenuItem(`hp-${agent.address}`, {
+          label: `${agent.space_name} / ${agent.title || agent.tab_name}`,
+          hint: viewers.has(agent.address) ? "shows a background session" : undefined,
+          onPress: (cx) => actions.link(sessionId, agent.address, cx),
+        }),
       ),
-    )
-    .child(TextButton(`hp-cancel-${sessionId}`, "Cancel", (cx) => actions.pick(null, cx)));
+      h_flex()
+        .pt(2)
+        .child(
+          Button(`hp-cancel-${sessionId}`, {
+            label: "Cancel",
+            variant: "text",
+            size: "sm",
+            onPress: (cx) => actions.pick(null, cx),
+          }),
+        ),
+    ],
+    { width: 360, floating: false },
+  );
 }
 
 /** How a line to a member session reads: solid with the message time, or dotted for a worktree. */
@@ -395,7 +403,7 @@ function SectionHeading(t, name, count, color) {
   return h_flex()
     .gap(6)
     .items_center()
-    .text_size(11.5)
+    .text_size(TYPE.small)
     .font_semibold()
     .child(
       div()
@@ -468,14 +476,14 @@ function CardsView(t, model, groups, live, actions) {
   const above = (session) =>
     div()
       .id(`hk-above-${session.id}`)
-      .text_size(11.5)
+      .text_size(TYPE.small)
       .text_color(canvas?.hot === session.id ? t.accent : t.dim)
       .on_hover((hovered, cx) => {
         if (hovered) canvas?.setHot(session.id, cx);
         else if (canvas?.hot === session.id) canvas.setHot(null, cx);
       })
       .child(`+ ${session.name}, above`);
-  const arrow = () => div().text_size(12).text_color(t.dim).child("→");
+  const arrow = () => div().text_size(TYPE.body).text_color(t.dim).child("→");
   return v_flex()
     .gap(10)
     .when(needsYou.length > 0, (el) =>
@@ -517,26 +525,13 @@ function CardsView(t, model, groups, live, actions) {
     .when(background.length > 0, (el) =>
       el
         .child(
-          h_flex()
-            .id("hk-background")
-            .gap(6)
-            .items_center()
-            .self_start()
-            .px(4)
-            .h(22)
-            .rounded(5)
-            .text_size(11.5)
-            .text_color(t.dim)
-            .cursor_pointer()
-            .hover((style) => style.bg(t.hover).text_color(t.foreground))
-            .tooltip("Sessions with no tab: in the background, in Claude Desktop, or their tab closed")
-            .on_click((_event, cx) => canvas?.toggleBackground(cx))
-            .child(
-              svg(`mods/workspace-chrome/chevron-${canvas?.backgroundOpen ? "down" : "right"}.svg`)
-                .size(12)
-                .flex_none(),
-            )
-            .child(`Background, no tab · ${background.length}`),
+          Button("hk-background", {
+            label: `${canvas?.backgroundOpen ? CARET.open : CARET.closed} Background, no tab · ${background.length}`,
+            variant: "text",
+            size: "sm",
+            tooltip: "Sessions with no tab: in the background, in Claude Desktop, or their tab closed",
+            onPress: (cx) => canvas?.toggleBackground(cx),
+          }).self_start(),
         )
         .when(Boolean(canvas?.backgroundOpen), (open) =>
           open.child(CardRow().children(background.map((session) => ListCard(t, session, live, actions)))),
@@ -546,27 +541,16 @@ function CardsView(t, model, groups, live, actions) {
 }
 
 /**
- * A count in the toolbar, as a rounded pill: its text color on a faint fill of it.
+ * A count in the toolbar, as Alp's chip: its words in a colour on a faint fill of it, semibold.
  * @param {string} id A unique element id.
  * @param {string} text The words.
  * @param {string} color The text color.
  * @param {string} fill The fill.
- * @returns {object} The pill.
+ * @param {string} [tooltip] Words shown on hover.
+ * @returns {object} The chip.
  */
-function Pill(id, text, color, fill) {
-  return h_flex()
-    .id(id)
-    .flex_none()
-    .h(22)
-    .px(8)
-    .gap(5)
-    .items_center()
-    .rounded(11)
-    .bg(fill)
-    .text_size(11.5)
-    .font_semibold()
-    .text_color(color)
-    .child(text);
+function CountChip(id, text, color, fill, tooltip) {
+  return Chip(text, { id, color, fill, tooltip }).font_semibold();
 }
 
 /**
@@ -594,7 +578,7 @@ function Key(t, canvas) {
     .bg(t.canvas)
     .border_1()
     .border_color(t.border)
-    .text_size(11.5)
+    .text_size(TYPE.small)
     .text_color(t.muted)
     .child(div().font_semibold().text_color(t.dim).child("Key"))
     .child(entry(icon(ROLE_ICONS.herdsman.icon, t.accent), "leads others"))
@@ -613,7 +597,14 @@ function Key(t, canvas) {
     .child(entry(BgTag(t, "herds-key-bg"), "runs in background"))
     .child(entry(div().w(3).h(14).rounded(1).bg(t.working), "space colour"))
     .child(div().flex_1())
-    .child(TextButton("herds-key-hide", "Hide key", (cx) => canvas.setKeyHidden(true, cx)));
+    .child(
+      Button("herds-key-hide", {
+        label: "Hide key",
+        variant: "text",
+        size: "sm",
+        onPress: (cx) => canvas.setKeyHidden(true, cx),
+      }),
+    );
 }
 
 /**
@@ -650,28 +641,34 @@ export function Herds(model, actions) {
 
   const pills = [
     blocked
-      ? Pill("herds-need-you", `● ${blocked} need${blocked === 1 ? "s" : ""} you`, t.blocked, `${t.blocked}26`)
+      ? CountChip(
+          "herds-need-you",
+          `● ${blocked} need${blocked === 1 ? "s" : ""} you`,
+          t.blocked,
+          `${t.blocked}26`,
+          canvas.outlineBlocked ? "Stop outlining them" : "Outline the sessions that need you",
+        )
           .cursor_pointer()
           .when(canvas.outlineBlocked, (el) => el.border_1().border_color(t.blocked))
           .hover((style) => style.bg(`${t.blocked}40`))
-          .tooltip(canvas.outlineBlocked ? "Stop outlining them" : "Outline the sessions that need you")
           .on_click((_event, cx) => canvas.toggleOutline(herds, live, actions, cx))
       : null,
-    working ? Pill("herds-working", `${working} working`, t.working, `${t.working}1f`) : null,
-    Pill(
+    working ? CountChip("herds-working", `${working} working`, t.working, `${t.working}1f`) : null,
+    CountChip(
       "herds-sessions",
       `${shown.length} session${shown.length === 1 ? "" : "s"}${
         agentsWorking ? ` · ${agentsWorking} agent${agentsWorking === 1 ? "" : "s"}` : ""
       }`,
       t.muted,
       t.hover,
-    ).when(agentsWorking > 0, (el) => el.tooltip(`${agentsWorking} agents working`)),
+      agentsWorking > 0 ? `${agentsWorking} agents working` : undefined,
+    ),
   ].filter(Boolean);
 
   const toolbar = h_flex()
     .items_center()
     .gap(8)
-    .child(div().flex_none().text_size(12.5).font_semibold().text_color(t.foreground).child("Herds"))
+    .child(div().flex_none().text_size(TYPE.cardTitle).font_semibold().text_color(t.foreground).child("Herds"))
     .child(div().w(4))
     .children(pills)
     .child(div().flex_1())
@@ -679,7 +676,13 @@ export function Herds(model, actions) {
     .children(canvas.switcher())
     .when(canvas.keyHidden, (el) =>
       el.child(
-        TextButton("herds-key-show", "Key", (cx) => canvas.setKeyHidden(false, cx), { tooltip: "Show the key" }),
+        Button("herds-key-show", {
+          label: "Key",
+          variant: "quiet",
+          size: "sm",
+          tooltip: "Show the key",
+          onPress: (cx) => canvas.setKeyHidden(false, cx),
+        }),
       ),
     )
     .child(canvas.fullButton());
@@ -706,7 +709,7 @@ export function Herds(model, actions) {
           el.child(
             v_flex()
               .gap(2)
-              .text_size(11.5)
+              .text_size(TYPE.small)
               .text_color(t.dim)
               .children(
                 others.map((link) =>
@@ -733,8 +736,8 @@ export function Herds(model, actions) {
   return v_flex()
     .id("herds")
     .min_w(0)
-    .p(14)
-    .rounded(10)
+    .p(FRAME.pad)
+    .rounded(FRAME.radius)
     .bg(t.background)
     .border_1()
     .border_color(t.border)
