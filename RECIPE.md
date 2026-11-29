@@ -196,9 +196,14 @@ in `alp-view`, shown from the pinned tab; it also opens as a tab with
       under the header on a dimmed `canvas`, in its own scroll area. Name; Layout, four cards
       (Dashboard "Widgets on a grid", Board, Table NEW, Herds); Start from (Blank, or Copy of a
       view ▾ of the same layout); then the layout's own: the workspace switch; a workspace and
-      its filter (Filter… opens the Board's filter dialog); Rows from (a GitHub search or a
-      workspace's board) and the search or filter (Filter… opens the widgets' dialog); Map or
-      Cards and the spaces. Cancel, ×, Esc; Create view adds it at the end, shows it with its
+      its Filter, a dropdown of the saved board filters (`filtersFor(stored, "board")`), "The
+      workspace's own" and + New filter… (its own filter, Filter… opening the Board's filter
+      dialog); Rows from, a dropdown of the saved PR, issue and board filters (`"table"`) and
+      + New filter… (its own: a GitHub search or a workspace's board, and the search or filter,
+      Filter… opening the widgets' dialog); Map or Cards and the spaces. New filter… shows Save as
+      filter (a name) or Use only here under the fields; Create or Save writes the filter at once
+      (`onSaveFilters`) and the view stores `source: { filter }`. A Board view on a saved filter
+      also gets the filter's board text in `boardView.query`, which the Board reads. Cancel, ×, Esc; Create view adds it at the end, shows it with its
       name in the rename field, and a Blank Dashboard opens in edit mode with Add widget open.
       View settings is the same card without Layout and Start from, and Save.
     - `props.tab` takes a view's id or its name (any case); `today` and `overview` open the
@@ -278,19 +283,44 @@ in `alp-view`, shown from the pinned tab; it also opens as a tab with
     Under 1000px the pane lies over the grid's right side, full height, with a shadow, and the
     grid keeps its width. The pane shows one panel at a time: a widget's settings opened while
     Add widget is open take its place, with a ← back arrow before "Widget settings" (back,
-    Cancel and Esc show Add widget again as it was; × closes both). Each Add widget type row
-    starts with a 52×34 sketch (DashToday's `.th`): lines for PR and Issue lists, table rows for
-    Repository list, a green progress bar over lines for Milestone, checkbox lines for Today, a
-    number over a coloured bar for Statistics and Count, a status dot over a run strip for
-    Action. Each preset has its own variation (Red default branches is a red bar, Waiting on CI
-    yellow dots, No milestone an empty bar), greyed with the preset when it can't be added, and
-    Blank an empty dashed frame with +; a preset's "Added ✓" or reason sits under its name.
-    The sketches are data (`widget-edit.js` `sketchOf`) drawn with divs. Add widget stays open
-    while you add. A new
-    widget lands with `place()` (the first free spot its size fits, a gap included, else under
-    everything; nothing else moves), and
-    the tab scrolls it into view; one that needs a workspace (on All repos) or a search opens
-    its settings by itself. A
+    Cancel and Esc show Add widget again as it was; × closes both). Add widget lists only the
+    eight types (DashFilters: no presets, no Blank, nothing opens under a type), lists then
+    numbers, narrowed by Find a type (`findTypes`). Each row: a 52×34 sketch (DashToday's
+    `.th`): lines for PR and Issue lists, table rows for Repository list, a green progress bar
+    over lines for Milestone, checkbox lines for Today, a number over a coloured bar for
+    Statistics and Count, a status dot over a run strip for Action; the type's name and tag; one
+    line on what it shows and "N here" (`typeSummary`); its default size; "Added ✓" in `done`
+    for the type just added; and Add (Today, once per view, says so instead). The sketches are
+    data (`widget-edit.js` `sketchOf`) drawn with divs. Add widget stays open while you add. Add
+    puts `newWidget(type)` (widget-schema.js `typeWidget`: the type's `defaultFilter` or
+    `defaultSource`) on the grid with `place()` (the first free spot its size fits, a gap
+    included, else under everything; nothing else moves), the tab scrolls it into view, and its
+    settings open (`addedFocus`): at Workspace when it reads one on All repos, else at Filter
+    for a PR list, Issue list, Count or Statistics card, the trigger framed in `accent` and
+    given the keyboard (a focus handle made at the panel's first layout).
+    - A widget's settings (`WidgetSettings`): Name (its text the filter's name until renamed;
+      cleared, it follows the filter again: `defaultName`, `withName` with the stored filters);
+      then Filter for the four that take one: a trigger (lock for Alp's, ▼) with Edit filter
+      beside it, and under it while open `FilterMenu`: Find a filter, "ALP'S FILTERS · PRS" rows
+      (lock, name, "edited" in `warning`, a kind chip when the type draws more than one, ✓ on the
+      one picked, "Used by N widgets"), "YOUR FILTERS · PRS", then "+ New filter…" in `accent`
+      (`filter-picker.js` `pickerGroups`, from `filtersFor`). New filter… gives the draft a
+      search of its own (from the filter it had) and shows the chips, the raw search and Where,
+      then `SaveChoice`: Save as filter (with a name field) or Use only here. Save with Save as
+      filter writes the filter at once (`onSaveFilters`, main.js `writeFilters`) and points the
+      widget at it; an empty name turns the field `accent` and saves nothing. A search kept
+      on the widget shows "Own search" with its fields and "Save as filter…". Edit filter opens
+      `filter-editor.js` `FilterEditor` in the pane (← back to the settings): Name, Returns (a
+      new one only), Search (chips and raw search; Board and filter for board items; Label
+      contains for Customer issues), Where (Follows the view, Every repo, This workspace, a
+      workspace ▾), "Used by N widgets:" (`usedByRows`: "Overview › Herdr core › Escalations",
+      its type on the right, "· this one" for the widget it came from), then Remove (`blocked`),
+      Reset to Alp's (an edited built-in), Duplicate and edit, Cancel and "Save · updates N
+      widgets" (`saveLabel`). Remove of a filter in use shows a box framed in `blocked`: "<name>
+      is used by N widgets", a picker of the filters returning the same kind (`replaceChoices`),
+      Cancel and Replace and remove (`removeFilter`, its layouts and views written with the
+      filters); the edit draft's widgets on it move too. Duplicate and edit moves only the
+      widget the editor came from onto the copy. Every filter write goes at once. A
     widget's settings change the draft; they save with the layout on Done. Done writes the
     draft once (nothing when unchanged) and fetches nothing; Cancel drops the draft; Reset to
     default writes `null` for the scope at once and edits on from the default. The draft
@@ -462,6 +492,19 @@ in `alp-view`, shown from the pinned tab; it also opens as a tab with
     - GitHub › Local folders: each repository's folder with Change (the system folder picker)
       and ×. Clones found on disk (an `origin` on github.com, under `~/projects`, `~/code`,
       `~/src` and the like, 4 levels deep) are offered with Use, or all at once.
+    - GitHub › Filters (the third tab; an older Alp's "filters" page opens it): a line on what
+      filters are, Find a filter (240px), + New filter, and Restore default filters (a filled
+      button, off until a built-in is edited or removed; a line says how many it brings back and
+      resets). Then "Alp's filters · 11" and "Your filters · 2", each a bordered list of 32px
+      rows, striped: the returns chip (PRs in `accent`, Issues in `done`, Board in `working`),
+      a lock for Alp's, the name, "· edited" in `warning`, "Used by N widgets" (`settingsRows`),
+      Edit and ⋯, whose menu has Rename (the name becomes a field in the row: Enter or Save),
+      Duplicate and Remove. Edit and + New filter put `FilterEditor` in the page as a card
+      (up to 640px) in place of the list. Remove of a filter in use opens the editor at its
+      replace step; one nobody uses goes at once. Unlike the other pages, every change here is
+      written at once through `filterHost` (main.js: `stored()`, `config()`, `write()`), with a
+      line ("Removed "Stale PRs".") and Undo; the save bar doesn't wait for it, and `takeWritten`
+      takes the written filters into the draft.
     - Agents › Claude: the issue and PR prompts.
     - Files: auto save, Off, After a delay (with the delay) or When you leave the file.
     - A workspace: Name, Repository (a dropdown of your repositories), the repository's Local
@@ -591,6 +634,8 @@ in `alp-view`, shown from the pinned tab; it also opens as a tab with
   (the widget types, presets and default layouts), `sources.js` (each widget's source, resolved,
   fetched once and in order), `widget-layout.js`, `tile-layout.js` and `widgets.js` (each widget at its size),
   `widget-panels.js` and `widget-edit.js` (Add widget, a widget's settings, rename),
+  `filter-picker.js` (the Filter picker's groups, Used by, the Filters tab's rows),
+  `filter-editor.js` (the saved-filter editor), `filters.js` (the filter library),
   `spotlight.js` (the Milestone widget's parts and its dropdown), `in-flight.js` (Team in flight's
   filter), `my-day.js` (the filter chips, a PR's chips and the Claude button),
   `search-terms.js` (a GitHub search read as terms, for the card filters),
