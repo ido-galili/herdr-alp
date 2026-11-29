@@ -22,7 +22,7 @@
 // as one with the copy's own id in it). Keep the drawer's `query` as `onQuery` hands it over: a
 // field whose text isn't `query` is taken for a stale one and made afresh.
 
-import { div, svg } from "gpui-kit";
+import { div } from "gpui-kit";
 import { h_flex, v_flex, Input, InputState } from "gpui-base";
 import { theme } from "herdr";
 import { DEFAULT_FEATURE_TYPES, DEFAULT_PRIORITIES, DEFAULT_STATUSES, guessRoles } from "./defaults.js";
@@ -31,8 +31,8 @@ import { ACTION_RUNS_DEFAULT, resolveSource } from "./sources.js";
 import {
   Button,
   CARET,
-  CONTROL,
   Chip,
+  DropdownTrigger,
   ICONS,
   Menu,
   MenuHeading,
@@ -290,13 +290,11 @@ export function Stepper(t, id, value, { min, max, step = 1, suffix = "" }, onCha
     Button(`${id}-${key}`, {
       label,
       size: "sm",
+      square: true,
       disabled: !enabled,
       tooltip,
       onPress: (cx) => onChange(next, cx),
-    })
-      .w(CONTROL.sm)
-      .px(0)
-      .justify_center();
+    });
   return h_flex()
     .flex_none()
     .gap(6)
@@ -395,10 +393,10 @@ export function PanelFrame(t, id, header, body, footer) {
 }
 
 /**
- * The Filter field's dropdown trigger (DashFilters, the filter picker), in ui.js Dropdown's
- * trigger look (28 px, radius 7, a border that turns `input` on hover and the accent while open,
- * 12 px words, a dim ▾): the filter's name, a lock before one of Alp's. A Tab stop: Enter or
- * Space opens it. Its list is `FilterMenu`, drawn under it by the caller.
+ * The Filter field's dropdown trigger (DashFilters, the filter picker): ui.js `DropdownTrigger`,
+ * so it looks like every other dropdown, taking the room left in its row. The filter's name, a
+ * lock before one of Alp's. A Tab stop: Enter or Space opens it. Its list is `FilterMenu`, drawn
+ * under it by the caller.
  * @param {object} t The theme.
  * @param {string} id A unique element id.
  * @param {{ label: string, open: boolean, onToggle(cx: object): void, highlight?: boolean,
@@ -412,45 +410,18 @@ export function FilterTrigger(
   id,
   { label, open, onToggle, highlight = false, locked = false, dim = false, focus = null },
 ) {
-  /**
-   * Opens or closes the list.
-   * @param {object} cx The event's context.
-   * @returns {void}
-   */
-  const press = (cx) => {
-    cx.stop_propagation();
-    onToggle(cx);
-  };
-  return h_flex()
-    .id(id)
+  return DropdownTrigger(id, {
+    words: label,
+    unset: dim,
+    open,
+    highlight,
+    icon: locked ? ICONS.lock : undefined,
+    focus: focus ?? undefined,
+    fill: true,
+    onToggle: (cx) => onToggle(cx),
+  })
     .flex_1()
-    .min_w(0)
-    .h(CONTROL.field)
-    .px(10)
-    .gap(8)
-    .items_center()
-    .rounded(7)
-    .border_1()
-    .border_color(open || highlight ? t.accent : t.border)
-    .bg(t.background)
-    .text_size(TYPE.body)
-    .cursor_pointer()
-    .tab_index(0)
-    .hover((style) => style.border_color(open || highlight ? t.accent : t.input))
-    .focus((style) => style.border_color(t.accent))
-    .when(Boolean(focus), (el) => el.track_focus(focus))
-    .on_click((_event, cx) => press(cx))
-    .on_key_down(pressOnKey(press))
-    .when(locked, (el) => el.child(svg(ICONS.lock).size(11).flex_none().text_color(t.dim)))
-    .child(
-      div()
-        .flex_1()
-        .min_w(0)
-        .truncate()
-        .text_color(dim ? t.dim : t.foreground)
-        .child(label),
-    )
-    .child(div().flex_none().text_size(TYPE.small).text_color(t.dim).child(CARET.menu));
+    .min_w(0);
 }
 
 /**

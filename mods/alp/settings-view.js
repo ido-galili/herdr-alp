@@ -1806,9 +1806,9 @@ export class SettingsForm {
           )
           .child(
             Button(`${key}-more`, {
-              label: "⋯",
-              variant: "text",
+              variant: "icon",
               size: "sm",
+              icon: ICONS.more,
               lit: this.open === menuKey,
               tooltip: "Rename, Duplicate, Remove",
               onPress: (cx) => this.togglePicker(menuKey, cx),

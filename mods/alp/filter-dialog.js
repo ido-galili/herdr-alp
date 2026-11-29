@@ -483,12 +483,12 @@ export class FilterDialog {
    * @returns {object}
    */
   chip(t, chip) {
-    const pill = Pill(`fd-${chip.id}`, {
+    return Pill(`fd-${chip.id}`, {
       label: chip.on ? `✓ ${chip.label}` : chip.label,
       on: chip.on,
+      dashed: Boolean(chip.add),
       tooltip: chip.tooltip,
       onPress: (cx) => this.pressChip(chip, cx),
     });
-    return chip.add ? pill.border_dashed() : pill;
   }
 }

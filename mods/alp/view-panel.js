@@ -32,7 +32,7 @@ import { h_flex, v_flex, Input, InputState } from "gpui-base";
 import { spaces as herdrSpaces, theme } from "herdr";
 import { filterFromSource, newFilterId, saveFilter } from "./filters.js";
 import { pickerGroups, savedFilterId, sourceLabel } from "./filter-picker.js";
-import { Button, Dropdown, ICONS, Pills, Segmented, TYPE, Toggle, pressOnKey, warningColor } from "./ui.js";
+import { Button, CONTROL, Dropdown, ICONS, Pills, Segmented, TYPE, Toggle, pressOnKey, warningColor } from "./ui.js";
 import { FilterMenu, FilterTrigger, SaveChoice } from "./widget-panels.js";
 import {
   LAYOUT_INFO,
@@ -486,7 +486,7 @@ export class ViewPanel {
   text(t, id, key, { mono = false, highlight = false } = {}) {
     const frame = (el) =>
       el
-        .h(30)
+        .h(CONTROL.field)
         .px(10)
         .rounded(7)
         .border_1()
