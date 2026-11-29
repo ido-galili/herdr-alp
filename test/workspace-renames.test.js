@@ -99,6 +99,7 @@ test("a renamed workspace is renamed in the saved views that name it", () => {
       { id: "vt", name: "Rows", layout: "table", source: { kind: "board", workspace: "Web", filter: "" } },
       { id: "vs", name: "Search", layout: "table", source: { kind: "search", query: "Web" } },
     ],
+    filters: [],
   });
   draft.workspaces[0].name = "Website";
   const saved = withWorkspaceRenames(normalizeConfig(draft), draft.workspaces);
@@ -107,6 +108,39 @@ test("a renamed workspace is renamed in the saved views that name it", () => {
   assert.equal(saved.views[3].source.query, "Web");
   // Still written as the file holds them.
   assert.equal(JSON.parse(JSON.stringify(saved)).views[1].workspace, "Website");
+});
+
+test("a renamed workspace is renamed in the filters that name it", () => {
+  const draft = draftOf({
+    workspaces: [
+      { name: "Web", repo: "o/web", board: { owner: "o", number: 1 } },
+      { name: "Core", repo: "o/core" },
+    ],
+    views: [
+      { id: "dashboard", name: "Overview", layout: "dashboard" },
+      { id: "vt", name: "Rows", layout: "table", source: { kind: "board", workspace: "Web", filter: "" } },
+    ],
+    filters: [
+      { id: "f1", name: "Web bugs", returns: "issues", query: "type:Bug", where: { workspace: "Web" } },
+      { id: "f2", name: "Core bugs", returns: "issues", query: "type:Bug", where: { workspace: "Core" } },
+      { id: "f3", name: "Web board", returns: "items", board: { workspace: "Web", filter: "type:Bug" } },
+    ],
+  });
+  draft.workspaces[0].name = "Website";
+  const saved = withWorkspaceRenames(normalizeConfig(draft), draft.workspaces);
+  assert.deepEqual(saved.filters[0].where, { workspace: "Website" });
+  assert.deepEqual(saved.filters[1].where, { workspace: "Core" });
+  assert.equal(saved.filters[2].board.workspace, "Website");
+  assert.equal(JSON.parse(JSON.stringify(saved)).filters[2].board.workspace, "Website");
+  // An older file's Table rows moved into a filter at load, and are renamed there.
+  const older = draftOf({
+    workspaces: [{ name: "Web", repo: "o/web", board: { owner: "o", number: 1 } }],
+    views: [{ id: "vt", name: "Rows", layout: "table", source: { kind: "board", workspace: "Web", filter: "" } }],
+  });
+  older.workspaces[0].name = "Website";
+  const moved = withWorkspaceRenames(normalizeConfig(older), older.workspaces);
+  assert.deepEqual(moved.views[0].source, { filter: "f1" });
+  assert.deepEqual(moved.filters[0].board, { filter: "", workspace: "Website" });
 });
 
 test("a rename writes no views when the file has none", () => {
