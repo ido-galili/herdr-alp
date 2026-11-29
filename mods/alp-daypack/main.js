@@ -267,7 +267,8 @@ export default class Daypack extends View {
   }
 
   /**
-   * A 22px icon button, as Alp draws one: an icon only, its words in the tooltip, a Tab stop
+   * A 24px icon button (radius 7), as Alp draws one (mods/alp/ui.js `Button` with `variant: "icon",
+   * size: "sm"`): an icon only, its words in the tooltip, a Tab stop
    * (Enter or Space presses it).
    * @param {Record<string, string>} t The theme.
    * @param {string} id A unique element id.
@@ -291,10 +292,10 @@ export default class Daypack extends View {
     return h_flex()
       .id(id)
       .flex_none()
-      .size(22)
+      .size(24)
       .items_center()
       .justify_center()
-      .rounded(5)
+      .rounded(7)
       .text_color(color ?? t.dim)
       .cursor_pointer()
       .when(faded, (el) => el.opacity(0.65))
@@ -361,10 +362,10 @@ export default class Daypack extends View {
     return h_flex()
       .id(`ds-session-${item.id}`)
       .flex_none()
-      .size(22)
+      .size(24)
       .items_center()
       .justify_center()
-      .rounded(5)
+      .rounded(7)
       .cursor_pointer()
       .hover((style) => style.bg(t.selected))
       .tooltip(`Claude tab ${tab.name} in ${space.name}: ${status}. Click to show it.`)
