@@ -7,15 +7,18 @@
 // repository's open milestones; the card's own are ticked.
 
 import { div, svg } from "gpui-kit";
-import { h_flex, v_flex } from "gpui-base";
+import { h_flex } from "gpui-base";
 import { theme } from "herdr";
-import { ICONS } from "./ui.js";
+import { CARET, CONTROL, ICONS, Menu, TYPE } from "./ui.js";
 
 const DAY = 86400000;
 /** How many completed iterations the menu offers, the latest last. */
 const COMPLETED_SHOWN = 3;
-/** How far a menu row sits below the one before it, for lining a submenu up with its row. */
-const ROW_STEP = 26;
+/**
+ * How far a menu row sits below the one before it, for lining a submenu up with its row: a row's
+ * height and the 2 px a `Menu` leaves between rows.
+ */
+const ROW_STEP = CONTROL.field + 2;
 const MAIN_WIDTH = 200;
 /** The space between the main menu and its submenu. */
 const SUBMENU_GAP = 4;
@@ -63,7 +66,34 @@ function offeredIterations(field) {
 }
 
 /**
- * A menu row: a tick when it is the card's, the label, and a dim note. It is a Tab stop.
+ * A menu row's frame, with ui.js `MenuItem`'s numbers: 28 high, 8 side padding, 8 between its
+ * parts, radius 5, 12 px words; hover and focus fill. It is a Tab stop. (The rows stay their own
+ * here: they track focus handles, take ← and →, and open on hover, which MenuItem doesn't.)
+ * @param {object} t The theme.
+ * @param {string} id A unique element id.
+ * @param {object | null | undefined} focus The focus handle it tracks, if any.
+ * @returns {object} The frame.
+ */
+const RowFrame = (t, id, focus) =>
+  h_flex()
+    .id(id)
+    .flex_none()
+    .h(CONTROL.field)
+    .px(8)
+    .gap(8)
+    .items_center()
+    .rounded(5)
+    .text_size(TYPE.body)
+    .cursor_pointer()
+    .tab_index(0)
+    .when(Boolean(focus), (el) => el.track_focus(focus))
+    .hover((style) => style.bg(t.hover))
+    .focus((style) => style.bg(t.hover))
+    .on_mouse_down("left", (_event, cx) => cx.stop_propagation());
+
+/**
+ * A menu row: the label and a dim note; the card's own is picked, as a dropdown shows its pick
+ * (on `selected`, its words in the accent).
  * @param {object} t The theme.
  * @param {string} id A unique element id.
  * @param {{ label: string, note?: string, ticked: boolean, onPick(cx: object): void,
@@ -72,53 +102,31 @@ function offeredIterations(field) {
  * @returns {object} The row.
  */
 function Row(t, id, { label, note, ticked, onPick, focus, onBack }) {
-  return h_flex()
-    .id(id)
-    .h(ROW_STEP)
-    .px(8)
-    .gap(6)
-    .items_center()
-    .rounded(5)
-    .cursor_pointer()
-    .tab_index(0)
-    .when(Boolean(focus), (el) => el.track_focus(focus))
-    .hover((style) => style.bg(t.hover))
-    .focus((style) => style.bg(t.hover))
+  return RowFrame(t, id, focus)
+    .when(ticked, (el) => el.bg(t.selected))
     .on_key_down(rowKeys({ press: onPick, onBack }))
-    .on_mouse_down("left", (_event, cx) => cx.stop_propagation())
     .on_click((_event, cx) => {
       cx.stop_propagation();
       onPick(cx);
     })
     .child(
       div()
-        .w(12)
-        .text_size(11.5)
-        .text_color(t.accent)
-        .child(ticked ? "✓" : ""),
+        .flex_1()
+        .min_w(0)
+        .truncate()
+        .text_color(ticked ? t.accent : t.foreground)
+        .child(label),
     )
-    .child(div().flex_1().min_w(0).truncate().text_size(12).text_color(t.foreground).child(label))
-    .when(Boolean(note), (el) => el.child(div().flex_none().text_size(11.5).text_color(t.dim).child(note)));
+    .when(Boolean(note), (el) => el.child(div().flex_none().text_size(TYPE.small).text_color(t.dim).child(note)));
 }
 
 /**
- * A menu panel.
- * @param {object} t The theme.
+ * A menu panel: ui.js `Menu`'s frame, 240 wide, scrolling past 380 high.
  * @param {string} id A unique element id.
+ * @param {number} [width] Its width.
  * @returns {object}
  */
-const Panel = (t, id) =>
-  v_flex()
-    .id(id)
-    .w(240)
-    .max_h(380)
-    .overflow_y_scrollbar()
-    .p(4)
-    .rounded(8)
-    .bg(t.background)
-    .border_1()
-    .border_color(t.border)
-    .shadow_lg();
+const Panel = (id, width = 240) => Menu(id, [], { width }).max_h(380).overflow_y_scrollbar();
 
 /**
  * A line of dim or red text in a menu.
@@ -131,7 +139,7 @@ const Line = (t, text, color) =>
   div()
     .px(8)
     .py(4)
-    .text_size(11.5)
+    .text_size(TYPE.small)
     .text_color(color ?? t.dim)
     .child(text);
 
@@ -148,24 +156,12 @@ const Line = (t, text, color) =>
  * @returns {object} The row.
  */
 function SubmenuRow(t, id, { icon, label, value, open, onOpen, focus }) {
-  return h_flex()
-    .id(id)
-    .h(ROW_STEP)
-    .px(8)
-    .gap(6)
-    .items_center()
-    .rounded(5)
-    .cursor_pointer()
-    .tab_index(0)
-    .when(Boolean(focus), (el) => el.track_focus(focus))
+  return RowFrame(t, id, focus)
     .when(open, (el) => el.bg(t.hover))
-    .hover((style) => style.bg(t.hover))
-    .focus((style) => style.bg(t.hover))
     .on_key_down(rowKeys({ press: (cx) => onOpen(cx, true), right: true }))
     .on_hover((hovered, cx) => {
       if (hovered) onOpen(cx);
     })
-    .on_mouse_down("left", (_event, cx) => cx.stop_propagation())
     .on_click((_event, cx) => {
       cx.stop_propagation();
       onOpen(cx);
@@ -181,9 +177,9 @@ function SubmenuRow(t, id, { icon, label, value, open, onOpen, focus }) {
             .justify_center()
             .child(div().size(8).rounded_full().border_1().border_color(t.muted)),
     )
-    .child(div().flex_none().text_size(12).text_color(t.foreground).child(label))
-    .child(div().flex_1().min_w(0).truncate().text_size(11.5).text_color(t.dim).child(value))
-    .child(div().flex_none().text_size(12).text_color(t.dim).child("›"));
+    .child(div().flex_none().text_color(t.foreground).child(label))
+    .child(div().flex_1().min_w(0).truncate().text_size(TYPE.small).text_color(t.dim).child(value))
+    .child(div().flex_none().text_size(TYPE.small).text_color(t.dim).child(CARET.closed));
 }
 
 /**
@@ -197,7 +193,7 @@ function SubmenuRow(t, id, { icon, label, value, open, onOpen, focus }) {
  */
 function MoveMenu(t, id, item, options) {
   const own = item.status ?? NO_STATUS;
-  return Panel(t, id).children(
+  return Panel(id).children(
     options.columns.map((column, index) =>
       Row(t, `${id}-${column}`, {
         label: column,
@@ -219,9 +215,9 @@ function MoveMenu(t, id, item, options) {
  * @returns {object} The menu.
  */
 function IterationMenu(t, id, item, options) {
-  if (!options.meta?.iteration) return Panel(t, id).child(Line(t, "The board has no Iteration field."));
+  if (!options.meta?.iteration) return Panel(id).child(Line(t, "The board has no Iteration field."));
   const now = Date.now();
-  return Panel(t, id)
+  return Panel(id)
     .child(
       Row(t, `${id}-none`, {
         label: "No iteration",
@@ -254,12 +250,12 @@ function IterationMenu(t, id, item, options) {
  */
 function MilestoneMenu(t, id, item, options) {
   const milestones = options.milestones;
-  if (!milestones || milestones.loading) return Panel(t, id).child(Line(t, "Loading…"));
-  if (milestones.error) return Panel(t, id).child(Line(t, milestones.error, t.blocked));
+  if (!milestones || milestones.loading) return Panel(id).child(Line(t, "Loading…"));
+  if (milestones.error) return Panel(id).child(Line(t, milestones.error, t.blocked));
   const list = [...milestones.list];
   if (item.milestone && !list.some((milestone) => milestone.id === item.milestone.id))
     list.unshift({ ...item.milestone, dueOn: null });
-  return Panel(t, id)
+  return Panel(id)
     .child(
       Row(t, `${id}-none`, {
         label: "No milestone",
@@ -312,8 +308,7 @@ export function CardMenu(item, options) {
       : [{ name: "milestone", icon: ICONS.milestone, label: "Milestone", value: item.milestone?.title ?? "None" }]),
   ];
   const openIndex = rows.findIndex((row) => row.name === options.submenu);
-  const main = Panel(t, `${id}-main`)
-    .w(MAIN_WIDTH)
+  const main = Panel(`${id}-main`, MAIN_WIDTH)
     .on_mouse_down_out((_event, cx) => options.onOutside(cx))
     .children(
       rows.map((row, index) =>

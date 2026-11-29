@@ -12,14 +12,14 @@ import { boardFilter, boardStatuses } from "./data.js";
 import { prChip } from "./in-flight.js";
 import { decisionChip } from "./my-day.js";
 import {
+  Button,
+  CARET,
   Card,
   Chip,
   ICONS,
-  IconButton,
-  LinkLabel,
   Note,
   SessionButton,
-  TextButton,
+  TYPE,
   openUrl,
   sessionTab,
   shortRepo,
@@ -236,7 +236,7 @@ function ItemCard(t, item, options) {
                   .flex_shrink(1)
                   .min_w(0)
                   .truncate()
-                  .text_size(11.5)
+                  .text_size(TYPE.small)
                   .text_color(t.dim)
                   .child(
                     `${item.kind === "pr" ? "PR " : ""}${item.repo === options.repo ? "" : shortRepo(item.repo)}#${item.number}`,
@@ -265,7 +265,7 @@ function ItemCard(t, item, options) {
     )
     .child(
       div()
-        .text_size(12)
+        .text_size(TYPE.body)
         .whitespace_normal()
         .text_color(item.state === "CLOSED" || item.state === "MERGED" ? t.dim : t.foreground)
         .child(item.title),
@@ -331,7 +331,7 @@ function MoreButton(t, item, id, options) {
     .items_center()
     .justify_center()
     .rounded(5)
-    .text_size(14)
+    .text_size(TYPE.heading)
     .text_color(open ? t.foreground : t.muted)
     .when(open, (el) => el.bg(t.hover))
     .cursor_pointer()
@@ -439,7 +439,14 @@ function PeoplePicker(t, people, options) {
       }),
     )
     .when(picked.size > 0, (el) =>
-      el.child(TextButton("bv-pick-clear", "Everyone", (cx) => options.onClearPeople(cx))),
+      el.child(
+        Button("bv-pick-clear", {
+          label: "Everyone",
+          variant: "text",
+          size: "sm",
+          onPress: (cx) => options.onClearPeople(cx),
+        }),
+      ),
     );
 }
 
@@ -465,7 +472,7 @@ export function MoveToast(t, toast, onUndo) {
     .border_1()
     .border_color(t.input)
     .shadow_lg()
-    .text_size(12)
+    .text_size(TYPE.body)
     .text_color(t.foreground)
     .child(
       h_flex()
@@ -475,30 +482,7 @@ export function MoveToast(t, toast, onUndo) {
         .child(div().text_color(t.muted).child(toast.tail)),
     )
     .when(Boolean(toast.undo), (el) =>
-      el.child(
-        h_flex()
-          .id("bv-toast-undo")
-          .h(24)
-          .px(10)
-          .items_center()
-          .rounded(6)
-          .bg(t.hover)
-          .font_semibold()
-          .cursor_pointer()
-          .tab_index(0)
-          .hover((style) => style.bg(t.input))
-          .focus((style) => style.bg(t.input))
-          .on_click((_event, cx) => {
-            cx.stop_propagation();
-            onUndo(cx);
-          })
-          .on_key_down((event, cx) => {
-            if (event.key !== "enter" && event.key !== "space") return;
-            cx.stop_propagation();
-            onUndo(cx);
-          })
-          .child("Undo"),
-      ),
+      el.child(Button("bv-toast-undo", { label: "Undo", size: "sm", onPress: (cx) => onUndo(cx) })),
     );
 }
 
@@ -512,8 +496,10 @@ function NothingMatches(t, onClear) {
   return h_flex()
     .gap(6)
     .items_center()
-    .child(div().text_size(12).text_color(t.muted).child("Nothing matches."))
-    .child(TextButton("bv-clear-filters", "Clear filters", (cx) => onClear(cx)));
+    .child(div().text_size(TYPE.body).text_color(t.muted).child("Nothing matches."))
+    .child(
+      Button("bv-clear-filters", { label: "Clear filters", variant: "text", size: "sm", onPress: (cx) => onClear(cx) }),
+    );
 }
 
 /**
@@ -522,25 +508,17 @@ function NothingMatches(t, onClear) {
  * @returns {object} The empty state.
  */
 export function NoBoard(onAdd) {
-  const t = theme();
   return v_flex()
     .items_start()
     .gap(10)
     .child(Note("Add a project board to a workspace in Settings to see it here."))
     .child(
-      h_flex()
-        .id("bv-add-board")
-        .h(26)
-        .px(12)
-        .items_center()
-        .rounded(6)
-        .bg(t.accent)
-        .text_size(12)
-        .font_medium()
-        .text_color(t.accent_foreground ?? t.background)
-        .cursor_pointer()
-        .on_click((_event, cx) => onAdd(cx))
-        .child(LinkLabel(ICONS.settings, "Add a board")),
+      Button("bv-add-board", {
+        label: "Add a board",
+        variant: "primary",
+        icon: ICONS.settings,
+        onPress: (cx) => onAdd(cx),
+      }),
     );
 }
 
@@ -567,11 +545,22 @@ export function Board(ws, wsModel, options) {
       ? Chip(items.length === view.total ? String(view.total) : `${items.length} of ${view.total}`, { color: t.dim })
       : null,
     options.filter,
-    TextButton("bv-choose-columns", "Choose columns ▾", (cx) => options.onChooseColumns(cx), {
+    Button("bv-choose-columns", {
+      label: "Choose columns",
+      variant: "text",
+      size: "sm",
       tooltip: "Pick the board's columns, with its filter",
+      children: [div().child(CARET.menu)],
+      onPress: (cx) => options.onChooseColumns(cx),
     }),
     wsModel?.boardUrl
-      ? IconButton("bv-github", ICONS.github, () => openUrl(wsModel.boardUrl), { tooltip: "Open the board on GitHub" })
+      ? Button("bv-github", {
+          variant: "icon",
+          size: "sm",
+          icon: ICONS.github,
+          tooltip: "Open the board on GitHub",
+          onPress: () => openUrl(wsModel.boardUrl),
+        })
       : null,
   ].filter(Boolean);
   let body = v_flex().gap(10);
@@ -664,8 +653,8 @@ export function Board(ws, wsModel, options) {
                   .items_center()
                   .pb(2)
                   .child(div().flex_none().size(8).rounded_full().bg(statusColor(t, column)))
-                  .child(div().truncate().text_size(11.5).font_semibold().text_color(t.foreground).child(column))
-                  .child(div().text_size(11.5).text_color(t.dim).child(String(columnItems.length))),
+                  .child(div().truncate().text_size(TYPE.small).font_semibold().text_color(t.foreground).child(column))
+                  .child(div().text_size(TYPE.small).text_color(t.dim).child(String(columnItems.length))),
               )
               .children(cards);
           }),
