@@ -144,8 +144,11 @@ const DEMO_VIEWS = [
 
 /**
  * The layouts of the demo's "Release week" view, a Dashboard view with the workspace switch:
- * Website's milestone, its nightly run and triage count, what is unassigned in the milestone and the
- * open PRs; on All repos, your reviews, your failing PRs, red default branches and your PRs.
+ * Website's tiles (open bugs, triage, customer issues, last night's run), its milestone at 2×2
+ * beside what is unassigned in it, the open bugs by priority as a stacked chart and the nightly
+ * run with its checks and last runs (both 2×3), and the open PRs; on All repos, your reviews,
+ * your failing PRs, red default branches and your PRs. Between them and the Overview every
+ * widget shows at the sizes that change how it draws.
  * @param {object} config The demo settings, normalized, without dashboards.
  * @returns {object} The view's layouts, by scope.
  */
@@ -177,11 +180,21 @@ function releaseWeek(config) {
       at(null, "prs", "myPrs", [2, 1, 2, 2]),
     ],
     Website: [
-      at(web, "milestone", "milestone", [0, 0, 2, 3]),
-      at(web, "nightly", "nightly", [2, 0, 1, 1]),
-      at(web, "triage", "triage", [3, 0, 1, 1]),
+      at(web, "bugs", "openBugs", [0, 0, 1, 1]),
+      // Website's own triage search, as its Overview's To triage has it.
+      at(web, "triage", "triage", [1, 0, 1, 1], {
+        source: { kind: "search", query: RAW_CONFIG.workspaces[0].queries.triage, where: "workspace" },
+      }),
+      at(web, "customer", "customer", [2, 0, 1, 1]),
+      at(web, "nightly", "nightly", [3, 0, 1, 1]),
+      at(web, "milestone", "milestone", [0, 1, 2, 2]),
       at(web, "unassigned", "unassigned", [2, 1, 2, 2]),
-      at(web, "prs", "openPrs", [0, 3, 4, 2]),
+      at(web, "byPriority", "openBugs", [0, 3, 2, 3], {
+        name: "Open bugs by priority",
+        show: { ...presetWidget("openBugs", config, web).show, chart: "stacked" },
+      }),
+      at(web, "nightlyRuns", "nightly", [2, 3, 2, 3], { name: "Nightly" }),
+      at(web, "prs", "openPrs", [0, 6, 4, 2]),
     ],
   };
 }
@@ -317,15 +330,16 @@ function issue(
  * @param {number} number The milestone's number, for its URL.
  * @param {string} title Its title.
  * @param {object} more `due` and `start` (ms or null), `startFrom` (the milestone whose due date
- *   started it, or null for its creation), `total`, `closed`, `byStatus`, `issues`, `onHold`, and
- *   `now` to tell an overdue one.
+ *   started it, or null for its creation), `total`, `closed`, `byStatus`, `byType` (`{ Bug: [6,
+ *   10] }`: closed and total by issue type, as the Milestone widget's By type draws them),
+ *   `issues` and `onHold` (for the Bugs table), and `now` to tell an overdue one.
  * @returns {object} The milestone.
  */
 function milestone(
   repo,
   number,
   title,
-  { due = null, start = null, startFrom = null, total, closed, byStatus, issues = [], onHold = null, now },
+  { due = null, start = null, startFrom = null, total, closed, byStatus, byType = {}, issues = [], onHold = null, now },
 ) {
   const overdue = due != null && new Date(due).toISOString().slice(0, 10) < new Date(now).toISOString().slice(0, 10);
   return {
@@ -339,10 +353,22 @@ function milestone(
     closed,
     openCount: total - closed,
     byStatus,
+    byType: types(byType),
     open: [...issues, ...(onHold ?? [])],
     issues,
     onHold,
   };
+}
+
+/**
+ * Closed and total by issue type, in data.js `milestoneParts`' shape: the most first.
+ * @param {Record<string, [number, number]>} counts Each type's `[closed, total]`.
+ * @returns {Array<{ type: string, total: number, closed: number }>}
+ */
+function types(counts) {
+  return Object.entries(counts)
+    .map(([type, [closed, total]]) => ({ type, total, closed }))
+    .sort((a, b) => b.total - a.total || a.type.localeCompare(b.type));
 }
 
 /**
@@ -672,6 +698,7 @@ function website(ws, now) {
           total: 14,
           closed: 12,
           byStatus: { Done: 12, "In Review": 1, Todo: 1 },
+          byType: { Bug: [5, 6], Story: [4, 5], Task: [3, 3] },
           issues: [
             issue(WEB, 371, "3-D Secure fallback for old cards", {
               status: "In Review",
@@ -690,6 +717,7 @@ function website(ws, now) {
           total: 26,
           closed: 15,
           byStatus: { Done: 15, QA: 1, "In Review": 2, "In Progress": 4, Todo: 3, Backlog: 1 },
+          byType: { Bug: [6, 10], Story: [5, 9], Task: [4, 7] },
           issues: v24,
           onHold: [],
         }),
@@ -701,6 +729,7 @@ function website(ws, now) {
           total: 11,
           closed: 3,
           byStatus: { Backlog: 3, Todo: 4, "In Progress": 1, Done: 3 },
+          byType: { Story: [1, 5], Bug: [1, 3], Task: [1, 2], Epic: [0, 1] },
           issues: v25,
           onHold: [
             issue(WEB, 414, "Apple Pay on the web", { status: "On Hold", type: "Story", assignees: ["tobi-s"] }),
@@ -712,6 +741,7 @@ function website(ws, now) {
           total: 4,
           closed: 0,
           byStatus: { Backlog: 4 },
+          byType: { Story: [0, 3], Epic: [0, 1] },
           issues: [
             issue(WEB, 455, "Wish lists", {
               status: "Backlog",
@@ -764,6 +794,7 @@ function herdrCore(ws, now) {
           total: 12,
           closed: 4,
           byStatus: { Open: 8, Closed: 4 },
+          byType: { Bug: [3, 6], Task: [1, 5], Epic: [0, 1] },
           issues: [
             issue(CORE, 188, "Remote machines", {
               type: "Epic",
@@ -783,6 +814,7 @@ function herdrCore(ws, now) {
           total: 5,
           closed: 0,
           byStatus: { Open: 5 },
+          byType: { Task: [0, 4], Epic: [0, 1] },
           issues: [
             issue(CORE, 230, "Plugins from a registry", { type: "Epic", subIssues: { total: 5, completed: 0 } }),
           ],
@@ -1193,6 +1225,7 @@ export function demoNoMilestone(ws) {
     return {
       openCount: 3,
       byStatus: { Open: 3 },
+      byType: types({ Bug: [0, 2], Task: [0, 1] }),
       open: [],
       issues: [
         issue(CORE, 236, "Wayland: drag a tab to another window", {
@@ -1217,6 +1250,7 @@ export function demoNoMilestone(ws) {
   return {
     openCount: 6,
     byStatus: { Backlog: 3, Todo: 2, "On Hold": 1 },
+    byType: types({ Bug: [0, 2], Story: [0, 2], Task: [0, 2] }),
     open: [],
     issues: issues.slice(0, 2),
     onHold: [issue(WEB, 427, "Klarna payments", { status: "On Hold", type: "Story", assignees: ["mara-v"] })],

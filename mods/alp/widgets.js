@@ -4,11 +4,18 @@
 //   renderWidget(widget, { w, h, wide, editing, result, missing, ctx })
 //
 // A number widget (Count card, Statistics card, Action process) is a tile: its label, the number
-// and one line at 1×1, at 2×1 the next most useful thing beside it, and from 2 rows high as many
-// lines under it as fit (tile-layout.js). A list (PR list, Issue
-// list, Milestone, Today, Repository list) has a fixed height (D2): its rows scroll inside it and
-// a footer says how many are below ("5 more ↓"); at 4 columns its groups go side by side, or its
-// rows gain their other chips. widget-layout.js works out what fits; this file draws it.
+// and one line at 1×1 (a Count card's number is 30 px and stands alone), at 2×1 the next most
+// useful thing beside it, and from 2 rows high as many lines under it as fit (tile-layout.js): a
+// Count card's oldest or newest items, a Statistics card's bars or stacked bar and legend, an
+// Action process's checks over "Last runs" along its bottom edge. A list (PR list, Issue list,
+// Today, Repository list) has a fixed height (D2): its rows scroll inside it and a footer says
+// how many are below ("5 more ↓"); at 4 columns its groups go side by side, or its rows gain their
+// other chips. A Milestone draws bars: Progress, By status and, from 3 rows, By type.
+// widget-layout.js works out what fits; this file draws it.
+//
+// Every box of a fixed height that holds words has its line as tall as itself (ui.js `lined`), so
+// no tail of a g, p or y is cut. Content that scrolls inside a widget keeps the wheel while it has
+// more to show (`keepWheel`); a widget whose content fits lets the dashboard view scroll.
 //
 // Every widget draws its own states: loading, its own error (over the last rows when it has
 // them), and a missing source or workspace (resolveSource's message, with a way to its settings).
@@ -23,9 +30,8 @@ import { allFilters, withSourceOf } from "./filters.js";
 import { daysSinceAdded } from "./focus.js";
 import { inFlightWords, prChip } from "./in-flight.js";
 import { ClaudeButton, checksChip, decisionChip, reReviewChip } from "./my-day.js";
-import { MilestoneMenu, ProgressBand, dueWords, milestoneRows, progressColor } from "./spotlight.js";
+import { MilestoneBars, MilestoneMenu, milestoneRows } from "./spotlight.js";
 import {
-  Bar,
   Button,
   CARD,
   CONTROL,
@@ -41,6 +47,7 @@ import {
   formatDate,
   formatTime,
   itemKey,
+  lined,
   openUrl,
   shortRepo,
   statusColor,
@@ -59,24 +66,24 @@ import {
   fitLines,
   issueGroups,
   issueRowFields,
+  legendColumns,
   listLayout,
   loginsOf,
-  milestoneColumns,
-  milestoneFocus,
+  milestoneLayout,
   milestoneOf,
   milestonePick,
-  milestoneRowFields,
   milestoneView,
   moreWords,
   prRows,
   repoRows,
   rowChips,
   sourceWorkspace,
+  statLines,
   statValues,
   todaySections,
   contentRows as layoutContentRows,
 } from "./widget-layout.js";
-import { TILE, TILE_ROWS_MAX, tileRows } from "./tile-layout.js";
+import { TILE, TILE_ROWS_MAX, runsLines, tileRows } from "./tile-layout.js";
 import { showOf, widgetName } from "./widget-schema.js";
 
 export {
@@ -419,9 +426,8 @@ function Heading(t, group) {
  * @returns {object} The footer.
  */
 function Footer(t, more) {
-  return div()
+  return lined(div(), LINE.footer)
     .flex_none()
-    .h(LINE.footer)
     .mt(LINE.gap)
     .px(6)
     .text_size(TYPE.small)
@@ -555,6 +561,19 @@ function StateBody(widget, opts, state) {
 }
 
 /**
+ * Keeps the mouse wheel in a widget whose own content scrolls: over it, the content scrolls and
+ * the dashboard view under it doesn't (as the edit pane keeps it off the grid). The inner scroller
+ * gets the wheel first; this wrapper stops it there. A widget whose content fits, or one being
+ * edited, lets the wheel through, so the view scrolls as if the widget weren't there.
+ * @param {object} el The wrapper around the widget's scroller.
+ * @param {boolean} scrolls Whether the content is taller than its room.
+ * @param {boolean} editing Whether the dashboard is in edit mode.
+ * @returns {object} The wrapper.
+ */
+const keepWheel = (el, scrolls, editing) =>
+  el.when(scrolls && !editing, (inner) => inner.on_scroll_wheel((_event, cx) => cx.stop_propagation()));
+
+/**
  * A list's body: an optional band over it, then its lines (one column, or several side by side)
  * in a fixed height that scrolls, and the "N more ↓" footer when they don't all show.
  * @param {object} opts The widget's filled options.
@@ -569,20 +588,33 @@ function ListBody(opts, layout, draw, { band = null, empty = "Nothing here." } =
   const room = bodyHeight(h) - (layout.band ? layout.band + 4 * LINE.gap : 0);
   const columns = layout.columns.some((lines) => lines.length) ? layout.columns : [];
   const fit = columns.length > 1 ? fitColumns(columns, room) : fitLines(columns[0] ?? [], room);
-  const scroll = (el) => el.id(`${prefix}-scroll`).flex_1().min_h(0).min_w(0).overflow_y_scrollbar();
+  // Rows below the ones that show: the list scrolls, and keeps the wheel over it (`keepWheel`).
+  const scroll = (el) =>
+    keepWheel(v_flex().flex_1().min_h(0).min_w(0), fit.more > 0, opts.editing).child(
+      el.id(`${prefix}-scroll`).flex_1().min_h(0).min_w(0).overflow_y_scrollbar(),
+    );
   const list = !columns.length
     ? Note(empty)
     : columns.length > 1
-      ? scroll(h_flex().items_start().gap(14)).children(
-          columns.map((lines, index) =>
-            v_flex()
-              .flex_1()
-              .min_w(0)
-              .gap(LINE.gap)
-              .children(lines.map((line) => draw(line, index))),
-          ),
+      ? scroll(
+          h_flex()
+            .items_start()
+            .gap(14)
+            .children(
+              columns.map((lines, index) =>
+                v_flex()
+                  .flex_1()
+                  .min_w(0)
+                  .gap(LINE.gap)
+                  .children(lines.map((line) => draw(line, index))),
+              ),
+            ),
         )
-      : scroll(v_flex().gap(LINE.gap)).children(columns[0].map((line) => draw(line, 0)));
+      : scroll(
+          v_flex()
+            .gap(LINE.gap)
+            .children(columns[0].map((line) => draw(line, 0))),
+        );
   return v_flex()
     .size_full()
     .min_h(0)
@@ -616,9 +648,8 @@ function columnOpts(opts, layout) {
  * @returns {object} The line, 16 px high.
  */
 const ErrorLine = (opts) =>
-  div()
+  lined(div(), 16)
     .flex_none()
-    .h(16)
     .truncate()
     .text_size(TYPE.small)
     .text_color(opts.t.blocked)
@@ -725,21 +756,38 @@ export function issueList(widget, options) {
 
 /**
  * A number tile's frame: its label, the number (with `after` beside it), the line under it,
- * and with room beside it (2 columns) or under it (2 rows) the `more` part. A click anywhere
- * opens `url` (its "See all"); its corner holds the filter icon and the GitHub mark. A bad
- * number outlines it red.
+ * and with room beside it (2 columns) or under it (2 rows) the `more` part, and from 2 rows `foot`
+ * along its bottom edge. A click anywhere opens `url` (its "See all"); its corner holds the filter
+ * icon and the GitHub mark. A bad number outlines it red. Every part is a box with its line as
+ * tall as itself (ui.js `lined`), so a one-row tile adds up to its 66 px (tile-layout.js `TILE`).
  * @param {object} widget The widget.
  * @param {object} opts The widget's filled options.
- * @param {{ value: string, color?: string, after?: object | null, line?: string | object | null,
- *   more?: object | null, url?: string | null, outline?: string | null, github?: string,
- *   press?: ((cx: object) => void) | null }} parts `press`: what a click does in place of
+ * @param {{ value: string, color?: string, big?: boolean, after?: object | null,
+ *   line?: string | object | null, more?: object | null, foot?: object | null,
+ *   scrolls?: boolean, url?: string | null, outline?: string | null, github?: string,
+ *   press?: ((cx: object) => void) | null }} parts `big`: the number at 30 px with no line under
+ *   it (a Count card); `scrolls`: `more` is taller than the room under the number, so the wheel
+ *   over it scrolls it and not the view (`keepWheel`); `press`: what a click does in place of
  *   opening `url` (a missing source opens its settings).
  * @returns {object} The tile.
  */
 function TileFrame(
   widget,
   opts,
-  { value, color, after = null, line = null, more = null, url = null, outline = null, github, press = null },
+  {
+    value,
+    color,
+    big = false,
+    after = null,
+    line = null,
+    more = null,
+    foot = null,
+    scrolls = false,
+    url = null,
+    outline = null,
+    github,
+    press = null,
+  },
 ) {
   const { t, w, h, prefix, editing } = opts;
   const corner = editing
@@ -749,17 +797,17 @@ function TileFrame(
   // The room the corner's buttons take: each a small button, 2 apart.
   const cornerRoom = (CONTROL.sm + 2) * corner.length;
   const beside = Boolean(more) && h < 2 && w >= 2;
-  const under = Boolean(more) && h >= 2;
+  const under = (Boolean(more) || Boolean(foot)) && h >= 2;
   const main = v_flex()
+    .flex_none()
     .min_w(0)
-    .when(beside, (el) => el.flex_none().w("42%"))
+    .when(beside, (el) => el.w("42%"))
     .when(!beside, (el) => el.w_full())
     // In edit mode the grid's chrome sits over the label and the number: they keep clear of it.
     // The lines under them, below the chrome, keep the tile's whole width.
     .when(editing && !beside, (el) => el.pr(editRoom(FRAME.tilePadX) - FRAME.tilePadX))
     .child(
-      div()
-        .h(TILE.label)
+      lined(div(), TILE.label)
         .when(corner.length > 0 && !beside, (el) => el.pr(cornerRoom))
         .truncate()
         .text_size(TYPE.small)
@@ -767,26 +815,25 @@ function TileFrame(
         .child(titleOf(widget, opts)),
     )
     .child(
-      h_flex()
-        .h(TILE.value)
+      lined(h_flex(), big ? TILE.count : TILE.value)
         .min_w(0)
         .gap(6)
         .items_center()
         .child(
           div()
             .flex_none()
-            .text_size(TYPE.title)
+            .text_size(big ? TYPE.figure : TYPE.title)
             .font_semibold()
             .text_color(color ?? t.foreground)
             .child(value),
         )
         .when(Boolean(after), (el) => el.child(after)),
     )
-    .when(line != null && line !== "", (el) =>
+    .when(!big && line != null && line !== "", (el) =>
       el.child(
         typeof line === "string"
-          ? div().h(TILE.line).truncate().text_size(TYPE.small).text_color(t.muted).child(line)
-          : div().h(TILE.line).min_w(0).child(line),
+          ? lined(div(), TILE.line).truncate().text_size(TYPE.small).text_color(t.muted).child(line)
+          : lined(div(), TILE.line).min_w(0).text_size(TYPE.small).child(line),
       ),
     );
   // In edit mode the grid's chrome sits at the top right: beside the number, its lines keep clear
@@ -827,18 +874,15 @@ function TileFrame(
               .child(more),
           ),
         )
-        .when(under, (el) =>
+        .when(under && Boolean(more), (el) =>
           el.child(
-            v_flex()
-              .id(`${prefix}-more`)
-              .flex_1()
-              .min_h(0)
-              .mt(TILE.moreGap)
-              .gap(TILE.rowGap)
-              .overflow_y_scrollbar()
-              .child(more),
+            keepWheel(v_flex().flex_1().min_h(0).min_w(0).mt(TILE.moreGap), scrolls, editing).child(
+              v_flex().id(`${prefix}-more`).flex_1().min_h(0).gap(TILE.rowGap).overflow_y_scrollbar().child(more),
+            ),
           ),
-        ),
+        )
+        .when(under && !more, (el) => el.child(div().flex_1()))
+        .when(under && Boolean(foot), (el) => el.child(div().flex_none().child(foot))),
     )
     .when(corner.length > 0, (el) =>
       el.child(div().absolute().top(5).right(5).child(h_flex().gap(2).children(corner))),
@@ -882,9 +926,8 @@ function tileState(widget, opts) {
  * @returns {object} The line.
  */
 function TileLine(t, text, right, color) {
-  return h_flex()
+  return lined(h_flex(), TILE.row)
     .w_full()
-    .h(TILE.row)
     .min_w(0)
     .gap(6)
     .items_center()
@@ -902,9 +945,10 @@ function TileLine(t, text, right, color) {
 
 /**
  * A Count card (To triage, Customer issues, Review requests, Your failing PRs, …): a search,
- * counted. With room it lists the oldest or newest items (its Show's `wide`) when its result has
- * rows, else the search in words: two beside the number at 2×1, and from 2 rows high, at any
- * width, as many under it as fit (20 at most). It turns red above its "turn red" number.
+ * counted, its number at 30 px with nothing under it. With room it lists the oldest or newest
+ * items (its Show's `wide`) when its result has rows, else the search in words: two beside the
+ * number at 2×1, and from 2 rows high, at any width, as many under it as fit (20 at most). It
+ * turns red above its "turn red" number.
  * @param {object} widget The widget, `type: "count"`.
  * @param {object} [options] `{ w, h, wide, editing, result, missing, ctx }`.
  * @returns {object} The widget.
@@ -918,7 +962,6 @@ export function count(widget, options) {
   const show = showOf(widget);
   const value = data.count ?? 0;
   const red = show.redAbove != null && value > show.redAbove;
-  const line = show.line ?? (/(^|\s)is:open(\s|$)/.test(data.query ?? "") ? "open" : "");
   let more = null;
   if (show.wide !== "none") {
     const rows = [...(data.rows ?? [])].sort((a, b) =>
@@ -939,7 +982,7 @@ export function count(widget, options) {
   return TileFrame(widget, opts, {
     value: String(value),
     color: red ? t.blocked : t.foreground,
-    line,
+    big: true,
     more,
     url: data.url,
     github: seeAll(value),
@@ -987,14 +1030,21 @@ function StatBars(t, data, values, counts, words) {
     .children(
       values.map((value, index) => {
         const color = valueColor(t, data.by, value, index);
-        return h_flex()
+        return lined(h_flex(), TILE.row)
           .w_full()
-          .h(TILE.row)
           .min_w(0)
           .gap(8)
           .items_center()
           .text_size(TYPE.small)
-          .child(div().flex_none().w("38%").min_w(0).truncate().text_color(t.foreground).child(words(value)))
+          .child(
+            div()
+              .flex_none()
+              .w("38%")
+              .min_w(0)
+              .truncate()
+              .text_color(value === "Unset" ? t.muted : t.foreground)
+              .child(words(value)),
+          )
           .child(
             div()
               .flex_1()
@@ -1017,10 +1067,107 @@ function StatBars(t, data, values, counts, words) {
 }
 
 /**
+ * A Statistics card's breakdown as one stacked bar, 12 px high with 2 px between its parts, over
+ * a legend: a dot in each value's color, its name, its count and, from 2 columns wide, its share.
+ * The legend takes two columns from 2 wide (filled down the first, then the second), one at 1.
+ * @param {object} t The theme.
+ * @param {{ by?: object }} data The breakdown.
+ * @param {string[]} values The values, in the order drawn.
+ * @param {Record<string, number>} counts Each value's count.
+ * @param {(value: string) => string} words A value's name.
+ * @param {number} w The card's grid columns.
+ * @returns {object} The bar and its legend: the bar one `TILE.row` line, then a line per row.
+ */
+function StatStack(t, data, values, counts, words, w) {
+  const counted = Math.max(
+    1,
+    values.reduce((sum, value) => sum + counts[value], 0),
+  );
+  const columns = legendColumns(w);
+  const shares = w >= 2;
+  const perColumn = Math.ceil(values.length / columns);
+  const entry = (value) =>
+    lined(h_flex(), TILE.row)
+      .w_full()
+      .min_w(0)
+      .gap(8)
+      .items_center()
+      .text_size(TYPE.small)
+      .child(
+        div()
+          .flex_none()
+          .size(8)
+          .rounded(4)
+          .bg(valueColor(t, data.by, value, values.indexOf(value))),
+      )
+      .child(
+        div()
+          .flex_1()
+          .min_w(0)
+          .truncate()
+          .text_color(value === "Unset" ? t.muted : t.foreground)
+          .child(words(value)),
+      )
+      .child(div().flex_none().text_color(t.muted).child(String(counts[value])))
+      .when(shares, (el) =>
+        el.child(
+          div()
+            .flex_none()
+            .w(34)
+            .text_right()
+            .text_color(t.dim)
+            .child(`${Math.round((counts[value] / counted) * 100)}%`),
+        ),
+      );
+  const legend = h_flex()
+    .w_full()
+    .min_w(0)
+    .mt(6)
+    .gap(28)
+    .items_start()
+    .children(
+      Array.from({ length: columns }, (_, column) =>
+        v_flex()
+          .flex_1()
+          .min_w(0)
+          .gap(TILE.rowGap)
+          .children(values.slice(column * perColumn, (column + 1) * perColumn).map(entry)),
+      ),
+    );
+  const bar = h_flex()
+    .w_full()
+    .h(12)
+    .gap(2)
+    .rounded(4)
+    .overflow_hidden()
+    .children(
+      values.map((value, index) =>
+        div()
+          .h_full()
+          // Each part's share of the bar less its part of the gaps, so the parts fill it exactly.
+          .flex_grow(counts[value])
+          .flex_shrink(1)
+          .flex_basis(0)
+          .min_w(2)
+          // The ends rounded on the parts themselves: a clip doesn't round what it cuts.
+          .when(index === 0, (el) => el.rounded_l(4))
+          .when(index === values.length - 1, (el) => el.rounded_r(4))
+          .bg(valueColor(t, data.by, value, index)),
+      ),
+    );
+  return v_flex()
+    .w_full()
+    .gap(TILE.rowGap)
+    .child(h_flex().w_full().h(TILE.row).items_center().child(bar))
+    .child(legend);
+}
+
+/**
  * A Statistics card (Open bugs by priority, Your PRs by review decision, …): a search broken down
  * by one field. At 1×1 the total and a segmented strip; at 2×1 a chip per value beside it; from
- * 2 rows high, at any width, a bar per value under it, in the field's order (or the most first,
- * as its Show says). It turns red when a value in its "turn red when" is above 0.
+ * 2 rows high, at any width, the breakdown under it, drawn as its Show's `chart` says: a bar per
+ * value ("bars") or one stacked bar over a legend ("stacked"), in the field's order (or the most
+ * first, as its Show says). It turns red when a value in its "turn red when" is above 0.
  * @param {object} widget The widget, `type: "statistics"`.
  * @param {object} [options] `{ w, h, wide, editing, result, missing, ctx }`.
  * @returns {object} The widget.
@@ -1066,12 +1213,18 @@ export function statistics(widget, options) {
     : null;
   const partial = data.read && data.read < data.total ? `Counted ${data.read} of ${data.total}` : null;
   if (opts.h >= 2) {
-    // Taller, the bars say what the strip and the chips do; the line under the number says how
+    // Taller, the chart says what the strip and the chips do; the line under the number says how
     // much was counted when it isn't everything.
+    const stacked = show.chart === "stacked";
     return TileFrame(widget, opts, {
       value: String(data.total ?? 0),
-      line: partial ? div().truncate().text_size(TYPE.small).text_color(t.dim).child(partial) : "",
-      more: values.length ? StatBars(t, data, values, counts, words) : null,
+      line: partial ? div().truncate().text_color(t.dim).child(partial) : "",
+      more: values.length
+        ? stacked
+          ? StatStack(t, data, values, counts, words, opts.w)
+          : StatBars(t, data, values, counts, words)
+        : null,
+      scrolls: statLines(show, values.length, opts.w) > tileRows(opts.h),
       url: data.url,
       github: seeAll(data.total),
       outline: red ? `${t.blocked}80` : null,
@@ -1105,23 +1258,25 @@ function outcomeLook(t, outcome) {
 const OUTCOME_WORDS = { success: "Success", failure: "Failed", running: "Running" };
 
 /**
- * The last runs as a strip, oldest left and the latest right, one cell each in its outcome's
- * color (cancelled or skipped dim), then how many it shows. Each cell's tooltip says how that run
- * went and when; a click opens it, except in edit mode.
+ * "Last runs" along an Action process's bottom edge: a 1 px rule, its small dim title, then the
+ * runs as a strip across the tile's width, oldest left and the latest right, one cell each in its
+ * outcome's color (cancelled or skipped dim). Each cell's tooltip says how that run went and
+ * when; a click opens it, except in edit mode.
  * @param {object} opts The widget's filled options.
  * @param {Array<{ conclusion: string, at: number, url: string }>} runs The runs, newest first.
- * @returns {object} The strip, 14 px high.
+ * @returns {object} The part, `TILE.runs` high.
  */
-function RunStrip(opts, runs) {
+function LastRuns(opts, runs) {
   const { t, prefix, editing } = opts;
   const cells = [...runs].reverse().map((run, index) => {
     const look = outcomeLook(t, run.conclusion);
-    const words = OUTCOME_WORDS[run.conclusion] ?? run.conclusion.replace(/^./, (first) => first.toUpperCase());
+    const words =
+      OUTCOME_WORDS[run.conclusion] ?? String(run.conclusion ?? "").replace(/^./, (first) => first.toUpperCase());
     return div()
       .id(`${prefix}-run-${index}`)
       .flex_1()
-      .max_w(22)
-      .h(10)
+      .min_w(2)
+      .h_full()
       .rounded(2)
       .bg(look.mark === "–" ? t.border : look.color)
       .tooltip(`${words} · ${formatDate(run.at)}, ${formatTime(run.at)}`)
@@ -1132,55 +1287,25 @@ function RunStrip(opts, runs) {
         }),
       );
   });
-  return h_flex()
-    .flex_none()
-    .h(14)
-    .min_w(0)
-    .gap(3)
-    .items_center()
-    .children(cells)
-    .child(
-      div()
-        .flex_none()
-        .ml(4)
-        .text_size(TYPE.small)
-        .text_color(t.dim)
-        .child(`last ${runs.length} run${runs.length === 1 ? "" : "s"}`),
-    );
-}
-
-/**
- * One earlier run of an Action process, as a line under its checks: how it went and when. A click
- * opens it, except in edit mode.
- * @param {object} opts The widget's filled options.
- * @param {{ conclusion: string, at: number, url: string }} run The run.
- * @param {number} index Its place among the lines, for its id.
- * @returns {object} The line, `TILE.row` high.
- */
-function RunLine(opts, run, index) {
-  const { t, prefix, editing } = opts;
-  const look = outcomeLook(t, run.conclusion);
-  const words =
-    OUTCOME_WORDS[run.conclusion] ?? String(run.conclusion ?? "").replace(/^./, (first) => first.toUpperCase());
-  return TileLine(t, `${look.mark} ${words}`, `${formatDate(run.at)}, ${formatTime(run.at)}`, look.color)
-    .id(`${prefix}-earlier-${index}`)
-    .when(!editing && Boolean(run.url), (el) =>
-      el
-        .cursor_pointer()
-        .hover((style) => style.bg(opts.t.hover))
-        .on_click((_event, cx) => {
-          cx.stop_propagation();
-          openUrl(run.url);
-        }),
-    );
+  return v_flex()
+    .w_full()
+    .h(TILE.runs)
+    .pt(7)
+    .gap(4)
+    .border_t_1()
+    .border_color(t.border)
+    .child(lined(div(), TILE.row).text_size(TYPE.small).text_color(t.dim).child("Last runs"))
+    .child(h_flex().w_full().h(10).gap(3).children(cells));
 }
 
 /**
  * An Action process (Last night's run, Deploy to prod, Release, Red default branches): the latest
  * run's outcome and its checks, or the default branches whose checks fail. At 1×1 the outcome and
- * one line; at 2×1 a line per check (or red branch) beside it. From 2 rows high, at any width, the
- * last runs as a strip (when its result has `runs`), a line per check under it, then, when there
- * is room for them, the earlier runs as a list. A failed run, or a red branch, outlines it red.
+ * one line; at 2×1 a line per check (or red branch) beside it. From 2 rows high, at any width,
+ * the latest run on top (its outcome, date and time, and how its checks went), a line per check
+ * under it, and "Last runs" along the bottom edge: the past runs as a strip across the tile (when
+ * its result has `runs`). The checks take the room between, and scroll when they don't all fit.
+ * A failed run, or a red branch, outlines it red.
  * @param {object} widget The widget, `type: "action"`.
  * @param {object} [options] `{ w, h, wide, editing, result, missing, ctx }`.
  * @returns {object} The widget.
@@ -1191,6 +1316,7 @@ export function action(widget, options) {
   if (early) return early;
   const { t } = opts;
   const data = opts.result.data;
+  const tall = opts.h >= 2;
   if (widget.source?.kind === "branches") {
     const repos = data?.repos ?? [];
     const red = repos.filter((repo) => repo.checks === "FAILURE" || repo.checks === "ERROR");
@@ -1204,8 +1330,9 @@ export function action(widget, options) {
       more: red.length
         ? v_flex()
             .gap(2)
-            .children(opts.h >= 2 ? lines : lines.slice(0, 3))
+            .children(tall ? lines : lines.slice(0, 3))
         : null,
+      scrolls: tall && red.length > tileRows(opts.h),
       url: red.length === 1 ? red[0].url : null,
       github: "Open it on GitHub",
       outline: red.length ? `${t.blocked}80` : null,
@@ -1224,40 +1351,29 @@ export function action(widget, options) {
       : `${checks.length} checks`;
   const lines = checks.map((check) => {
     const each = outcomeLook(t, check.outcome);
-    return TileLine(t, `${each.mark} ${check.name}`, opts.h >= 2 ? check.outcome : null, each.color);
+    return TileLine(t, `${each.mark} ${check.name}`, tall ? check.outcome : null, each.color);
   });
-  const tall = opts.h >= 2;
-  const strip = tall && data.runs?.length ? RunStrip(opts, data.runs) : null;
-  // The lines left under the strip and the checks: the earlier runs (the first is the latest,
-  // which the tile shows) take them, under their heading, when two or more are free.
-  const free = tall ? tileRows(opts.h) - (strip ? 1 : 0) - lines.length : 0;
-  const earlier = free >= 2 ? (data.runs ?? []).slice(1, free) : [];
+  const runs = tall && data.runs?.length ? LastRuns(opts, data.runs) : null;
+  const room = tall ? tileRows(opts.h) - (runs ? runsLines() : 0) : 0;
   return TileFrame(widget, opts, {
     value: OUTCOME_WORDS[data.overall] ?? "–",
     color: look.color,
     after: data.at
       ? div()
+          .min_w(0)
           .text_size(TYPE.small)
           .text_color(t.dim)
           .truncate()
           .child(tall && opts.w >= 2 ? `${formatDate(data.at)}, ${formatTime(data.at)}` : formatTime(data.at))
       : null,
     line,
-    more:
-      checks.length || strip
-        ? v_flex()
-            .gap(TILE.rowGap)
-            // The strip is 14 px; with its margin it takes one line's room.
-            .when(Boolean(strip), (el) => el.child(div().mb(2).child(strip)))
-            .children(tall ? lines : lines.slice(0, 3))
-            .when(earlier.length > 0, (el) =>
-              el
-                .child(
-                  div().h(TILE.row).flex().items_end().text_size(TYPE.small).text_color(t.dim).child("Earlier runs"),
-                )
-                .children(earlier.map((run, index) => RunLine(opts, run, index))),
-            )
-        : null,
+    more: checks.length
+      ? v_flex()
+          .gap(TILE.rowGap)
+          .children(tall ? lines : lines.slice(0, 3))
+      : null,
+    foot: runs,
+    scrolls: tall && checks.length > room,
     url: data.url,
     github: "Open the run on GitHub",
     outline: data.overall === "failure" ? `${t.blocked}80` : null,
@@ -1265,45 +1381,12 @@ export function action(widget, options) {
 }
 
 /**
- * A milestone's progress in one line and a bar, for a Milestone widget under 4 rows: closed of
- * total and the due date, then the bar with today's tick. "No milestone" says how many are open.
- * @param {object} t The theme.
- * @param {object} shown The shown milestone, or "No milestone"'s parts with `none`.
- * @param {number} now Milliseconds since the epoch.
- * @returns {object} The band.
- */
-function CompactBand(t, shown, now) {
-  if (shown.none) {
-    return div()
-      .h(16)
-      .text_size(TYPE.small)
-      .text_color(t.muted)
-      .child(`${shown.openCount ?? shown.open?.length ?? 0} open issues without a milestone`);
-  }
-  const fraction = shown.total ? shown.closed / shown.total : 0;
-  const span = shown.due != null && shown.start != null && shown.due > shown.start ? shown.due - shown.start : null;
-  const elapsed = span ? Math.max(0, Math.min(1, (now - shown.start) / span)) : null;
-  const due = dueWords(t, shown);
-  return v_flex()
-    .gap(4)
-    .child(
-      h_flex()
-        .h(16)
-        .min_w(0)
-        .gap(6)
-        .text_size(TYPE.small)
-        .child(div().flex_none().text_color(t.muted).child(`${shown.closed} of ${shown.total} closed`))
-        .child(div().min_w(0).truncate().text_color(due.color).child(`· ${due.text}`)),
-    )
-    .child(Bar(fraction, progressColor(t, fraction), elapsed, 6));
-}
-
-/**
- * A Milestone (PR #41's one card): the milestone picked in its header's dropdown ("Next", which
- * moves on by itself, an open milestone, or No milestone), its progress, then its issues in focus
- * and those on hold. Under 4 rows the progress is one line and a bar; from 4, the full band. At 4
- * columns its issues go side by side by board status. A milestone picked by hand outlines it in
- * the accent, and "Back to next" shows from 3 columns.
+ * A Milestone: the milestone picked in its header's dropdown ("Next", which moves on by itself,
+ * an open milestone, or No milestone) as bars, as the Overview's milestone card drew them
+ * (spotlight.js `MilestoneBars`): Progress against time, By status and, from 3 rows high, By
+ * type. Its issues are an Issue list's and Team in flight's to show. A milestone picked by hand
+ * outlines it in the accent, and "Back to next" shows from 3 columns. When its bars are taller
+ * than its room they scroll, and the wheel over them stays in it.
  * @param {object} widget The widget, `type: "milestone"`.
  * @param {object} [options] `{ w, h, wide, editing, result, missing, ctx }`.
  * @returns {object} The widget.
@@ -1316,7 +1399,7 @@ export function milestone(widget, options) {
   const context = layoutContext(widget, ctx);
   const pick = milestonePick(widget, context.pick);
   const ws = sourceWorkspace(widget, context) ?? { statuses: [], board: null, repo: null };
-  const view = milestoneView(opts.result.data, pick, context.noMilestone, milestoneFocus(widget, ws));
+  const view = milestoneView(opts.result.data, pick, context.noMilestone);
   const { shown, next } = view;
   const menuRows = [
     {
@@ -1360,7 +1443,6 @@ export function milestone(widget, options) {
   const githubUrl = shown?.none ? ws.repo && searchUrl(ws.repo, "is:issue is:open no:milestone") : (shown?.url ?? null);
   const outline = pick !== null ? t.accent : null;
   const extras = [
-    shown ? Chip(String(view.total), { color: t.muted }) : null,
     GithubMark(
       opts,
       githubUrl,
@@ -1381,20 +1463,20 @@ export function milestone(widget, options) {
       body: Note(words, error ? t.blocked : undefined),
     });
   }
-  const layout = listLayout(widget, opts.result, opts.w, opts.h, context);
-  const groups = opts.w >= SPREAD.columns ? milestoneColumns(view, ws, showOf(widget)) : view.groups;
-  const band = opts.h >= 4 ? ProgressBand(t, ws, shown) : CompactBand(t, shown, now);
-  const draw = (line, column) => {
-    const group = layout.columns.length > 1 ? groups[column] : groups[line.group];
-    if (line.kind === "heading") return Heading(t, group);
-    const stacked = layout.columns.length > 1;
-    return IssueRow(columnOpts(opts, layout), line.item, { ...milestoneRowFields(ws, stacked), stacked });
-  };
+  const layout = milestoneLayout(shown, opts.h, ws.statuses ?? []);
+  const scrolls = layout.height > bodyHeight(opts.h);
   return Frame(widget, opts, {
     lead: [menu, back],
     extras,
     outline,
-    body: ListBody(opts, layout, draw, { band, empty: "Nothing prioritized or planned." }),
+    body: keepWheel(v_flex().size_full().min_h(0), scrolls, editing).child(
+      v_flex()
+        .id(`${prefix}-bars`)
+        .flex_1()
+        .min_h(0)
+        .overflow_y_scrollbar()
+        .child(MilestoneBars(t, shown, layout, { id: prefix, now })),
+    ),
   });
 }
 
@@ -1565,9 +1647,8 @@ export function repoList(widget, options) {
   const draw = (line) => {
     if (line.kind === "band") return ErrorLine(opts);
     if (line.kind === "heading") {
-      return h_flex()
+      return lined(h_flex(), LINE.heading)
         .flex_none()
-        .h(LINE.heading)
         .px(6)
         .gap(8)
         .items_center()

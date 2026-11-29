@@ -6,16 +6,17 @@
 // and choices its Overview cards and its Board read: `queries` (triage, an old Open PRs), `bugs`
 // (the search, the priority field and the priorities), `customer.labelMatch`, `nightly`,
 // `inFlight` (its statuses, excluded types and filter), `mineHidden`, `spotlight` (the Milestone's
-// labels, feature types and on-hold status) and `boardView` (the Board's filter and columns).
+// labels, feature types and on-hold status, which chose what its issue list showed: the Milestone
+// draws bars now, so they go with nothing to carry) and `boardView` (the Board's filter and columns).
 // What changes, in this order:
 //
 //   1. Each scope of the Overview with no saved layout (All repos, each workspace), when one of
 //      those keys it reads differs from what the built-in default would give, gets its default
 //      layout written out, the searches and choices filled in from those keys: so it looks the
 //      same, and from then on it is a saved layout like any other.
-//   2. Every saved layout's Team in flight, Issue list and Milestone widgets that name no
-//      statuses, hidden groups or Milestone choices of their own get the workspace's (when they
-//      differ from the default they would fall back on).
+//   2. Every saved layout's Team in flight and Issue list widgets that name no statuses or hidden
+//      groups of their own get the workspace's (when they differ from the default they would fall
+//      back on).
 //   3. A workspace's `boardView` goes into the Board views that showed it: each one kept to that
 //      workspace, and the starting Board (and any Board view that shows the workspace on show),
 //      which takes the first workspace's tuned filter; another workspace tuned differently gets a
@@ -38,7 +39,6 @@
 
 import {
   DEFAULT_BOARD_VIEW,
-  DEFAULT_FEATURE_TYPES,
   DEFAULT_PRIORITIES,
   DEFAULT_QUERIES,
   DEFAULT_SEARCHES,
@@ -121,14 +121,13 @@ export function needsMigration(raw) {
  * name made as config.js makes it, and its board's statuses.
  * @param {object} raw The workspace as the file holds it.
  * @returns {object} `{ name, repo, board, statuses, queries, bugs, customer, nightly, inFlight,
- *   mineHidden, spotlight, boardView }`.
+ *   mineHidden, boardView }` (`spotlight` is dropped with nothing read from it).
  */
 function legacyWorkspace(raw) {
   const repo = typeof raw.repo === "string" && /^[^/\s]+\/[^/\s]+$/.test(raw.repo) ? raw.repo : null;
   const board = raw.board?.owner && Number.isInteger(raw.board?.number) ? raw.board : null;
   const bugs = plain(raw.bugs) ? raw.bugs : {};
   const inFlight = plain(raw.inFlight) ? raw.inFlight : {};
-  const spotlight = plain(raw.spotlight) ? raw.spotlight : {};
   const boardView = plain(raw.boardView) ? raw.boardView : {};
   const queries = plain(raw.queries) ? raw.queries : {};
   const text = (value, fallback) => (typeof value === "string" ? value : fallback);
@@ -154,11 +153,6 @@ function legacyWorkspace(raw) {
       filter: typeof inFlight.filter === "string" ? inFlight.filter : null,
     },
     mineHidden: strings(raw.mineHidden, OLD_MINE_HIDDEN),
-    spotlight: {
-      labels: strings(spotlight.labels, []),
-      featureTypes: strings(spotlight.featureTypes, DEFAULT_FEATURE_TYPES),
-      holdStatus: text(spotlight.holdStatus, "On Hold"),
-    },
     boardView: {
       query: text(boardView.query, DEFAULT_BOARD_VIEW.query),
       statuses: strings(boardView.statuses, DEFAULT_BOARD_VIEW.statuses),
@@ -205,23 +199,6 @@ const tunedHidden = (ws) =>
   ws.board && !sameList(ws.mineHidden, guessRoles(ws.statuses).mineHidden) ? ws.mineHidden : null;
 
 /**
- * The Milestone choices a workspace tuned, each only when it differs from the default a
- * Milestone widget falls back on.
- * @param {object} ws The workspace, from `legacyWorkspace`.
- * @returns {{ labels?: string[], featureTypes?: string[], priorities?: string[], holdStatus?: string }}
- */
-function tunedMilestone(ws) {
-  const tuned = {};
-  if (ws.spotlight.labels.length) tuned.labels = ws.spotlight.labels;
-  if (!sameList(ws.spotlight.featureTypes, DEFAULT_FEATURE_TYPES)) tuned.featureTypes = ws.spotlight.featureTypes;
-  if (!sameList(ws.bugs.priorities, DEFAULT_PRIORITIES)) tuned.priorities = ws.bugs.priorities;
-  if (ws.board && ws.spotlight.holdStatus !== guessRoles(ws.statuses).holdStatus) {
-    tuned.holdStatus = ws.spotlight.holdStatus;
-  }
-  return tuned;
-}
-
-/**
  * Whether a workspace's old keys draw its Overview any differently from the built-in defaults:
  * the keys its repository's widgets read when it has one, and its board's when it has one.
  * @param {object} ws The workspace, from `legacyWorkspace`.
@@ -234,8 +211,7 @@ function workspaceTuned(ws) {
     ws.bugs.query !== DEFAULT_SEARCHES.bugs ||
     !sameList(ws.bugs.priorities, DEFAULT_PRIORITIES) ||
     ws.customer.labelMatch !== DEFAULT_SEARCHES.customer ||
-    Boolean(ws.nightly) ||
-    Object.keys(tunedMilestone(ws)).length > 0;
+    Boolean(ws.nightly);
   const boardTuned =
     (ws.inFlight.filter !== null && ws.inFlight.filter !== DEFAULT_SEARCHES.inFlight) ||
     !sameList(ws.inFlight.statuses, guessRoles(ws.statuses).inFlight) ||
@@ -305,9 +281,6 @@ function withOldSearch(widget, ws, queries) {
     case "nightly":
       if (ws.nightly) next.source = nightlySource(ws.nightly);
       break;
-    case "milestone":
-      next.show = { ...next.show, ...copy(tunedMilestone(ws)) };
-      break;
     case "inFlight":
       next.source = { ...next.source, filter: ws.inFlight.filter ?? DEFAULT_SEARCHES.inFlight };
       next.show = { ...next.show, statuses: [...ws.inFlight.statuses], excludeTypes: [...ws.inFlight.excludeTypes] };
@@ -345,10 +318,10 @@ function widgetWorkspace(widget, key, byName) {
 }
 
 /**
- * Step 2: a stored widget with the workspace's statuses and Milestone choices filled into its
- * Show where it names none of its own and the workspace's differ from what it would fall back on:
- * Team in flight's statuses and excluded types, an Issue list's hidden statuses (on All repos,
- * every board's together), a Milestone's labels, feature types, priorities and on-hold status.
+ * Step 2: a stored widget with the workspace's statuses filled into its Show where it names none
+ * of its own and the workspace's differ from what it would fall back on: Team in flight's
+ * statuses and excluded types, an Issue list's hidden statuses (on All repos, every board's
+ * together).
  * @param {object} widget The stored widget.
  * @param {string} key The layout's scope key.
  * @param {Map<string, object>} byName The workspaces, from `legacyWorkspace`, by name.
@@ -375,11 +348,6 @@ function withOldShow(widget, key, byName, all) {
     const boards = ws ? [ws] : all.filter((each) => each?.board);
     if (boards.some((each) => tunedHidden(each))) {
       fill.hideGroups = [...new Set(boards.flatMap((each) => each.mineHidden))];
-    }
-  }
-  if (widget.type === "milestone" && ws?.repo) {
-    for (const [name, value] of Object.entries(tunedMilestone(ws))) {
-      if (own[name] === undefined || own[name] === null) fill[name] = copy(value);
     }
   }
   return Object.keys(fill).length ? { ...widget, show: { ...own, ...fill } } : widget;

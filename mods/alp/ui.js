@@ -23,16 +23,27 @@ const SESSION_STATUS_LABELS = { working: "working", blocked: "needs you", done: 
  * - `body` 12: rows, menus, fields, buttons (md).
  * - `small` 11.5, the floor: chips, notes, hints, labels, buttons (sm), section labels in upper
  *   case, the size badge, the NEW tag.
+ * - `figure` 30: a figure, not words: a Count card's number.
  * Nothing smaller for words. A single glyph that isn't a word (×, ▾, ✓, ◢) may be smaller.
  * gpui-kit has no letter-spacing, so an upper-case label is 11.5 semibold dim and nothing more.
+ * A line of text is about 1.6 times its size tall: a box of a fixed height that holds words sets
+ * its line as tall as itself (`lined`), so nothing in it is cut.
  */
-export const TYPE = Object.freeze({ title: 18, heading: 14, subheading: 13, cardTitle: 12.5, body: 12, small: 11.5 });
+export const TYPE = Object.freeze({
+  figure: 30,
+  title: 18,
+  heading: 14,
+  subheading: 13,
+  cardTitle: 12.5,
+  body: 12,
+  small: 11.5,
+});
 
 /** The smallest size for words, in px. */
 export const TYPE_FLOOR = 11.5;
 
 /** The type scale's sizes, largest first. */
-export const TYPE_SCALE = Object.freeze([18, 14, 13, 12.5, 12, 11.5]);
+export const TYPE_SCALE = Object.freeze([30, 18, 14, 13, 12.5, 12, 11.5]);
 
 /**
  * A size on the type scale: the step nearest to `px` (the larger on a tie), never under the
@@ -50,6 +61,17 @@ export function typeSize(px) {
   }
   return best;
 }
+
+/**
+ * A text box of a fixed height, its line as tall as the box: Herdr's line is about 1.6 times the
+ * words' size, so in a box shorter than that (11.5 px words in a 14 px box) the tails of g, p, y
+ * and j are cut. Every box that has a fixed height and holds words goes through this, so the
+ * words sit whole in the middle of it. Small words get a box 16 px high or more.
+ * @param {object} el The element, such as `div()` or `h_flex()`.
+ * @param {number} px The box's height, in px.
+ * @returns {object} The element, `px` high with a `px` line.
+ */
+export const lined = (el, px) => el.h(px).line_height(`${px}px`);
 
 /**
  * A Card's and a widget frame's padding and the gap under their title row, in px: the same
@@ -362,10 +384,9 @@ export const blockedOnChip = (t, fill) => chipText(t, t.blocked, fill);
 export function Chip(text, { color, fill, tooltip, id, onRemove } = {}) {
   const t = theme();
   const under = fill ?? t.hover;
-  const chip = h_flex()
+  const chip = lined(h_flex(), CONTROL.chip)
     .flex_none()
     .px(6)
-    .h(CONTROL.chip)
     .items_center()
     .rounded(5)
     .bg(under)
@@ -658,7 +679,7 @@ function buttonElement(id, props, size) {
     .items_center()
     .rounded(size.radius)
     .when(square, (el) => el.size(size.h).justify_center())
-    .when(!square, (el) => el.h(size.h).px(size.px))
+    .when(!square, (el) => lined(el, size.h).px(size.px))
     .when(!iconOnly, (el) => el.gap(size.gap).text_size(size.text))
     .when(variant !== "text" && !iconOnly, (el) => el.font_medium())
     .when(variant === "primary", (el) => el.font_semibold().bg(disabled ? t.hover : t.accent))
@@ -869,11 +890,10 @@ export function Segmented(id, options, value, onPick, { fill = false } = {}) {
         const pick = (cx) => {
           if (!on) onPick(option.value, cx);
         };
-        return h_flex()
+        return lined(h_flex(), 20)
           .id(`${id}-${option.value}`)
           .when(fill, (el) => el.flex_1().min_w(0).justify_center())
           .when(!fill, (el) => el.flex_none())
-          .h(20)
           .px(option.label ? 8 : 5)
           .gap(5)
           .items_center()
@@ -926,10 +946,9 @@ export function Pill(id, { label, on = false, onPress, tooltip, disabled = false
   const press = (cx) => {
     if (!disabled) onPress(cx);
   };
-  return h_flex()
+  return lined(h_flex(), CONTROL.pill)
     .id(id)
     .flex_none()
-    .h(CONTROL.pill)
     .px(9)
     .items_center()
     .rounded(6)
@@ -1511,12 +1530,11 @@ export function Toggle(id, label, on, onToggle, tooltip) {
    * @returns {void}
    */
   const press = (cx) => onToggle(cx);
-  return h_flex()
+  return lined(h_flex(), CONTROL.sm)
     .id(id)
     .flex_none()
     .gap(6)
     .px(BUTTON_SIZES.sm.px)
-    .h(CONTROL.sm)
     .items_center()
     .rounded(BUTTON_SIZES.sm.radius)
     .text_size(TYPE.small)
@@ -1642,12 +1660,12 @@ export function Row(
 /** A muted line for empty lists and errors. */
 export const Note = (text, color) =>
   div()
-    .text_size(11.5)
+    .text_size(TYPE.small)
     .text_color(color ?? theme().dim)
     .child(text);
 
 /**
- * A group heading inside a card: a status name and its count.
+ * A group heading inside a card: a status name and its count, 22 px high.
  * @param {string} name The status name.
  * @param {number} count How many items it has.
  * @param {string} color The status color.
@@ -1655,14 +1673,18 @@ export const Note = (text, color) =>
  */
 export function GroupHeading(name, count, color) {
   const t = theme();
-  return h_flex()
+  // 6 over a 16 px line: a list's 22 px heading (widget-layout.js `LINE.heading`) holds it whole.
+  return div()
     .pt(6)
-    .gap(6)
-    .items_center()
-    .text_size(11.5)
-    .child(div().size(7).rounded(4).bg(color))
-    .child(div().font_medium().text_color(t.foreground).child(name))
-    .child(div().text_color(t.dim).child(String(count)));
+    .child(
+      lined(h_flex(), 16)
+        .gap(6)
+        .items_center()
+        .text_size(TYPE.small)
+        .child(div().size(7).rounded(4).bg(color))
+        .child(div().font_medium().text_color(t.foreground).child(name))
+        .child(div().text_color(t.dim).child(String(count))),
+    );
 }
 
 /**

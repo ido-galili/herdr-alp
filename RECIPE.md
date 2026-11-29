@@ -151,8 +151,9 @@ in `alp-view`, shown from the pinned tab; it also opens as a tab with
     widgets those change (compared with what the built-in defaults give: an in-flight or hidden
     status list with what `guessRoles` reads from the board's status names), the default layout
     is written out with them, Last night's run included when `nightly` named a workflow. Saved
-    layouts' Team in flight, Issue list and Milestone widgets that name no statuses, hidden
-    groups (on All repos every board's together) or Milestone choices take the workspace's. The
+    layouts' Team in flight and Issue list widgets that name no statuses or hidden groups (on
+    All repos every board's together) take the workspace's; `spotlight` (the Milestone's old list
+    choices) goes with nothing to carry. The
     Board filter goes into the Board views without one: each kept to that workspace, and the
     starting Board (and any Board view on the shown workspace) the first tuned workspace's; a
     second workspace tuned differently gets a Board view of its own after the starting Board
@@ -290,16 +291,28 @@ in `alp-view`, shown from the pinned tab; it also opens as a tab with
     columns (2 when the tab is under 1000px), rows 66px and gaps 10px, each widget drawn by
     `widgets.js` at its size in cells. Narrow is worked out from the wide layout (reading
     order, widths capped at 2, packed upward), never stored. Lists have a fixed height: their
-    rows scroll inside and a footer says "5 more ↓". A number widget (Count, Statistics, Action)
-    is 1 or 2 columns wide and 1 to 6 rows tall (`tile-layout.js` says how many 16px lines fit
-    under its label, number and line: 3 at 2 rows, 8 at 3, 20 at 6). At 1×1 the number and a
-    line; at 2×1 two lines beside it. From 2 rows high, at any width: a Count lists its oldest or
-    newest items (its Show's `wide`), as many as fit, and fetches that many (`rows.first` in its
-    spec, at most 20; a 1×1 card, or `wide: "none"`, fetches the count alone, `search(first: 0)`);
-    a Statistics card draws a horizontal bar per value (name, bar against the largest, count) in
-    the field's order; an Action process fetches its last runs and draws them as a strip, then a
-    line per check, then "Earlier runs" with one line each (outcome, date and time; a click
-    opens the run) when two or more lines are left. A widget that can't be fetched says why
+    rows scroll inside and a footer says "5 more ↓". A widget whose own content scrolls (rows
+    below the fold, a tile's lines past its room, a Milestone's bars) keeps the mouse wheel: an
+    `on_scroll_wheel` that stops it on a wrapper around the inner scroller, as the edit pane does
+    (`keepWheel`); one whose content fits lets it through, so the page scrolls. Every box of a
+    fixed height that holds words sets its line as tall as itself (ui.js `lined`): Herdr's line
+    is about 1.6× the words' size, so 11.5px words in a 14px box lose the tails of g, p and y;
+    small words get 16px boxes. A number widget (Count, Statistics, Action) is 1 or 2 columns
+    wide and 1 to 6 rows tall (`tile-layout.js` `TILE`: padding 5, then label 16, number 22 and
+    line 16, which fill a 66px row's inside exactly; a Count's 30px number is 36 high in place of
+    the number and the line; `tileRows` says how many 16px lines fit under them: 4 at 2 rows, 8
+    at 3, 20 at 6). At 1×1 the number and a line (a Count, its number alone); at 2×1 two lines
+    beside it. From 2 rows high, at any width: a Count lists its oldest or newest items (its
+    Show's `wide`), as many as fit, and fetches that many (`rows.first` in its spec, at most 20;
+    a 1×1 card, or `wide: "none"`, fetches the count alone, `search(first: 0)`); a Statistics
+    card draws its Show's `chart`: "bars", a horizontal bar per value (name, bar against the
+    largest, count), or "stacked", one 12px bar in parts 2px apart over a legend (a dot, the
+    value, its count and, from 2 wide, its share; two columns from 2 wide), in the field's order
+    (a card from Add widget starts "stacked"; a stored one without `chart` reads "bars"); an
+    Action process draws the latest run on top, a line per check under it (they scroll when they
+    don't fit), and "Last runs" along the bottom edge: a rule, the dim title and its last runs
+    (its Show's `runs`) as a strip across the tile, oldest left, each cell's tooltip saying how
+    and when that run went (a click opens it). A widget that can't be fetched says why
     in place ("Pick a workspace in its settings", "Set a search in its settings", or the
     workspace has no repository or board, with a way to Settings); a failed fetch shows
     GitHub's error over its last rows. When every widget on the layout failed, one note over
@@ -340,8 +353,8 @@ in `alp-view`, shown from the pinned tab; it also opens as a tab with
     Cancel and Esc show Add widget again as it was; × closes both). Add widget lists only the
     eight types (DashFilters: no presets, no Blank, nothing opens under a type), lists then
     numbers, narrowed by Find a type (`findTypes`). Each row: a 52×34 sketch (DashToday's
-    `.th`): lines for PR and Issue lists, table rows for Repository list, a green progress bar
-    over lines for Milestone, checkbox lines for Today, a number over a coloured bar for
+    `.th`): lines for PR and Issue lists, table rows for Repository list, progress bars over a
+    status bar for Milestone, checkbox lines for Today, a number over a coloured bar for
     Statistics and Count, a status dot over a run strip for Action; the type's name and tag; one
     line on what it shows and "N here" (`typeSummary`); its default size; "Added ✓" in `done`
     for the type just added; and Add (Today, once per view, says so instead). The sketches are
@@ -407,7 +420,7 @@ in `alp-view`, shown from the pinned tab; it also opens as a tab with
     - Three tiles, in one row when the tab is at least 1000px wide: open bugs by priority
       (total, a strip and a chip per priority, counted from the workspace's `priorityField`),
       triage bugs, and open customer issues (any label whose name contains the widget's
-      `source.labelMatch`, `customer` by default, named under the count). A file migrated with a
+      `source.labelMatch`, `customer` by default). A file migrated with a
       nightly workflow has the last nightly run as a fourth (a failed one outlines its tile in
       `blocked`); Add widget › Action process adds one.
     - Your lists (below), narrowed to the workspace: review requests and your PRs in its
@@ -424,22 +437,24 @@ in `alp-view`, shown from the pinned tab; it also opens as a tab with
       last), or No milestone. A milestone picked by hand outlines the widget in `accent` and offers
       "Back to next (v2.4)"; each workspace keeps its pick, and one that closes goes back to
       Next. The header ends in the GitHub mark (the milestone's page, or the open issues
-      without a milestone). Then:
-      - The progress band, two bars each with a small dim title over its left end. "Progress":
-        an alp-usage-limits style bar of the share closed (its fill blends from `warning` at none
-        closed to `done` at all, by the share closed), with today's tick on the time from the start (the previous milestone's due date, else its
-        creation) to the due date, and the due date and days left over its right end; its
-        tooltip has the counts and dates. "By status": a strip of board-status segments with a
-        chip per status (Open and Closed with no board).
-      - "Issues": its open issues with a priority value, one of its `show.labels` or one of its
-        `show.featureTypes` (Epic, Story, Improvement), most urgent first by `show.priorities`
-        (Blocker, Critical, Major, Minor), then by feature type. Each row shows
-        its issue type beside the number, then an epic's "X of Y" sub-issues, its status, and
-        its assignee or an Unassigned flag (no priority or label chip). The rows scroll inside
-        the widget, and "5 more ↓" says how many are below.
-      - The issues in its `show.holdStatus` (unset: the board's status named like "hold", else
-        On Hold; `""` for none), under that status's name; left out when there are none or no
-        board.
+      without a milestone). Then its bars (`milestoneLayout` says which and how tall; spotlight.js
+      `MilestoneBars` draws them), each under a small dim title from 3 rows high:
+      - "Progress": "15 of 26 closed" and the due date with the days left (`dueWords`, orange
+        under a week, `blocked` overdue), then an 8px alp-usage-limits style bar of the share
+        closed, `done`, or `warning` while it is behind today's tick on the time from the start
+        (the previous milestone's due date, else its creation) to the due date; its tooltip has
+        the counts and dates. No milestone says how many open issues have none instead.
+      - "By status": a 6px strip of board-status segments in the board's order (Open and
+        Closed with no board); under 3 rows a chip per status under it, from 3 the counts on
+        its title line.
+      - "By type", from 3 rows: a line per issue type, the most first (data.js `milestoneParts`
+        counts them from the milestone's issues, `issueType { name }`): its name, a 6px bar
+        filled to the share closed in `typeColor`, and "6 of 10" (for No milestone, how many
+        are open). Left out when the repository has no issue types.
+      The smallest size is 2×2 (Progress and By status). Its issues are listed by an Issue list
+      or Team in flight; Show options an older Milestone listed them by (`groupBy`, `closed`,
+      `labels`, `featureTypes`, `priorities`, `holdStatus`) are ignored. Fit height takes 3 rows
+      once it has issue types, for By type.
   - With a board, Team in flight (full width, between the Milestone row and your PRs and
     issues): the board's open issues in its `show.statuses` (unset: the statuses between not
     started and done, by their names), grouped in board order, the longest in their status

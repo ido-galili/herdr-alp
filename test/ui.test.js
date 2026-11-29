@@ -118,8 +118,9 @@ describe("colour sums", () => {
 });
 
 describe("type scale", () => {
-  it("runs from the 18 px title down to the 11.5 px floor", () => {
-    assert.deepEqual(ui.TYPE_SCALE, [18, 14, 13, 12.5, 12, 11.5]);
+  it("runs from the 30 px figure and the 18 px title down to the 11.5 px floor", () => {
+    assert.deepEqual(ui.TYPE_SCALE, [30, 18, 14, 13, 12.5, 12, 11.5]);
+    assert.equal(ui.TYPE.figure, 30);
     assert.equal(ui.TYPE_FLOOR, 11.5);
     assert.equal(ui.TYPE.title, 18);
     assert.equal(ui.TYPE.small, ui.TYPE_FLOOR);
@@ -138,6 +139,7 @@ describe("type scale", () => {
     assert.equal(ui.typeSize(13.5), 14);
     assert.equal(ui.typeSize(15), 14);
     assert.equal(ui.typeSize(20), 18);
+    assert.equal(ui.typeSize(28), 30);
     assert.equal(ui.typeSize(Number.NaN), 11.5);
   });
 });

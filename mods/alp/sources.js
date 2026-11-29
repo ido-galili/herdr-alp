@@ -31,8 +31,9 @@
 //                       From 2 rows high the spec has `runs: N` and the data
 //                       `runs: [{ conclusion, at, url }]` too: the last N qualifying runs, newest first
 //   milestone           `{ list, next, noMilestone: { count } }` as the Milestone card reads them
-//                       (pick one with `pick`: "next" is `next`, a title is that milestone), or
-//                       with `none` `loadNoMilestone()`'s parts
+//                       (pick one with `pick`: "next" is `next`, a title is that milestone), each
+//                       with `byStatus` and `byType` for its bars, or with `none`
+//                       `loadNoMilestone()`'s parts
 //   repos               `{ viewer, reposTotal, repos, red }`: the account's repositories with each
 //                       default branch's checks; the Repository list and "Red default branches"
 //   focus               `{ items }`: today's focus.json, no GitHub

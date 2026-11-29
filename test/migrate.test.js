@@ -154,10 +154,8 @@ test("a file with every key tuned keeps what it showed: the Overview's layouts a
   assert.deepEqual(layout.inFlight.show.statuses, ["Doing", "Review"]);
   assert.deepEqual(layout.inFlight.show.excludeTypes, ["Epic"]);
   assert.deepEqual(layout.mine.show.hideGroups, ["Backlog", "Done", "Parked"]);
-  assert.deepEqual(layout.milestone.show.labels, ["p0"]);
-  assert.deepEqual(layout.milestone.show.featureTypes, ["Story"]);
-  assert.deepEqual(layout.milestone.show.priorities, ["S1", "S2"]);
-  assert.equal(layout.milestone.show.holdStatus, "Parked");
+  // The Milestone draws bars now: the choices its issue list read go with nothing to carry.
+  assert.deepEqual(layout.milestone.show, {});
   assert.deepEqual(layout.nightly.source, {
     kind: "workflow",
     workflow: "e2e.yml",
@@ -297,12 +295,8 @@ test("a file package 16 wrote keeps its saved layout's sources and gets the stat
   // What it read from the workspace is in its Show now.
   assert.deepEqual(saved.team.show, { rows: ["faces"], statuses: ["Doing", "Review"], excludeTypes: ["Epic"] });
   assert.deepEqual(saved.mine.show, { hideGroups: ["Backlog", "Done", "Parked"] });
-  assert.deepEqual(saved.ms.show, {
-    labels: ["p0"],
-    featureTypes: ["Story"],
-    priorities: ["S1", "S2"],
-    holdStatus: "Parked",
-  });
+  // A Milestone gets nothing: its list's choices went with the list.
+  assert.equal(saved.ms.show, undefined);
   // A widget of a type this Alp doesn't know is kept as it is.
   assert.deepEqual(saved.w9, { id: "w9", type: "chart", source: { kind: "future" }, x: 2, y: 4, w: 2, h: 2 });
   // The saved scope isn't written over; the others are written out with the old searches.

@@ -145,7 +145,17 @@ const TYPE_SKETCHES = {
     { cells: [0.5, 0.2, 0.2] },
     { cells: [0.3, 0.2, 0.2] },
   ],
-  milestone: [{ progress: 0.7, color: "done" }, { line: 1 }, { line: 0.4 }],
+  milestone: [
+    { progress: 0.6, color: "done" },
+    {
+      bar: [
+        { w: 0.25, color: "line" },
+        { w: 0.15, color: "working" },
+        { w: 0.6, color: "done" },
+      ],
+    },
+    { progress: 0.4, color: "blocked" },
+  ],
   today: [
     { line: 0.55, lead: "boxOn" },
     { line: 0.8, lead: "box" },

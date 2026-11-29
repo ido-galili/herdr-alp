@@ -1,14 +1,15 @@
 // What a dashboard widget shows at its size, as data: the grid's pixel sizes, the lines a list
 // widget draws (rows and group headings) from its source's result, how many of them fit in the
-// widget's fixed height (D2: the rest scroll inside, and the footer says "5 more ↓"), and how many
-// grid rows a widget needs to show all of them (the grid's double-click "fit height"). No UI:
-// widgets.js draws what this works out, and `node --test` runs it.
+// widget's fixed height (D2: the rest scroll inside, and the footer says "5 more ↓"), a
+// Milestone's bars and how tall they are, and how many grid rows a widget needs to show all of
+// them (the grid's double-click "fit height"). No UI: widgets.js draws what this works out, and
+// `node --test` runs it.
 
 import { boardTerm } from "./board-terms.js";
 import { withSourceOf } from "./filters.js";
 import { tokenize } from "./search-terms.js";
-import { TILE, TILE_ROWS_MAX, tileHeightFor } from "./tile-layout.js";
-import { DEFAULT_FEATURE_TYPES, DEFAULT_PRIORITIES, guessRoles } from "./defaults.js";
+import { TILE, TILE_ROWS_MAX, runsLines, tileHeightFor } from "./tile-layout.js";
+import { guessRoles } from "./defaults.js";
 import { TYPES, showOf } from "./widget-schema.js";
 
 /**
@@ -317,22 +318,6 @@ export function issueRowFields(widget, data, context = {}) {
   };
 }
 
-/**
- * What a Milestone widget's rows draw: under 3 columns their priority; from 3 their type, an
- * epic's progress, the board status (when the issues aren't in status columns) and faces.
- * @param {object | null} ws The workspace, for its board.
- * @param {boolean} columns Whether the issues stand in status columns.
- * @returns {{ compact: string[], spread: string[], homeRepo: null, oneMilestone: boolean }}
- */
-export function milestoneRowFields(ws, columns) {
-  return {
-    compact: ["priority"],
-    spread: ["type", "epic", ...(ws?.board && !columns ? ["status"] : []), "faces"],
-    homeRepo: null,
-    oneMilestone: true,
-  };
-}
-
 /** The chips an issue row draws after its title, in order. */
 const CHIP_ORDER = ["epic", "priority", "repo", "milestone", "status", "since", "pr"];
 
@@ -343,9 +328,9 @@ const CHIP_ORDER = ["epic", "priority", "repo", "milestone", "status", "since", 
  * stay before it, and every other chip of either set goes on a second line under it (`below`),
  * less the ones the column doesn't need: the repository its scope is in and a milestone its
  * filter keeps.
- * @param {object} issue The issue: a search row, a board item or a milestone's issue.
+ * @param {object} issue The issue: a search row or a board item.
  * @param {{ compact: string[], spread: string[], homeRepo?: string | null, oneMilestone?: boolean }} fields
- *   From `issueRowFields` or `milestoneRowFields`.
+ *   From `issueRowFields`.
  * @param {number} w The grid columns the row spans.
  * @param {boolean} [stacked] Whether the row is in a narrow column.
  * @returns {{ faces: number, lead: string[], chips: string[], below: boolean }} `faces`: how many
@@ -379,7 +364,7 @@ export function rowChips(issue, fields, w, stacked = false) {
 /**
  * A row's line in a narrow column: tall when its chips go under its title.
  * @param {{ kind: string, item?: object }} line A line from `groupLines`.
- * @param {object} fields From `issueRowFields` or `milestoneRowFields`.
+ * @param {object} fields From `issueRowFields`.
  * @returns {{ kind: string, item?: object, px?: number }} The line, with `px` when it is tall.
  */
 const stackedLine = (line, fields) =>
@@ -526,76 +511,18 @@ export function milestonePick(widget, override) {
 }
 
 /**
- * What a Milestone lists under Issues, by its choices: the open issues with a priority, one of
- * `labels` or one of `featureTypes`, the most urgent first by `priorities` (those it doesn't
- * know after), then by feature type, then by number. Issues in `holdStatus` are left out: they
- * have their own group.
- * @param {object[]} open The open issues, from data.js `milestoneIssue`.
- * @param {{ labels?: string[], featureTypes?: string[], priorities?: string[], holdStatus?: string }} [focus]
- *   The choices (`milestoneFocus`); each left out is its default, and no on-hold status.
- * @returns {object[]} The issues to list.
- */
-export function focusIssues(open, focus = {}) {
-  const levels = focus.priorities ?? DEFAULT_PRIORITIES;
-  const types = focus.featureTypes ?? DEFAULT_FEATURE_TYPES;
-  const labels = focus.labels ?? [];
-  const hold = focus.holdStatus || null;
-  const rank = (issue) => (levels.includes(issue.priority) ? levels.indexOf(issue.priority) : levels.length);
-  const typeRank = (issue) => (types.includes(issue.type) ? types.indexOf(issue.type) : types.length);
-  const prioritized = (issue) =>
-    Boolean(issue.priority) || (issue.labels ?? []).some((label) => labels.includes(label));
-  return open
-    .filter((issue) => !issue.closed && (!hold || issue.status !== hold))
-    .filter((issue) => prioritized(issue) || types.includes(issue.type))
-    .sort(
-      (first, second) =>
-        rank(first) - rank(second) || typeRank(first) - typeRank(second) || first.number - second.number,
-    );
-}
-
-/**
- * A Milestone's issues on hold: the open ones in its on-hold status.
- * @param {object[]} open The open issues.
- * @param {string | null | undefined} holdStatus The on-hold status; none ("" or null) holds none.
- * @returns {object[]}
- */
-export const onHoldOf = (open, holdStatus) => (holdStatus ? open.filter((issue) => issue.status === holdStatus) : []);
-
-/**
- * A Milestone widget's choices of what it lists, from its Show: its labels, feature types and
- * priorities, and its on-hold status (unset: the board's status named like "hold", else "On
- * Hold"; "" for none).
- * @param {object} widget The Milestone widget.
- * @param {object | null} ws The workspace it reads, for its board's statuses.
- * @returns {{ labels: string[], featureTypes: string[], priorities: string[], holdStatus: string }}
- */
-export function milestoneFocus(widget, ws) {
-  const show = showOf(widget);
-  const list = (value, fallback) => (Array.isArray(value) ? value : [...fallback]);
-  return {
-    labels: list(show.labels, []),
-    featureTypes: list(show.featureTypes, DEFAULT_FEATURE_TYPES),
-    priorities: list(show.priorities, DEFAULT_PRIORITIES),
-    holdStatus: typeof show.holdStatus === "string" ? show.holdStatus : guessRoles(ws?.statuses).holdStatus,
-  };
-}
-
-/**
  * What a Milestone widget shows from its data and pick: a milestone of the list, "No milestone"'s
- * parts, or why it can't show one yet. With its choices (`milestoneFocus`) it lists the shown
- * milestone's open issues by them; without, as the data has them.
+ * parts, or why it can't show one yet.
  * @param {object | undefined} data `{ list, next, noMilestone }`, or "No milestone"'s parts
- *   (`{ openCount, byStatus, open, issues, onHold }`) when its source asks for those.
+ *   (`{ openCount, byStatus, byType }`) when its source asks for those.
  * @param {string | null} pick null for Next, "" for No milestone, else a title.
  * @param {{ parts?: object } | null} [noMilestone] "No milestone"'s parts fetched apart, when the
  *   data is the list (main.js's `noMilestoneFor`).
- * @param {object | null} [focus] The widget's choices, from `milestoneFocus`.
  * @returns {{ state: "shown" | "none-loading" | "no-next" | "no-milestones", shown: object | null,
- *   next: object | null, list: object[] | null, groups: Array<{ key: string, title: string | null,
- *   status: string | null, items: object[], hold?: boolean }>, total: number }} `groups`: "Issues"
- *   (the issues in focus) and the issues on hold, as the Milestone card lists them.
+ *   next: object | null, list: object[] | null }} `shown`: the milestone, or "No milestone"'s
+ *   parts with `none: true`.
  */
-export function milestoneView(data, pick, noMilestone = null, focus = null) {
+export function milestoneView(data, pick, noMilestone = null) {
   const isList = Array.isArray(data?.list);
   const list = isList ? data.list : null;
   const next = list?.find((milestone) => milestone.title === data.next) ?? null;
@@ -603,47 +530,94 @@ export function milestoneView(data, pick, noMilestone = null, focus = null) {
   if (pick === "") {
     const parts = isList ? noMilestone?.parts : data;
     shown = parts ? { none: true, title: null, ...parts } : null;
-    if (!shown) return { state: "none-loading", shown: null, next, list, groups: [], total: 0 };
+    if (!shown) return { state: "none-loading", shown: null, next, list };
   } else if (isList) {
     shown = pick === null ? next : (list.find((milestone) => milestone.title === pick) ?? next);
   }
-  if (!shown) {
-    return { state: list?.length ? "no-next" : "no-milestones", shown: null, next, list, groups: [], total: 0 };
-  }
-  // Without a board (`onHold` null) nothing is on hold.
-  const own = Boolean(focus) && Array.isArray(shown.open) && shown.open.length > 0;
-  const holdStatus = shown.onHold === null ? "" : focus?.holdStatus;
-  const issues = own ? focusIssues(shown.open, { ...focus, holdStatus }) : (shown.issues ?? []);
-  const hold = own ? onHoldOf(shown.open, holdStatus) : (shown.onHold ?? []);
-  const groups = [
-    { key: "issues", title: "Issues", status: null, items: issues },
-    ...(hold.length ? [{ key: "hold", title: "On hold", status: null, items: hold, hold: true }] : []),
-  ];
-  return { state: "shown", shown, next, list, groups, total: issues.length + hold.length };
+  if (!shown) return { state: list?.length ? "no-next" : "no-milestones", shown: null, next, list };
+  return { state: "shown", shown, next, list };
 }
 
 /**
- * A Milestone widget's columns at 4 columns: with `groupBy: "status"` and a board, its issues in
- * focus by board status (in the workspace's order), then those on hold; else its groups as they are.
- * @param {{ groups: Array<object> }} view From `milestoneView`.
- * @param {object | null} ws The workspace, for its board and statuses.
- * @param {{ groupBy?: string | null }} show The widget's Show options.
- * @returns {Array<{ key: string, title: string | null, status: string | null, items: object[] }>}
+ * A Milestone's bars, in px: a section's title line (and the Progress line over its bar), the
+ * gap under it, the Progress bar, the By status bar, the gap over the status chips (under 3
+ * rows, where they stand in for the section's title) and their height, a By type row, the gap
+ * between those rows, and the gap between sections (`sectionGap` under 3 rows, `titledGap` from
+ * 3).
  */
-export function milestoneColumns(view, ws, show) {
-  if (show.groupBy !== "status" || !ws?.board || !view.groups.length) return view.groups;
-  const [focus, ...rest] = view.groups;
-  const statusOf = (issue) => issue.status ?? NO_STATUS;
-  const values = ordered(ws.statuses ?? [], focus.items.map(statusOf), NO_STATUS);
-  return [
-    ...values.map((value) => ({
-      key: `status:${value}`,
-      title: value,
-      status: value === NO_STATUS ? null : value,
-      items: focus.items.filter((issue) => statusOf(issue) === value),
-    })),
-    ...rest,
-  ];
+export const MILESTONE = {
+  line: 16,
+  lineGap: 4,
+  progress: 8,
+  status: 6,
+  chipsGap: 6,
+  chips: 20,
+  type: 16,
+  typeGap: 4,
+  sectionGap: 12,
+  titledGap: 10,
+};
+
+/**
+ * Issues by issue type, the most first (ties by name): how many there are of each and how many
+ * of those are closed. Issues without a type are left out, so a repository without issue types
+ * has none.
+ * @param {Array<{ type?: string | null, closed?: boolean }>} issues The issues.
+ * @returns {Array<{ type: string, total: number, closed: number }>} One entry per type.
+ */
+export function typeCounts(issues) {
+  const byType = new Map();
+  for (const issue of issues ?? []) {
+    if (!issue?.type) continue;
+    const each = byType.get(issue.type) ?? { type: issue.type, total: 0, closed: 0 };
+    each.total += 1;
+    if (issue.closed) each.closed += 1;
+    byType.set(issue.type, each);
+  }
+  return [...byType.values()].sort((a, b) => b.total - a.total || a.type.localeCompare(b.type));
+}
+
+/**
+ * The board statuses a Milestone's By status bar draws, in the board's order (the workspace's
+ * statuses), then any others as they come: those with issues.
+ * @param {Record<string, number> | undefined} byStatus The issues by status.
+ * @param {string[] | undefined} statuses The workspace's statuses, in the board's order.
+ * @returns {string[]} The statuses.
+ */
+export function statusOrder(byStatus, statuses) {
+  const counts = byStatus ?? {};
+  const known = statuses ?? [];
+  const order = [...known, ...Object.keys(counts).filter((status) => !known.includes(status))];
+  return order.filter((status) => counts[status] > 0);
+}
+
+/**
+ * How a Milestone lays out its bars at a height: Progress (closed of total, the due date and the
+ * bar with today's tick; "No milestone" says how many open issues have none), By status (a
+ * stacked bar by board status, with a chip per status under 3 rows) and, from 3 rows, By type
+ * (a bar per issue type, closed of total), each under its title from 3 rows. A section with
+ * nothing to draw is left out.
+ * @param {object | null} shown The shown milestone, or "No milestone"'s parts with `none`.
+ * @param {number} h Grid rows.
+ * @param {string[]} [statuses] The workspace's statuses, for By status's order.
+ * @returns {{ titled: boolean, statuses: string[], types: Array<{ type: string, total: number,
+ *   closed: number }>, height: number }} `height`: the px the bars take.
+ */
+export function milestoneLayout(shown, h, statuses = []) {
+  const titled = h >= 3;
+  const order = statusOrder(shown?.byStatus, statuses);
+  const types = titled ? (shown?.byType ?? []) : [];
+  const status = titled
+    ? MILESTONE.line + MILESTONE.lineGap + MILESTONE.status
+    : MILESTONE.status + MILESTONE.chipsGap + MILESTONE.chips;
+  const parts = [
+    shown?.none ? MILESTONE.line : MILESTONE.line + MILESTONE.lineGap + MILESTONE.progress,
+    order.length ? status : 0,
+    types.length ? MILESTONE.line + types.length * (MILESTONE.typeGap + MILESTONE.type) : 0,
+  ].filter((px) => px > 0);
+  const gap = titled ? MILESTONE.titledGap : MILESTONE.sectionGap;
+  const height = parts.reduce((sum, px) => sum + px, 0) + (parts.length - 1) * gap;
+  return { titled, statuses: order, types, height };
 }
 
 /** The sections of Today, in the dock's order. */
@@ -697,17 +671,15 @@ export function groupLines(groups) {
   ]);
 }
 
-/** A milestone's progress band, by how much room it gets: one line and a bar, or the full band. */
-export const BAND = { compact: 30, full: 108, none: 60 };
-
 /**
- * How a list widget lays out at a width: its band over the list (a milestone's progress, in px,
- * 0 for none), and its lines as one column or as several side by side.
+ * How a list widget lays out at a width: its lines as one column or as several side by side
+ * (`band` is a band over the list, in px; 0, as no list has one now). A Milestone draws bars, not
+ * lines (`milestoneLayout`).
  * @param {object} widget The widget.
  * @param {{ data?: any } | undefined} result The source's result.
  * @param {number} w Columns.
- * @param {number} h Rows: a milestone's band is the full one from 4 rows.
- * @param {object} [context] `{ config, workspace, pick, noMilestone, activeOnly, todayItems }`.
+ * @param {number} h Rows.
+ * @param {object} [context] `{ config, workspace, activeOnly, todayItems }`.
  * @returns {{ band: number, columns: Array<Array<object>> }} The band and the columns' lines.
  */
 export function listLayout(widget, result, w, h, context = {}) {
@@ -731,18 +703,6 @@ export function listLayout(widget, result, w, h, context = {}) {
         };
       }
       return column(groupLines(groups));
-    }
-    case "milestone": {
-      const ws = sourceWorkspace(widget, context);
-      const focus = milestoneFocus(widget, ws);
-      const view = milestoneView(data, milestonePick(widget, context.pick), context.noMilestone, focus);
-      const band = view.shown ? (h >= 4 ? (view.shown.none ? BAND.none : BAND.full) : BAND.compact) : 0;
-      const groups = spread ? milestoneColumns(view, ws, showOf(widget)) : view.groups;
-      if (spread && groups.length > 1) {
-        const fields = milestoneRowFields(ws, true);
-        return { band, columns: groups.map((group) => groupLines([group]).map((line) => stackedLine(line, fields))) };
-      }
-      return { band, columns: [groupLines(view.groups)] };
     }
     case "today": {
       const sections = todaySections(context.todayItems ?? data?.items, showOf(widget));
@@ -775,26 +735,48 @@ export function statValues(data, show) {
 }
 
 /**
+ * How many columns a Statistics card's legend takes at a width: two from 2 grid columns, else one.
+ * @param {number} w Grid columns.
+ * @returns {number} 1 or 2.
+ */
+export const legendColumns = (w) => (w >= 2 ? 2 : 1);
+
+/**
+ * The lines a Statistics card's breakdown takes under its number from 2 rows high: a bar per
+ * value (`chart: "bars"`), or the stacked bar (one line's room) over its legend, one line per row
+ * of it (`chart: "stacked"`, two columns from 2 wide).
+ * @param {{ chart?: string }} show The card's Show (`showOf`).
+ * @param {number} values How many values it draws.
+ * @param {number} w Grid columns.
+ * @returns {number} Lines, 0 for none.
+ */
+export function statLines(show, values, w) {
+  if (!values) return 0;
+  return show?.chart === "stacked" ? 1 + Math.ceil(values / legendColumns(w)) : values;
+}
+
+/**
  * The lines a number widget lists under its number when it is tall enough for all of them: a
  * Count card's rows (as many as it counts, up to 20; none with `wide: "none"`), a Statistics
- * card's bars (one per value), an Action process's run strip and checks (the earlier runs come
- * only with room to spare), or its red branches.
+ * card's breakdown (`statLines`), an Action process's checks and the "Last runs" strip at its
+ * bottom edge (`runsLines`), or its red branches.
  * @param {object} widget The widget, `count`, `statistics` or `action`.
  * @param {any} data Its source's data.
+ * @param {number} [w] Grid columns; the widget's own by default.
  * @returns {number} Lines, 0 or more.
  */
-export function tileLines(widget, data) {
+export function tileLines(widget, data, w = widget.w) {
   const show = showOf(widget);
   switch (widget.type) {
     case "count":
       return show.wide === "none" ? 0 : Math.min(TILE_ROWS_MAX, Math.max(0, Number(data?.count) || 0));
     case "statistics":
-      return statValues(data, show).length;
+      return statLines(show, statValues(data, show).length, w ?? 1);
     case "action": {
       if (widget.source?.kind === "branches") {
         return (data?.repos ?? []).filter((repo) => repo.checks === "FAILURE" || repo.checks === "ERROR").length;
       }
-      return (data?.checks?.length ?? 0) + 1;
+      return (data?.checks?.length ?? 0) + runsLines();
     }
     default:
       return 0;
@@ -804,20 +786,33 @@ export function tileLines(widget, data) {
 /**
  * How many grid rows a widget needs to show all its content at a width, for the grid's "fit
  * height" (`dashboard-grid.js` `fitHeight` clamps it to the type's limits). A number widget needs
- * as many as its lines under the number take (`tileLines`); a list as many as its lines (its
- * tallest column, its band) take, never fewer than its type's smallest height. While loading, or
- * with nothing to show, it is the smallest height.
+ * as many as its lines under the number take (`tileLines`); a Milestone as many as its bars take
+ * (`milestoneLayout`: from 3 rows By type comes in, so it takes the more of the two); a list as
+ * many as its lines (its tallest column, its band) take, never fewer than its type's smallest
+ * height. While loading, or with nothing to show, it is the smallest height.
  * @param {object} widget The widget.
  * @param {{ data?: any, error?: string } | undefined} result The source's result.
  * @param {number} [w] Columns; the widget's own by default.
- * @param {object} [context] As `listLayout` takes it.
+ * @param {object} [context] As `listLayout` takes it, with `pick` and `noMilestone` for a
+ *   Milestone (`milestoneView`).
  * @returns {number} Grid rows.
  */
 export function contentRows(widget, result, w = widget.w, context = {}) {
   const limits = TYPES[widget.type]?.sizes;
   const min = limits?.min.h ?? 1;
   if (!limits || !result?.data) return min;
-  if (isNumberType(widget.type)) return Math.max(min, tileHeightFor(tileLines(widget, result.data)));
+  if (isNumberType(widget.type)) return Math.max(min, tileHeightFor(tileLines(widget, result.data, w)));
+  if (widget.type === "milestone") {
+    const { shown } = milestoneView(result.data, milestonePick(widget, context.pick), context.noMilestone);
+    if (!shown) return min;
+    const statuses = sourceWorkspace(widget, context)?.statuses ?? [];
+    // By type comes in from 3 rows: a milestone with issue types needs 3 at least to show it.
+    const from = shown.byType?.length ? Math.max(min, 3) : min;
+    for (let h = from; h < 24; h += 1) {
+      if (milestoneLayout(shown, h, statuses).height <= bodyHeight(h)) return h;
+    }
+    return 24;
+  }
   for (let h = min; h < 24; h += 1) {
     const { band, columns } = listLayout(widget, result, w, h, context);
     const need = (band ? band + LINE.gap * 4 : 0) + Math.max(0, ...columns.map(linesHeight));

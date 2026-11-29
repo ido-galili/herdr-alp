@@ -163,7 +163,8 @@ the Overview starts on all your repositories, with a card that offers to add a w
   Cancel and "Save for this card". Save writes that widget's search into its layout at once (a
   layout you never edited is saved whole first) and fetches only that widget again. Cancel, Esc
   or a click outside drops the edit. A list has a fixed height: its rows scroll inside it, and
-  "5 more ↓" says how many are below. A widget that can't load says why in place ("Pick a
+  "5 more ↓" says how many are below. The wheel over a widget whose rows don't all fit scrolls
+  them, not the page; over one whose rows fit, it scrolls the page. A widget that can't load says why in place ("Pick a
   workspace in its settings", or GitHub's error over its last rows), and the others aren't held
   up.
   - **Edit**, on the workspace row, turns edit mode on for the layout you're looking at. An edit
@@ -174,9 +175,11 @@ the Overview starts on all your repositories, with a card that offers to add a w
     you drop it, gaps and all, and a widget in its way moves down (and whatever that one then
     meets). Drag its bottom-right corner to resize it within its limits (a number 1 or 2 wide
     and 1 to 6 tall, a list from 2×2 to 4×6), or double-click the corner to fit its height to
-    what it shows. A number shows more as it grows taller: a count lists its oldest or newest
-    items under the number, as many as fit (up to 20); a breakdown draws a bar per value; a
-    workflow draws its last runs as a strip, a line per check, then its earlier runs.
+    what it shows. A number shows more as it grows taller: a count (its number big, nothing under
+    it) lists its oldest or newest items under the number, as many as fit (up to 20); a
+    breakdown draws a bar per value, or one stacked bar over a legend (its **Chart** setting: a
+    new card starts stacked); a workflow draws the latest run's checks, with its last runs as a
+    strip along the bottom edge under "Last runs".
     Removing a widget leaves its
     hole; Tidy up moves every widget up as far as it goes, closing the gaps. Click a widget's
     title to rename it. The keyboard works too: Tab between widgets, arrows move the focused one
@@ -239,13 +242,14 @@ the Overview starts on all your repositories, with a card that offers to add a w
     widget the workspace has no part for is left out: without a board no issues in flight; with
     only a board no tiles and no Milestone. The Milestone widget shows one milestone, picked in
     its header ("v2.4 · next ▾": Next, which moves on
-    by itself, any open milestone by due date with overdue ones in red, or No milestone). It
-    shows two bars: Progress (the share closed, orange at none closed blending to green at
-    all, with today's tick on the time from the start to the due date, and the due date and
-    days left over its right
-    end) and By status (the board statuses, a chip each). Under them, Issues (the open issues
-    with a priority, one of its labels or one of its feature types, as its settings set them)
-    and those in its on-hold status (the board's status named like "hold" unless it sets one). A milestone
+    by itself, any open milestone by due date with overdue ones in red, or No milestone), as
+    bars: Progress ("15 of 26 closed", the due date and days left, and the share closed, orange
+    while it is behind today's tick on the time from the start to the due date) and By status
+    (the board statuses in the board's order, a chip each); from 3 rows high each under its
+    title, and By type too: a bar per issue type (Bug, Story, Task, …) filled to how many of its
+    issues are closed, "6 of 10" (left out for a repository without issue types). No milestone
+    shows how many open issues have none, by status and by type. Its issues are Issue list's
+    and Team in flight's to list. A milestone
     picked by hand outlines the widget and offers "Back to next"; each workspace keeps its pick
     on this computer, and one that closes goes back to Next. A Milestone widget whose own
     settings pick a milestone keeps that pick in its layout instead. The GitHub mark opens the
@@ -270,7 +274,7 @@ the Overview starts on all your repositories, with a card that offers to add a w
     earlier Alp kept those searches in the settings (`account.queries`, a workspace's `queries`,
     `bugs`, `customer`, `nightly`, `inFlight`, `mineHidden`, `spotlight`, `boardView`): when Alp
     loads it, it writes out each Overview layout those changed with them in its widgets, gives
-    saved widgets the statuses and Milestone choices they fell back on, moves the Board's filter
+    saved widgets the statuses they fell back on (the Milestone's old list choices go), moves the Board's filter
     into the Board views (a second workspace whose Board filter differed gets a Board view of its
     own), moves `bugs.priorityField` to the workspace's `priorityField`, drops the old keys, and
     writes the file once, keeping the old one as `settings.json.bak`. A Last night's run tile is

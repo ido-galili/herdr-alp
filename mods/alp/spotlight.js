@@ -1,11 +1,12 @@
-// The Milestone widget's parts (widgets.js draws the widget): its due words, how it is going (a
-// Progress bar with today's tick and the due date, and a By status bar), and the milestone
+// The Milestone widget's parts (widgets.js draws the widget): its due words, its bars (Progress,
+// with today's tick and the due date; By status; and from 3 rows By type), and the milestone
 // dropdown ("Next", which moves on by itself, or one picked by hand).
 
 import { div } from "gpui-kit";
 import { h_flex, v_flex } from "gpui-base";
 import { theme } from "herdr";
-import { Bar, Chip, Dropdown, TYPE, daysUntil, formatDate, statusColor, warningColor } from "./ui.js";
+import { Bar, Chip, Dropdown, TYPE, daysUntil, formatDate, lined, statusColor, typeColor, warningColor } from "./ui.js";
+import { MILESTONE } from "./widget-layout.js";
 
 const WEEK_DAYS = 7;
 
@@ -87,138 +88,221 @@ export function MilestoneMenu(
 }
 
 /**
- * A color's red, green and blue, from "#rgb", "#rrggbb" or "#rrggbbaa".
- * @param {string} color The color.
- * @returns {number[] | null} The three channels, 0–255, or null for a color it can't read.
+ * Where a milestone stands against its time: the share closed, the share of its time gone (null
+ * without a start and a due date), and whether it is behind (less closed than time gone).
+ * @param {{ closed?: number, total?: number, start?: number | null, due?: number | null }} shown
+ *   The milestone.
+ * @param {number} now Milliseconds since the epoch.
+ * @returns {{ fraction: number, elapsed: number | null, behind: boolean }}
  */
-function channels(color) {
-  const hex = /^#([0-9a-f]{3}|[0-9a-f]{6}|[0-9a-f]{8})$/i.exec(color ?? "")?.[1];
-  if (!hex) return null;
-  const full = hex.length === 3 ? [...hex].map((digit) => digit + digit).join("") : hex.slice(0, 6);
-  return [0, 2, 4].map((at) => parseInt(full.slice(at, at + 2), 16));
-}
-
-/**
- * The Progress bar's fill for a share closed: the theme's warning orange at none, blending to
- * its green as more close, and the plain green at all of them. A theme color it can't read
- * gives orange until all are closed.
- * @param {object} t The theme.
- * @param {number} fraction The share of issues closed, 0 to 1.
- * @returns {string} The color.
- */
-export function progressColor(t, fraction) {
-  if (fraction >= 1) return t.done;
-  const from = channels(warningColor(t));
-  const to = channels(t.done);
-  if (!from || !to) return warningColor(t);
-  const share = Math.max(0, fraction);
-  const mixed = from.map((value, index) => Math.round(value + (to[index] - value) * share));
-  return `#${mixed.map((value) => value.toString(16).padStart(2, "0")).join("")}`;
-}
-
-/**
- * The progress band: two bars, each with a small title over its left end. "Progress": the share
- * of issues closed (its color from orange at none to green at all) with today's tick on the time from the start to
- * the due date, and the due date with the days left over its right end. "By status": the open and
- * closed issues by board status, with a chip per status under it. The numbers behind the first
- * bar are in its tooltip. "No milestone" has no due date or total: only its issues by status.
- * @param {object} t The theme.
- * @param {object} config The workspace's config.
- * @param {object} shown The shown milestone, or "No milestone"'s parts with `none: true`.
- * @returns {object}
- */
-export function ProgressBand(t, config, shown) {
-  const now = Date.now();
-  const fraction = shown.total ? shown.closed / shown.total : 0;
+export function progressOf(shown, now) {
+  const total = shown.total ?? 0;
+  const closed = shown.closed ?? 0;
+  const fraction = total ? closed / total : 0;
   const span = shown.due != null && shown.start != null && shown.due > shown.start ? shown.due - shown.start : null;
   const elapsed = span ? Math.max(0, Math.min(1, (now - shown.start) / span)) : null;
-  const behind = elapsed != null && fraction < elapsed && shown.closed < shown.total;
-  // A milestone whose time starts later (after the one before it is due).
-  const ahead = shown.start != null && shown.start > now;
-  const color = progressColor(t, fraction);
-  const due = shown.none ? null : dueWords(t, shown);
-  const order = [
-    ...config.statuses,
-    ...Object.keys(shown.byStatus).filter((status) => !config.statuses.includes(status)),
-  ];
-  const present = order.filter((status) => shown.byStatus[status]);
-  const counted = present.reduce((sum, status) => sum + shown.byStatus[status], 0);
-  const showBar = !shown.none && shown.total > 0 && shown.due != null;
-  const started =
-    shown.start != null
-      ? `${ahead ? "Starts" : "Started"} ${formatDate(shown.start, { utc: shown.startFrom != null })}`
-      : null;
-  const today =
-    elapsed == null
-      ? null
-      : ahead
-        ? `starts in ${daysUntil(shown.start)}d`
-        : shown.overdue
-          ? `${Math.max(1, Math.floor((now - shown.due) / 86400000))}d past the due date`
-          : `${Math.round(elapsed * 100)}% of the time gone`;
-  const tooltip = [
-    `${shown.closed} of ${shown.total} closed (${Math.round(fraction * 100)}%)${behind ? ", behind schedule" : ""}`,
-    started,
-    today ? `Today, ${formatDate(now)}: ${today} (the tick)` : null,
-  ]
-    .filter(Boolean)
-    .join("\n");
-  /** A bar's title row: its title on the left and, when given, words on the right. */
-  const titleRow = (title, right) =>
-    h_flex()
-      .gap(8)
-      .items_center()
-      .text_size(TYPE.small)
-      .child(div().flex_none().text_color(t.dim).child(title))
-      .child(div().flex_1())
-      .when(Boolean(right), (el) => el.child(div().min_w(0).truncate().text_color(right.color).child(right.text)));
-  return v_flex()
-    .gap(10)
-    .when(showBar, (el) =>
-      el.child(
-        v_flex()
-          .gap(4)
-          .child(titleRow("Progress", due))
-          .child(
-            div()
-              .id("ms-time-bar")
-              .tooltip(tooltip)
-              .child(Bar(fraction, color, elapsed)),
-          ),
-      ),
-    )
-    .when(!showBar && Boolean(due), (el) => el.child(titleRow("", due)))
-    .when(counted > 0, (el) =>
-      el.child(
-        v_flex()
-          .gap(4)
-          .child(titleRow("By status", null))
-          .child(
-            h_flex()
-              .w_full()
-              .h(6)
-              .rounded(3)
-              .overflow_hidden()
-              .children(
-                present.map((status) =>
-                  div()
-                    .h_full()
-                    .w(`${(shown.byStatus[status] / counted) * 100}%`)
-                    .bg(statusColor(t, status)),
-                ),
-              ),
-          )
-          .child(
-            h_flex()
-              .pt(2)
-              .flex_wrap()
-              .gap(6)
-              .children(
-                present.map((status) => Chip(`${status} ${shown.byStatus[status]}`, { color: statusColor(t, status) })),
-              ),
-          ),
+  return { fraction, elapsed, behind: elapsed != null && fraction < elapsed && closed < total };
+}
+
+/**
+ * A 16 px line of small words: a section's title or the Progress line, its parts left to right.
+ * @param {Array<object | null>} parts Its parts.
+ * @returns {object} The line.
+ */
+const BarLine = (parts) =>
+  lined(h_flex(), MILESTONE.line)
+    .w_full()
+    .min_w(0)
+    .gap(8)
+    .items_center()
+    .text_size(TYPE.small)
+    .children(parts.filter(Boolean));
+
+/**
+ * A stacked bar, one part per status in its color, as wide as its share.
+ * @param {object} t The theme.
+ * @param {string[]} statuses The statuses, in order.
+ * @param {Record<string, number>} byStatus Each status's count.
+ * @returns {object} The bar, `MILESTONE.status` high.
+ */
+function StatusBar(t, statuses, byStatus) {
+  const counted = statuses.reduce((sum, status) => sum + byStatus[status], 0);
+  return h_flex()
+    .w_full()
+    .h(MILESTONE.status)
+    .rounded(MILESTONE.status / 2)
+    .overflow_hidden()
+    .children(
+      statuses.map((status, index) =>
+        div()
+          .h_full()
+          .w(`${(byStatus[status] / Math.max(1, counted)) * 100}%`)
+          // The ends rounded on the parts themselves: a clip doesn't round what it cuts.
+          .when(index === 0, (el) => el.rounded_l(MILESTONE.status / 2))
+          .when(index === statuses.length - 1, (el) => el.rounded_r(MILESTONE.status / 2))
+          .bg(statusColor(t, status)),
       ),
     );
+}
+
+/**
+ * A Milestone widget's bars, as the Overview's milestone card drew them (widget-layout.js
+ * `milestoneLayout` says which and how tall). Progress: closed of total and the due date, then
+ * an 8 px bar with today's tick on the time from its start to its due date, orange while behind
+ * it (the numbers in its tooltip); "No milestone" says how many open issues have none. By status:
+ * a 6 px stacked bar by board status, in the board's order, with a chip per status under 3 rows
+ * and the counts in its title line from 3. By type, from 3 rows: a line per issue type, its name,
+ * a 6 px bar filled to the share closed in the type's color, and "6 of 10" (for "No milestone",
+ * how many are open, the bar their share). Each section has its title from 3 rows.
+ * @param {object} t The theme.
+ * @param {object} shown The shown milestone, or "No milestone"'s parts with `none: true`.
+ * @param {{ titled: boolean, statuses: string[], types: Array<{ type: string, total: number,
+ *   closed: number }> }} layout From widget-layout.js `milestoneLayout`.
+ * @param {{ id: string, now?: number }} options `id`: a unique id prefix; `now`: milliseconds
+ *   since the epoch.
+ * @returns {object} The bars.
+ */
+export function MilestoneBars(t, shown, layout, { id, now = Date.now() }) {
+  const { titled, statuses, types } = layout;
+  const title = (words) => (titled ? div().flex_none().text_color(t.dim).child(words) : null);
+  const sections = [];
+  if (shown.none) {
+    const open = shown.openCount ?? 0;
+    sections.push(
+      BarLine([
+        title("No milestone"),
+        div()
+          .min_w(0)
+          .truncate()
+          .text_color(t.muted)
+          .child(`${open} open issue${open === 1 ? "" : "s"} without ${titled ? "one" : "a milestone"}`),
+      ]),
+    );
+  } else {
+    const { fraction, elapsed, behind } = progressOf(shown, now);
+    const ahead = shown.start != null && shown.start > now;
+    const due = dueWords(t, shown);
+    const today =
+      elapsed == null
+        ? null
+        : ahead
+          ? `starts in ${daysUntil(shown.start)}d`
+          : shown.overdue
+            ? `${Math.max(1, Math.floor((now - shown.due) / 86400000))}d past the due date`
+            : `${Math.round(elapsed * 100)}% of the time gone`;
+    const started =
+      shown.start != null
+        ? `${ahead ? "Starts" : "Started"} ${formatDate(shown.start, { utc: shown.startFrom != null })}`
+        : null;
+    const tooltip = [
+      `${shown.closed} of ${shown.total} closed (${Math.round(fraction * 100)}%)${behind ? ", behind schedule" : ""}`,
+      started,
+      today ? `Today, ${formatDate(now)}: ${today} (the tick)` : null,
+    ]
+      .filter(Boolean)
+      .join("\n");
+    sections.push(
+      v_flex()
+        .gap(MILESTONE.lineGap)
+        .child(
+          BarLine([
+            title("Progress"),
+            div()
+              .flex_none()
+              .text_color(t.muted)
+              .child(`${shown.closed} of ${shown.total}${titled ? "" : " closed"}`),
+            div().flex_1(),
+            div().min_w(0).truncate().text_color(due.color).child(due.text),
+          ]),
+        )
+        .child(
+          div()
+            .id(`${id}-progress`)
+            .tooltip(tooltip)
+            .child(Bar(fraction, behind ? warningColor(t) : t.done, elapsed, MILESTONE.progress)),
+        ),
+    );
+  }
+  if (statuses.length) {
+    const byStatus = shown.byStatus ?? {};
+    const bar = StatusBar(t, statuses, byStatus);
+    sections.push(
+      titled
+        ? v_flex()
+            .gap(MILESTONE.lineGap)
+            .child(
+              BarLine([
+                title("By status"),
+                div().flex_1(),
+                div()
+                  .min_w(0)
+                  .truncate()
+                  .text_color(t.muted)
+                  .child(statuses.map((status) => `${status} ${byStatus[status]}`).join(" · ")),
+              ]),
+            )
+            .child(bar)
+        : v_flex()
+            .gap(MILESTONE.chipsGap)
+            .child(bar)
+            .child(
+              h_flex()
+                .flex_wrap()
+                .gap(6)
+                .children(
+                  statuses.map((status) => Chip(`${status} ${byStatus[status]}`, { color: statusColor(t, status) })),
+                ),
+            ),
+    );
+  }
+  if (types.length) {
+    const open = shown.none ? Math.max(1, shown.openCount ?? 0) : null;
+    sections.push(
+      v_flex()
+        .gap(MILESTONE.typeGap)
+        .child(BarLine([title("By type")]))
+        .children(
+          types.map((each) => {
+            const share = shown.none ? each.total / open : each.total ? each.closed / each.total : 0;
+            return lined(h_flex(), MILESTONE.type)
+              .w_full()
+              .min_w(0)
+              .gap(10)
+              .items_center()
+              .text_size(TYPE.small)
+              .child(div().flex_none().w(64).min_w(0).truncate().text_color(t.foreground).child(each.type))
+              .child(
+                div()
+                  .flex_1()
+                  .min_w(0)
+                  .h(6)
+                  .rounded(3)
+                  .overflow_hidden()
+                  .bg(t.border)
+                  .child(
+                    div()
+                      .h_full()
+                      .rounded(3)
+                      .w(`${Math.max(0, Math.min(1, share)) * 100}%`)
+                      .bg(typeColor(t, each.type)),
+                  ),
+              )
+              .child(
+                div()
+                  .flex_none()
+                  .w(56)
+                  .text_right()
+                  .text_color(t.muted)
+                  .child(shown.none ? `${each.total} open` : `${each.closed} of ${each.total}`),
+              );
+          }),
+        ),
+    );
+  }
+  return v_flex()
+    .w_full()
+    .gap(titled ? MILESTONE.titledGap : MILESTONE.sectionGap)
+    .children(sections);
 }
 
 /**

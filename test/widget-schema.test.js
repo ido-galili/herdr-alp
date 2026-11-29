@@ -378,8 +378,28 @@ test("widgetName: the name given, else the preset's, else the type's label", () 
 });
 
 test("showOf puts a widget's own Show options over its type's defaults", () => {
-  assert.deepEqual(showOf({ type: "count", show: { redAbove: 3 } }), { line: null, wide: "oldest", redAbove: 3 });
+  assert.deepEqual(showOf({ type: "count", show: { redAbove: 3 } }), { wide: "oldest", redAbove: 3 });
   assert.deepEqual(showOf({ type: "repoList" }), TYPES.repoList.showDefaults);
+});
+
+test("a new Statistics card starts stacked; a stored one without a chart keeps its bars", () => {
+  assert.equal(typeWidget("statistics").show.chart, "stacked");
+  assert.equal(showOf(typeWidget("statistics")).chart, "stacked");
+  // A card saved before the Chart option, or laid out from a preset, reads "bars", as it drew.
+  const stored = validateWidget({ id: "w1", type: "statistics", source: { filter: "mine" }, show: { by: null } });
+  assert.equal(stored.show.chart, undefined, "nothing is written into a stored card");
+  assert.equal(showOf(stored).chart, "bars");
+  assert.equal(showOf(presetWidget("openBugs", { workspaces: [] }, null)).chart, "bars");
+  assert.equal(showOf({ type: "statistics", show: { chart: "stacked" } }).chart, "stacked");
+});
+
+test("a Count card has no line under its number, and a Milestone no list options", () => {
+  assert.equal("line" in TYPES.count.showDefaults, false);
+  for (const id of ["triage", "yourFailingPrs", "reviewCount", "mineCount"]) {
+    assert.equal("line" in presetWidget(id, { workspaces: [] }, null).show, false, id);
+  }
+  assert.deepEqual(TYPES.milestone.showDefaults, {});
+  assert.deepEqual(TYPES.milestone.sizes.min, { w: 2, h: 2 });
 });
 
 test("newWidgetId is short and new to the layout", () => {
@@ -527,7 +547,7 @@ test("each type starts on its default filter, or a source of its own", () => {
   assert.deepEqual(stats, {
     type: "statistics",
     source: { filter: "mine" },
-    show: { by: { kind: "status" } },
+    show: { by: { kind: "status" }, chart: "stacked" },
     x: 0,
     y: 0,
     w: 1,
