@@ -127,7 +127,8 @@ export default class UsageLimits extends View {
 
   /**
    * Rail: only the session window, in a 32px cell (gauge, %, bar, clock + time to reset);
-   * the full text is in the tooltip. The time stays at 9.5px: 11.5 doesn't fit the cell.
+   * the full text is in the tooltip. The time is at Alp's floor, 11.5px, its clock 9px and 1px
+   * off it, so "59m" still fits the cell.
    * @param {Record<string, string>} t The theme.
    * @param {{ key: string, label: string, span: number }} win The limit window.
    * @returns {object}
@@ -178,9 +179,9 @@ export default class UsageLimits extends View {
           .when(short != null, (el) =>
             el.child(
               h_flex()
-                .gap(2)
+                .gap(1)
                 .items_center()
-                .text_size(9.5)
+                .text_size(11.5)
                 .text_color(t.dim)
                 .child(svg("mods/workspace-chrome/clock.svg").size(9).flex_none().text_color(t.dim))
                 .child(short),

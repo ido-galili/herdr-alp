@@ -932,7 +932,7 @@ export default class Spaces extends View {
       .w_full()
       .p(5)
       .bg(t.popover)
-      .text_size(12.8)
+      .text_size(13)
       .child(item("add-space", "plus", "New space", () => run("space.new")))
       .child(item("add-machine", "server", "Add machine…", () => run("mod.open", { name: "machine-add" })));
   }

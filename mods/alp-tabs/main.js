@@ -582,7 +582,7 @@ export default class Tabs extends View {
         .rounded(7)
         .items_center()
         .flex_none()
-        .text_size(12.8)
+        .text_size(13)
         .border(1)
         .border_color(on ? t.border : t.chrome)
         .bg(on ? t.raised : t.chrome)
@@ -678,7 +678,7 @@ export default class Tabs extends View {
       .rounded(7)
       .items_center()
       .flex_none()
-      .text_size(12.8)
+      .text_size(13)
       .text_color(t.muted)
       .child(measure ? "+99" : `+${hidden.length}`)
       // The hidden copy always has the "!", so there's room for it.
@@ -735,7 +735,7 @@ export default class Tabs extends View {
         .min_h(0)
         .p(5)
         .bg(t.popover)
-        .text_size(12.8)
+        .text_size(13)
         .on_key_down((e, cx) => {
           if (!list.length && e.key !== "escape") return;
           if (e.key === "down") this.at = (this.at + 1) % list.length;
@@ -1009,7 +1009,7 @@ export default class Tabs extends View {
       .rounded(7)
       .items_center()
       .flex_none()
-      .text_size(12.8)
+      .text_size(13)
       .border(1)
       .border_color(on ? t.border : t.chrome)
       .bg(on ? t.raised : t.chrome)
