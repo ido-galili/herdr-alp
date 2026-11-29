@@ -1,0 +1,111 @@
+// Tests for the pure parts of mods/alp/ui.js: the colour sums behind chip contrast. Run with
+// `node --test test/`.
+//
+// ui.js draws with "gpui-kit", "gpui-base" and "herdr", which only exist inside Herdr: a resolve
+// hook answers each with a stub first. Nothing in ui.js draws while it loads, so stubs that
+// return nothing are enough.
+
+import assert from "node:assert/strict";
+import { registerHooks } from "node:module";
+import { describe, it } from "node:test";
+
+const STUBS = {
+  "gpui-kit": "export const div = () => null; export const image = () => null; export const svg = () => null;",
+  "gpui-base": "export const h_flex = () => null; export const v_flex = () => null; export const Popup = {};",
+  herdr: [
+    "const noop = () => null;",
+    "export const exec = noop, notify = noop, run = noop, spaces = () => [], theme = () => ({});",
+    "export const settings = () => ({ zoom: globalThis.__alpZoom });",
+    'export const home = () => "/nonexistent-home"; export const readTextFile = async () => null;',
+  ].join("\n"),
+};
+
+registerHooks({
+  resolve(specifier, context, nextResolve) {
+    if (!(specifier in STUBS)) return nextResolve(specifier, context);
+    return { url: `data:text/javascript,${encodeURIComponent(STUBS[specifier])}`, shortCircuit: true };
+  },
+});
+
+const ui = await import("../mods/alp/ui.js");
+
+/** Alp's theme as Herdr derives it (themes/alp.json, and the colours Herdr adds). */
+const ALP = {
+  background: "#282a36",
+  canvas: "#22232d",
+  hover: "#343746",
+  foreground: "#eeeeef",
+  muted: "#bfbfd0",
+  dim: "#8b95c9",
+  accent: "#bd93f9",
+  warning: "#ffb86c",
+  blocked: "#ff5555",
+  done: "#50fa7b",
+  working: "#f1fa8c",
+};
+
+/**
+ * A ratio rounded to two places, as the Design system page quotes them.
+ * @param {number} value
+ * @returns {number}
+ */
+const two = (value) => Math.round(value * 100) / 100;
+
+describe("colour sums", () => {
+  it("reads hex colours of every length, and nothing else", () => {
+    assert.deepEqual(ui.parseHex("#fff"), [255, 255, 255, 1]);
+    assert.deepEqual(ui.parseHex("#ff555526"), [255, 85, 85, 0x26 / 255]);
+    assert.deepEqual(ui.parseHex("#282a36"), [40, 42, 54, 1]);
+    assert.equal(ui.parseHex("red"), null);
+    assert.equal(ui.parseHex("#12345"), null);
+    assert.equal(ui.parseHex(undefined), null);
+  });
+
+  it("measures contrast as WCAG does", () => {
+    assert.equal(two(ui.contrastRatio("#ffffff", "#000000")), 21);
+    assert.equal(two(ui.contrastRatio("#777777", "#777777")), 1);
+    // The Design system page's table: text on background and on the chip fill.
+    assert.equal(two(ui.contrastRatio(ALP.dim, ALP.background)), 4.91);
+    assert.equal(two(ui.contrastRatio(ALP.dim, ALP.hover)), 4.07);
+    assert.equal(two(ui.contrastRatio(ALP.blocked, ALP.hover)), 3.75);
+    assert.equal(two(ui.contrastRatio(ALP.muted, ALP.hover)), 6.5);
+  });
+
+  it("blends a translucent fill into the surface under it", () => {
+    assert.equal(ui.composite("#ff555526", ALP.background), "#48303b");
+    assert.equal(ui.composite("#343746", ALP.background), "#343746");
+    assert.equal(ui.composite("nope", ALP.background), null);
+  });
+
+  it("leaves a colour that already reads alone", () => {
+    for (const name of ["foreground", "muted", "accent", "warning", "done", "working"]) {
+      assert.equal(ui.chipText(ALP, ALP[name]), ALP[name], name);
+    }
+    assert.equal(ui.readableOn("not-hex", ALP.hover), "not-hex");
+  });
+
+  it("lifts dim and blocked text on a chip to 4.5:1, by the least step", () => {
+    const dim = ui.dimOnChip(ALP);
+    const blocked = ui.blockedOnChip(ALP);
+    assert.equal(dim, "#959fce");
+    assert.equal(blocked, "#ff7575");
+    assert.ok(ui.contrastRatio(dim, ALP.hover) >= 4.5);
+    assert.ok(ui.contrastRatio(blocked, ALP.hover) >= 4.5);
+    // One step less would not reach it.
+    assert.ok(ui.contrastRatio(ui.mix(ALP.dim, "#ffffff", 0.08), ALP.hover) < 4.5);
+    assert.ok(ui.contrastRatio(ui.mix(ALP.blocked, "#ffffff", 0.18), ALP.hover) < 4.5);
+  });
+
+  it("lifts the Needs you chip's red on its own translucent fill", () => {
+    const fill = `${ALP.blocked}26`;
+    const lifted = ui.blockedOnChip(ALP, fill);
+    assert.equal(lifted, "#ff7474");
+    assert.ok(ui.contrastRatio(lifted, ui.composite(fill, ALP.background)) >= 4.5);
+  });
+
+  it("darkens towards black on a light fill", () => {
+    const light = ui.readableOn("#999999", "#ffffff");
+    assert.ok(ui.luminance(light) < ui.luminance("#999999"));
+    assert.ok(ui.contrastRatio(light, "#ffffff") >= 4.5);
+  });
+});

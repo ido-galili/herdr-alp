@@ -120,8 +120,155 @@ export function typeColor(t, type) {
   return t.muted;
 }
 
+// Colour sums, for text that must stay readable on a fill. Pure: node tests run them.
+
+/** The WCAG contrast small text needs, and so the least any word Alp draws gets. */
+export const MIN_CONTRAST = 4.5;
+
 /**
- * A chip as the pane header draws them: 20px, rounded, `hover` fill.
+ * A hex colour's channels.
+ * @param {string} color `#rgb`, `#rgba`, `#rrggbb` or `#rrggbbaa`.
+ * @returns {[number, number, number, number] | null} Red, green and blue (0-255) and alpha
+ *   (0-1), or null for anything that isn't a hex colour.
+ */
+export function parseHex(color) {
+  const hex = /^#([0-9a-f]+)$/i.exec(String(color ?? "").trim())?.[1];
+  if (!hex || ![3, 4, 6, 8].includes(hex.length)) return null;
+  const full = hex.length <= 4 ? [...hex].map((digit) => digit + digit).join("") : hex;
+  const [r, g, b, a = 255] = full.match(/../g).map((pair) => parseInt(pair, 16));
+  return [r, g, b, a / 255];
+}
+
+/**
+ * Channels as an opaque `#rrggbb`.
+ * @param {number[]} channels Red, green and blue, 0-255.
+ * @returns {string}
+ */
+const toHex = (channels) =>
+  `#${channels
+    .slice(0, 3)
+    .map((value) =>
+      Math.round(Math.max(0, Math.min(255, value)))
+        .toString(16)
+        .padStart(2, "0"),
+    )
+    .join("")}`;
+
+/**
+ * A colour as it shows over a surface: a translucent one (`${t.blocked}26`) blended into it.
+ * @param {string} color A hex colour, translucent or not.
+ * @param {string} [surface] The opaque colour under it; black when left out.
+ * @returns {string | null} An opaque `#rrggbb`, or null when either isn't hex.
+ */
+export function composite(color, surface = "#000000") {
+  const top = parseHex(color);
+  const under = parseHex(surface);
+  if (!top || !under) return null;
+  const alpha = top[3];
+  return toHex([0, 1, 2].map((i) => top[i] * alpha + under[i] * (1 - alpha)));
+}
+
+/**
+ * A colour part of the way to another.
+ * @param {string} from A hex colour.
+ * @param {string} to A hex colour.
+ * @param {number} amount 0 for `from`, 1 for `to`.
+ * @returns {string | null} An opaque `#rrggbb`, or null when either isn't hex.
+ */
+export function mix(from, to, amount) {
+  const a = parseHex(from);
+  const b = parseHex(to);
+  if (!a || !b) return null;
+  return toHex([0, 1, 2].map((i) => a[i] + (b[i] - a[i]) * amount));
+}
+
+/**
+ * A colour's relative luminance, as WCAG 2 defines it.
+ * @param {string} color A hex colour (its alpha is ignored).
+ * @returns {number} 0 (black) to 1 (white), or NaN when it isn't hex.
+ */
+export function luminance(color) {
+  const channels = parseHex(color);
+  if (!channels) return NaN;
+  const linear = (value) => {
+    const c = value / 255;
+    return c <= 0.03928 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4;
+  };
+  return 0.2126 * linear(channels[0]) + 0.7152 * linear(channels[1]) + 0.0722 * linear(channels[2]);
+}
+
+/**
+ * The WCAG contrast ratio of two colours, the lighter's luminance over the darker's.
+ * @param {string} a A hex colour.
+ * @param {string} b A hex colour.
+ * @returns {number} 1 to 21, or NaN when either isn't hex.
+ */
+export function contrastRatio(a, b) {
+  const [light, dark] = [luminance(a), luminance(b)].sort((x, y) => y - x);
+  return (light + 0.05) / (dark + 0.05);
+}
+
+const readableCache = new Map();
+
+/**
+ * A text colour that reads on a fill: the colour itself when it already reaches `min`, else the
+ * least step of it towards white (on a dark fill) or black (on a light one) that does, in 1%
+ * steps. So a theme's colours keep their hue and change only where they would be hard to read.
+ * @param {string} color The text's colour.
+ * @param {string} fill The fill under it, translucent or not.
+ * @param {{ min?: number, surface?: string }} [options] `min`: the contrast to reach (4.5 by
+ *   default); `surface`: the opaque colour a translucent fill sits on.
+ * @returns {string} The colour to draw the text in: `color` unchanged when it passes, or when
+ *   either colour isn't hex.
+ */
+export function readableOn(color, fill, { min = MIN_CONTRAST, surface } = {}) {
+  const key = `${color}|${fill}|${surface}|${min}`;
+  if (readableCache.has(key)) return readableCache.get(key);
+  const base = composite(fill, surface ?? "#000000");
+  let result = color;
+  if (base && parseHex(color) && !(contrastRatio(color, base) >= min)) {
+    const toward = contrastRatio("#ffffff", base) >= contrastRatio("#000000", base) ? "#ffffff" : "#000000";
+    for (let step = 1; step <= 100; step += 1) {
+      result = mix(color, toward, step / 100);
+      if (contrastRatio(result, base) >= min) break;
+    }
+  }
+  readableCache.set(key, result);
+  return result;
+}
+
+/**
+ * The colour a chip draws its words in: `color`, lifted just enough to reach 4.5:1 on the chip's
+ * fill (a translucent fill counts as laid on the theme's `background`). In Alp's theme this
+ * changes dim and blocked text alone (`dimOnChip`, `blockedOnChip`); every other colour passes.
+ * @param {Record<string, string>} t The theme.
+ * @param {string} color The text's colour.
+ * @param {string} [fill] The chip's fill: `t.hover` by default.
+ * @returns {string}
+ */
+export const chipText = (t, color, fill) => readableOn(color, fill ?? t.hover, { surface: t.background });
+
+/**
+ * Dim words on a chip (a repository, an age): the theme's `dim`, a little lighter where the chip
+ * fill needs it. Alp's theme: #8b95c9 (4.07:1 on the fill) becomes #959fce (4.56:1).
+ * @param {Record<string, string>} t The theme.
+ * @returns {string}
+ */
+export const dimOnChip = (t) => chipText(t, t.dim);
+
+/**
+ * Blocked words on a chip (failing checks, changes requested, a bug): the theme's `blocked`, a
+ * little lighter where the chip fill needs it. Alp's theme: #ff5555 (3.75:1 on the fill) becomes
+ * #ff7575 (4.52:1); on the Needs you chip's own fill (blocked at 15%), #ff7474.
+ * @param {Record<string, string>} t The theme.
+ * @param {string} [fill] The chip's fill: `t.hover` by default.
+ * @returns {string}
+ */
+export const blockedOnChip = (t, fill) => chipText(t, t.blocked, fill);
+
+/**
+ * A chip as the pane header draws them: 20px, rounded, `hover` fill. Its words are lifted to
+ * 4.5:1 on the fill when their colour would fall under it (`chipText`).
  * @param {string | object} text The chip's label, or an element.
  * @param {{ color?: string, fill?: string, tooltip?: string, id?: string }} [options] Its text color,
  *   fill, and a tooltip (shown only with an id).
@@ -129,15 +276,16 @@ export function typeColor(t, type) {
  */
 export function Chip(text, { color, fill, tooltip, id } = {}) {
   const t = theme();
+  const under = fill ?? t.hover;
   const chip = h_flex()
     .flex_none()
     .px(6)
     .h(20)
     .items_center()
     .rounded(5)
-    .bg(fill ?? t.hover)
+    .bg(under)
     .text_size(11.5)
-    .text_color(color ?? t.muted)
+    .text_color(chipText(t, color ?? t.muted, under))
     .child(text);
   return tooltip && id ? chip.id(id).tooltip(tooltip) : chip;
 }
