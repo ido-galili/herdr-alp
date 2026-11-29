@@ -19,6 +19,7 @@ import { h_flex, v_flex } from "gpui-base";
 import { theme } from "herdr";
 import { Avatar } from "./board-view.js";
 import { searchUrl } from "./data.js";
+import { allFilters } from "./filters.js";
 import { daysSinceAdded } from "./focus.js";
 import { inFlightWords, prChip } from "./in-flight.js";
 import { ClaudeButton, checksChip, decisionChip } from "./my-day.js";
@@ -173,6 +174,15 @@ function filled(widget, options = {}) {
     now: ctx.now ?? Date.now(),
   };
 }
+
+/**
+ * What a widget's header calls it: its own name, else (while it follows one) its saved filter's,
+ * from the settings in the context, else its preset's or its type's (widget-schema.js `widgetName`).
+ * @param {object} widget The widget.
+ * @param {{ ctx: WidgetContext }} opts The filled options.
+ * @returns {string} The name.
+ */
+const titleOf = (widget, opts) => widgetName(widget, allFilters(opts.ctx.config?.filters));
 
 /**
  * Which state a widget is in: missing its source or workspace, loading, failed with nothing to
@@ -533,7 +543,7 @@ function Frame(widget, opts, { extras = [], note = null, outline = null, body, l
             .text_size(12.5)
             .font_semibold()
             .text_color(t.foreground)
-            .child(widgetName(widget)),
+            .child(titleOf(widget, opts)),
         )
         .children(lead.filter(Boolean))
         .when(Boolean(note), (el) => el.child(div().min_w(0).truncate().text_size(11.5).text_color(t.dim).child(note)))
@@ -790,7 +800,7 @@ function TileFrame(
         .truncate()
         .text_size(11.5)
         .text_color(t.dim)
-        .child(widgetName(widget)),
+        .child(titleOf(widget, opts)),
     )
     .child(
       h_flex()
