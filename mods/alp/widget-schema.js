@@ -502,9 +502,11 @@ export const presetFilter = (id) =>
  */
 export function widgetName(widget, filters) {
   const own = typeof widget?.name === "string" ? widget.name.trim() : "";
-  const id = widget?.source?.filter;
-  const filtered =
-    typeof id === "string" && Array.isArray(filters) ? filters.find((each) => each?.id === id)?.name : null;
+  // A saved filter's id is a `filter` with no `kind` (filters.js `savedFilterId`, which this
+  // module can't import: filters.js imports it). An inline board source's `filter` is its text.
+  const source = widget?.source;
+  const id = source && source.kind === undefined && typeof source.filter === "string" ? source.filter : null;
+  const filtered = id && Array.isArray(filters) ? filters.find((each) => each?.id === id)?.name : null;
   return (
     own ||
     filtered ||

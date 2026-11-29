@@ -118,6 +118,18 @@ function canonical(value) {
 }
 
 /**
+ * The saved filter a widget's or a view's source points at: its `filter` when it has no `kind`.
+ * An inline board source (`{ kind: "board", filter: "<the Board's text>" }`) points at none,
+ * even when its text is a filter's id.
+ * @param {object | null | undefined} source A widget's or view's source.
+ * @returns {string | null} The filter's id, or null for any other source.
+ */
+export const savedFilterId = (source) =>
+  plain(source) && source.kind === undefined && typeof source.filter === "string" && source.filter
+    ? source.filter
+    : null;
+
+/**
  * Whether a Where is one Alp knows: "workspace", "all", or `{ workspace: name }`.
  * @param {unknown} where The Where.
  * @returns {boolean}
@@ -348,7 +360,7 @@ export function usedBy(config, id) {
     if (view.layout === "dashboard") {
       for (const { key, widgets } of layoutsOf(view, config)) {
         for (const widget of widgets) {
-          if (!plain(widget) || widget.source?.filter !== id) continue;
+          if (!plain(widget) || savedFilterId(widget.source) !== id) continue;
           uses.push({
             kind: "widget",
             viewId: view.id,
@@ -361,7 +373,7 @@ export function usedBy(config, id) {
           });
         }
       }
-    } else if ((view.layout === "table" || view.layout === "board") && view.source?.filter === id) {
+    } else if ((view.layout === "table" || view.layout === "board") && savedFilterId(view.source) === id) {
       uses.push({
         kind: "view",
         viewId: view.id,
@@ -475,7 +487,7 @@ export function duplicateFilter(stored, id, name) {
 function moveWidgets(widgets, from, to) {
   let moved = false;
   const next = widgets.map((widget) => {
-    if (!plain(widget) || widget.source?.filter !== from) return widget;
+    if (!plain(widget) || savedFilterId(widget.source) !== from) return widget;
     moved = true;
     return { ...copy(widget), source: { ...copy(widget.source), filter: to } };
   });
@@ -529,9 +541,11 @@ export function removeFilter(config, id, replaceWith) {
     }
     if (moved) dashboards = next;
     const all = viewsOf(config);
-    if (all.some((view) => view.source?.filter === id)) {
+    if (all.some((view) => savedFilterId(view.source) === id)) {
       views = all.map((view) =>
-        view.source?.filter === id ? { ...copy(view), source: { ...copy(view.source), filter: replaceWith } } : view,
+        savedFilterId(view.source) === id
+          ? { ...copy(view), source: { ...copy(view.source), filter: replaceWith } }
+          : view,
       );
     }
   } else if (uses.length) return null;
@@ -581,8 +595,9 @@ export function inlineSource(filter) {
  */
 export function sourceOf(widgetOrView, stored) {
   const source = widgetOrView?.source;
-  if (!plain(source) || typeof source.filter !== "string" || source.kind !== undefined) return source;
-  const filter = filterById(stored, source.filter);
+  const id = savedFilterId(source);
+  if (!id) return source;
+  const filter = filterById(stored, id);
   if (!filter) return { missing: "filter", message: "Its filter was removed. Pick another in its settings." };
   const type =
     widgetOrView.type ??

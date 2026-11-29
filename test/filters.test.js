@@ -34,10 +34,11 @@ const {
   removeFilter,
   restoreDefaultFilters,
   saveFilter,
+  savedFilterId,
   sourceOf,
   usedBy,
 } = await import("../mods/alp/filters.js");
-const { ALL_REPOS, OVERVIEW, defaultLayout, layoutFor, presetFilter, presetWidget } =
+const { ALL_REPOS, OVERVIEW, defaultLayout, layoutFor, presetFilter, presetWidget, widgetName } =
   await import("../mods/alp/widget-schema.js");
 
 /** The built-in ids, in the library's order. */
@@ -425,6 +426,49 @@ test("sourceOf resolves a filter to the inline source, and says when it can't", 
   const inline = { type: "count", source: { kind: "search", query: "is:pr" } };
   assert.equal(sourceOf(inline, []), inline.source);
   assert.equal(sourceOf({ type: "count" }, []), undefined);
+});
+
+test("an inline board filter whose text is a filter's id is no saved filter", () => {
+  // A Board filter can read "inFlight" or "f3k9": with a `kind`, `filter` is that text.
+  const board = (filter) => ({ kind: "board", workspace: "Herdr core", filter });
+  assert.equal(savedFilterId({ filter: "f3k9" }), "f3k9");
+  assert.equal(savedFilterId(board("f3k9")), null);
+  assert.equal(savedFilterId({ kind: "search", query: "is:pr", filter: "reviews" }), null);
+  assert.equal(savedFilterId({ filter: "" }), null);
+  assert.equal(savedFilterId(null), null);
+  assert.equal(savedFilterId(undefined), null);
+
+  const config = settings();
+  config.dashboards.dashboard["Herdr core"].push({
+    id: "own",
+    type: "issueList",
+    source: board("f3k9"),
+    x: 0,
+    y: 3,
+    w: 2,
+    h: 3,
+  });
+  config.views.push({ id: "own-rows", name: "Own rows", layout: "table", source: board("inFlight") });
+  const widget = config.dashboards.dashboard["Herdr core"].at(-1);
+  assert.equal(sourceOf(widget, config.filters), widget.source, "resolved as it is");
+  assert.equal(widgetName(widget, allFilters(config.filters)), "Issue list", "not the filter's name");
+  assert.equal(widgetName({ type: "count", source: { filter: "f3k9" } }, allFilters(config.filters)), "Escalations");
+  assert.ok(!usedBy(config, "f3k9").some((use) => use.widgetId === "own"));
+  assert.ok(!usedBy(config, "inFlight").some((use) => use.viewId === "own-rows"));
+
+  // Removing the filter moves only the widgets and views on it: the inline ones keep their text.
+  const result = removeFilter(config, "f3k9", "customer");
+  assert.deepEqual(result.dashboards.dashboard["Herdr core"].at(-1).source, board("f3k9"));
+  assert.deepEqual(result.views.find((view) => view.id === "own-rows").source, board("inFlight"));
+  const own = saveFilter(config.filters, {
+    id: "f9",
+    name: "Later",
+    returns: "items",
+    board: { filter: "no:milestone" },
+  });
+  const moved = removeFilter({ ...config, filters: own }, "inFlight", "f9");
+  assert.deepEqual(moved.views.find((view) => view.id === "board").source, { filter: "f9" });
+  assert.deepEqual(moved.views.find((view) => view.id === "own-rows").source, board("inFlight"));
 });
 
 test("newFilterId and filterFromSource", () => {

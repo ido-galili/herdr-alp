@@ -5,7 +5,7 @@
 // No UI: widget-panels.js, filter-editor.js, view-panel.js and settings-view.js draw it, and
 // `node --test` tests it. The library itself is filters.js.
 
-import { allFilters, filterById, filtersFor, usedBy } from "./filters.js";
+import { allFilters, filterById, filtersFor, savedFilterId, usedBy } from "./filters.js";
 import { TYPES, widgetName } from "./widget-schema.js";
 
 /** What each kind of filter returns, as its chip says it. */
@@ -37,20 +37,8 @@ const matches = (query, text) =>
     .filter(Boolean)
     .every((word) => folded(text).includes(word));
 
-/**
- * The saved filter a source points at: its `filter` when it has no `kind`. An inline board source
- * (`{ kind: "board", filter: "<the Board's text>" }`) points at none.
- * @param {object | null | undefined} source A widget's or view's source.
- * @returns {string | null} The filter's id.
- */
-export const savedFilterId = (source) =>
-  source &&
-  typeof source === "object" &&
-  source.kind === undefined &&
-  typeof source.filter === "string" &&
-  source.filter
-    ? source.filter
-    : null;
+/** The saved filter a source points at (filters.js `savedFilterId`): its `filter` when it has no `kind`. */
+export { savedFilterId };
 
 /**
  * The settings with a stored filter list in place, as `usedBy` and `removeFilter` read them.
