@@ -331,7 +331,8 @@ function timeOf(time) {
  * @param {{ priorities: string[], statuses: string[] }} ranks What priorities and statuses rank by.
  * @returns {object} The row: `{ key, kind, repo, number, title, url, state, isDraft, checks,
  *   reviewDecision, status, statusRank, iteration, priority, priorityRank, assignees, labels,
- *   milestone, author, createdAt, updatedAt, comments, type }`.
+ *   milestone, author, createdAt, updatedAt, comments, type, viewer, reviewRequests, lastReview }`
+ *   (the last three tell a PR's re-review, re-review.js).
  */
 function tableRow(item, ranks) {
   const kind = item.kind ?? (item.number == null ? "draft" : "issue");
@@ -362,6 +363,9 @@ function tableRow(item, ranks) {
     updatedAt: timeOf(item.updatedAt),
     comments: Number.isFinite(item.comments) ? item.comments : null,
     type: item.type ?? null,
+    viewer: item.viewer ?? null,
+    reviewRequests: Array.isArray(item.reviewRequests) ? item.reviewRequests : [],
+    lastReview: item.lastReview ?? null,
   };
 }
 

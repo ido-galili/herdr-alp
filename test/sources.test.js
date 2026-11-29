@@ -22,6 +22,7 @@ import {
   waitsForNext,
 } from "../mods/alp/sources.js";
 import { DEFAULT_QUERIES } from "../mods/alp/defaults.js";
+import { reReviewOf } from "../mods/alp/re-review.js";
 import { saveFilter } from "../mods/alp/filters.js";
 import { defaultLayout } from "../mods/alp/widget-schema.js";
 
@@ -929,10 +930,24 @@ describe("loadOne, through data.js with gh stubbed", () => {
       repository: { nameWithOwner: repo },
       author: { login: "lena" },
       commits: { nodes: [{ commit: { statusCheckRollup: { state: "SUCCESS" } } }] },
+      timelineItems: {
+        nodes: [
+          {
+            __typename: "PullRequestReview",
+            author: { login: "me" },
+            state: "COMMENTED",
+            submittedAt: "2026-11-27T08:00:00Z",
+          },
+          { __typename: "ReviewRequestedEvent", createdAt: "2026-11-27T09:00:00Z", requestedReviewer: { login: "me" } },
+        ],
+      },
     });
     answerGraphql({
       "review-requested": {},
-      "search(type: ISSUE": { search: { issueCount: 2, nodes: [pr("acme/web", 1), pr("other/x", 2)] } },
+      "search(type: ISSUE": {
+        viewer: { login: "me" },
+        search: { issueCount: 2, nodes: [pr("acme/web", 1), pr("other/x", 2)] },
+      },
     });
     const config = settings({ repos: ["acme/web"] });
     const data = await loadOne(
@@ -944,6 +959,11 @@ describe("loadOne, through data.js with gh stubbed", () => {
       [["acme/web", 1, "lena", "SUCCESS"]],
     );
     assert.equal(data.count, 1);
+    // The rows tell a re-review: your login, the open request to you and your last review.
+    assert.deepEqual(reReviewOf(data.rows[0]), {
+      requestedAt: Date.parse("2026-11-27T09:00:00Z"),
+      lastReview: "COMMENTED",
+    });
   });
 
   it("turns labelMatch into the repository's labels containing it, and counts none as 0", async () => {
@@ -1036,6 +1056,7 @@ describe("demoFetcher", () => {
     assert.deepEqual(errors, []);
     const data = [...results.values()].map((result) => result.data);
     assert.ok(data[0].rows.every((row) => row.kind === "pr" && row.repo === "alpine-co/website"));
+    assert.ok(data[0].rows.some(reReviewOf), "a demo PR reads as a re-review");
     assert.equal(typeof data[1].count, "number");
     assert.ok(data[2].total > 0);
     assert.ok(data[3].items.length > 0 && data[3].byStatus);

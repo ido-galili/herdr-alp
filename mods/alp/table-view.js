@@ -15,7 +15,7 @@ import { h_flex, v_flex, Popup } from "gpui-base";
 import { settings, theme } from "herdr";
 import { Avatar } from "./board-view.js";
 import { filterById, savedFilterId } from "./filters.js";
-import { ClaudeButton, checksChip } from "./my-day.js";
+import { ClaudeButton, checksChip, reReviewChip } from "./my-day.js";
 import {
   CELL_PAD,
   COLUMNS,
@@ -718,9 +718,9 @@ export class TableView {
   }
 
   /**
-   * The Title cell: the number, the title (dim for a draft PR or a closed item), a Draft chip and
-   * failing checks as the PR list shows them, and on hover the Pin and Claude buttons at its end
-   * (the title gives them room).
+   * The Title cell: the number, the title (dim for a draft PR or a closed item), a Draft chip,
+   * Re-review and failing checks as the PR list shows them, and on hover the Pin and Claude
+   * buttons at its end (the title gives them room).
    * @param {object} t The theme.
    * @param {string} id The ids' prefix.
    * @param {object} row The row.
@@ -731,6 +731,7 @@ export class TableView {
     const quiet = row.isDraft || row.state === "CLOSED" || row.state === "MERGED";
     const failing = row.kind === "pr" && (row.checks === "FAILURE" || row.checks === "ERROR");
     const buttons = hovered ? this.buttons(id, row) : [];
+    const reReview = row.kind === "pr" ? reReviewChip(row, this.props.ctx?.now ?? Date.now(), id) : null;
     return this.cellBox("title")
       .gap(6)
       .when(row.number != null, (el) =>
@@ -743,6 +744,7 @@ export class TableView {
       )
       .child(CellText(row.title, quiet ? t.dim : t.foreground))
       .when(row.isDraft, (el) => el.child(Chip("Draft", { color: t.dim })))
+      .when(reReview != null, (el) => el.child(reReview))
       .when(failing, (el) => el.child(checksChip(t, row, id)))
       .when(buttons.length > 0, (el) => el.child(div().flex_1()).child(h_flex().flex_none().gap(2).children(buttons)));
   }

@@ -17,6 +17,7 @@ import {
   WORKSPACE_BOARD,
   pickStates,
 } from "./queries.js";
+import { reviewFields } from "./re-review.js";
 import { focusIssues, onHoldOf } from "./widget-layout.js";
 
 const DAY = 86400000;
@@ -490,8 +491,14 @@ export async function loadBoardView(ws) {
   return { filter, total, items, meta };
 }
 
-/** A PR from a search, shaped for the lists. */
-function prRow(pr) {
+/**
+ * A PR from a search, shaped for the lists. A PR with its review rounds (the PR list's search)
+ * gets the fields that tell a re-review too (re-review.js `reviewFields`).
+ * @param {object} pr A search node.
+ * @param {string | null} [viewer] Your login.
+ * @returns {object} The row.
+ */
+function prRow(pr, viewer = null) {
   return {
     kind: "pr",
     repo: pr.repository?.nameWithOwner ?? null,
@@ -503,6 +510,7 @@ function prRow(pr) {
     isDraft: Boolean(pr.isDraft),
     reviewDecision: pr.reviewDecision ?? null,
     checks: pr.commits?.nodes?.[0]?.commit.statusCheckRollup?.state ?? null,
+    ...(pr.timelineItems ? reviewFields(pr, viewer) : {}),
   };
 }
 
@@ -587,12 +595,13 @@ const CARD_LISTS = { review: "reviews", myPrs: "myPrs", mine: "mine" };
  * @param {"review" | "myPrs" | "mine"} key The card's search.
  * @param {{ nodes: object[] }} search The search's result.
  * @param {Set<string>} scoped The repositories in scope.
+ * @param {string | null} [viewer] Your login, which the PR rows' re-review fields read.
  * @returns {object[]} The rows.
  */
-function cardRows(config, key, search, scoped) {
+function cardRows(config, key, search, scoped, viewer = null) {
   const keep = (item) => !Array.isArray(config.account.repos) || scoped.has(item.repo);
   const nodes = (search?.nodes ?? []).filter((node) => node.number);
-  if (key !== "mine") return nodes.map(prRow).filter(keep);
+  if (key !== "mine") return nodes.map((pr) => prRow(pr, viewer)).filter(keep);
   return nodes
     .map((issue) => {
       const standing = standingOnBoards(config, issue);
@@ -636,7 +645,7 @@ const cardCount = (config, rows, search) =>
 export async function loadCardSearch(config, account, key, query) {
   const data = await graphql(ACCOUNT_SEARCHES[key], { search: query });
   const scoped = new Set(account.repos.map((repo) => repo.repo));
-  const rows = cardRows(config, key, data.search, scoped);
+  const rows = cardRows(config, key, data.search, scoped, data.viewer?.login ?? null);
   const list = CARD_LISTS[key];
   const next = {
     ...account,

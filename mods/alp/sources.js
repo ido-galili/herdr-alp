@@ -20,7 +20,9 @@
 //                       them has `rows: { first, order }` in its spec, and lands with `rows` too:
 //                       two at 2×1, as many as fit when taller (`countCardRows`), least or most
 //                       recently updated first, each `{ kind, repo, number, title, url, updatedAt }`
-//   search · prs        `{ rows, count, query, url }`: PR rows as `cardRows` shapes them (`prRow`)
+//   search · prs        `{ rows, count, query, url }`: PR rows as `cardRows` shapes them (`prRow`),
+//                       each with your login, its open review requests and your last review
+//                       (re-review.js), which its Re-review chip reads
 //   search · issues     `{ rows, count, query, url }`: issue rows as `cardRows` shapes them (`mine`)
 //   search · breakdown  `{ by, total, read, counts, order, query, url }`: `counts` by value, `order`
 //                       the values to draw in, "Unset" for none; paged like `bugsByPriority()`
@@ -38,14 +40,23 @@
 // A Table view's source (table-model.js) resolves with `type: "table"` to a `table: true` flavour
 // of the search and board specs, its own keys, so no widget's spec or result changes:
 //   search · table      `{ rows, count, query, url }`: the first 100 issues and PRs with every
-//                       field a table shows (`tableItem`), `priorityField` read as the priority
+//                       field a table shows (`tableItem`), `priorityField` read as the priority,
+//                       and a PR's review fields as a PR list's rows have them
 //   board · table       the board's result as above, its first 100 items with those fields too,
 //                       and `url`, the board's page with the filter
 
 import { boardTerm } from "./board-terms.js";
 import { DEFAULT_PRIORITIES, DEFAULT_PRIORITY_FIELD } from "./defaults.js";
 import { sourceOf } from "./filters.js";
-import { CUSTOMER_LABELS, ISSUE_COUNT, ISSUE_COUNT_FIRST, NO_MILESTONE_ISSUES, WORKSPACE_REPO } from "./queries.js";
+import {
+  CUSTOMER_LABELS,
+  ISSUE_COUNT,
+  ISSUE_COUNT_FIRST,
+  NO_MILESTONE_ISSUES,
+  REVIEW_ROUNDS,
+  WORKSPACE_REPO,
+} from "./queries.js";
+import { reviewFields } from "./re-review.js";
 import { matchesSearch, tokenize } from "./search-terms.js";
 import { TILE_ROWS_MAX, tileRows } from "./tile-layout.js";
 
@@ -974,7 +985,10 @@ const TABLE_SHARED = `
     assignees(first: 5) { nodes { login } }
     comments { totalCount }`;
 
-/** One issue or PR of a table, with its issue fields (Priority) and a PR's draft, review and checks. */
+/**
+ * One issue or PR of a table, with its issue fields (Priority) and a PR's draft, review, checks
+ * and review rounds (for its Re-review chip, with the document's `viewer { login }`).
+ */
 const TABLE_ITEM = `
   __typename
   ... on Issue {${TABLE_SHARED}
@@ -986,14 +1000,16 @@ const TABLE_ITEM = `
   ... on PullRequest {${TABLE_SHARED}
     isDraft reviewDecision
     commits(last: 1) { nodes { commit { statusCheckRollup { state } } } }
+    ${REVIEW_ROUNDS}
   }`;
 
 /**
- * A search's first 100 issues and PRs with every field a table shows. Variables: searchQuery.
- * (Its own document, beside queries.js's, so a Table view's fetch leaves the widgets' alone.)
+ * A search's first 100 issues and PRs with every field a table shows, and your login. Variables:
+ * searchQuery. (Its own document, beside queries.js's, so a Table view's fetch leaves the widgets' alone.)
  */
 const TABLE_SEARCH = `
 query($searchQuery: String!) {
+  viewer { login }
   search(type: ISSUE, query: $searchQuery, first: ${TABLE_ROWS}) {
     issueCount
     nodes { ${TABLE_ITEM} }
@@ -1002,7 +1018,7 @@ query($searchQuery: String!) {
 
 /**
  * The fields a table shows of a board's items, by their content's ids, with each one's value of
- * the board's priority field, and the board's page. Built per call: the ids are written into the
+ * the board's priority field, the board's page and your login. Built per call: the ids are written into the
  * document, as `gh api graphql -f` takes no lists. Variables: projectOwner, projectNumber, priorityField.
  * @param {string[]} ids The items' content ids (issues and PRs), at most 100.
  * @returns {string} The document.
@@ -1017,6 +1033,7 @@ function tableNodes(ids) {
     }`;
   return `
 query($projectOwner: String!, $projectNumber: Int!, $priorityField: String!) {
+  viewer { login }
   owner: repositoryOwner(login: $projectOwner) { ... on ProjectV2Owner { projectV2(number: $projectNumber) { url } } }
   nodes(ids: ${JSON.stringify(ids)}) {
     ${TABLE_ITEM}
@@ -1032,10 +1049,13 @@ query($projectOwner: String!, $projectNumber: Int!, $priorityField: String!) {
  * @param {string} priorityField The issue field read as the priority.
  * @param {{ owner: string, number: number } | null} [board] The board whose own field of that
  *   name is read when the issue field has no value.
+ * @param {string | null} [viewer] Your login: a PR also gets `viewer`, `reviewRequests` and
+ *   `lastReview`, which tell a re-review (re-review.js `reviewFields`).
  * @returns {object} `{ kind, repo, number, title, url, state, isDraft, reviewDecision, checks, type,
- *   priority, assignees, labels, milestone, author, createdAt, updatedAt, comments }`.
+ *   priority, assignees, labels, milestone, author, createdAt, updatedAt, comments }`, and a PR's
+ *   review fields.
  */
-export function tableItem(node, priorityField, board = null) {
+export function tableItem(node, priorityField, board = null, viewer = null) {
   const field = node.issueFieldValues?.nodes?.find((value) => value?.field?.name === priorityField)?.name;
   const onBoard = board
     ? node.projectItems?.nodes?.find(
@@ -1061,6 +1081,7 @@ export function tableItem(node, priorityField, board = null) {
     createdAt: node.createdAt ? Date.parse(node.createdAt) : null,
     updatedAt: node.updatedAt ? Date.parse(node.updatedAt) : null,
     comments: node.comments?.totalCount ?? null,
+    ...(node.timelineItems ? reviewFields(node, viewer) : {}),
   };
 }
 
@@ -1076,7 +1097,10 @@ export function tableItem(node, priorityField, board = null) {
 async function tableSearch(data, spec, query, empty) {
   if (empty) return { rows: [], count: 0 };
   const result = await data.graphql(TABLE_SEARCH, { searchQuery: withScope(query, spec.scope) });
-  const rows = result.search.nodes.filter((node) => node?.number).map((node) => tableItem(node, spec.priorityField));
+  const viewer = result.viewer?.login ?? null;
+  const rows = result.search.nodes
+    .filter((node) => node?.number)
+    .map((node) => tableItem(node, spec.priorityField, null, viewer));
   return { rows, count: result.search.issueCount };
 }
 
@@ -1109,9 +1133,10 @@ async function withTableFields(data, ws, board, priorityField) {
     priorityField,
   });
   const byId = new Map(ids.map((id, index) => [id, result.nodes?.[index]]));
+  const viewer = result.viewer?.login ?? null;
   const items = board.items.map((item) => {
     const node = byId.get(item.contentId);
-    return node?.number ? { ...item, ...tableItem(node, priorityField, ws.board), status: item.status } : item;
+    return node?.number ? { ...item, ...tableItem(node, priorityField, ws.board, viewer), status: item.status } : item;
   });
   return { ...board, items, url: boardPage(result.owner?.projectV2?.url ?? null, board.filter) };
 }

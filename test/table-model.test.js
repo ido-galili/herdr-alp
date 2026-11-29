@@ -6,6 +6,7 @@
 import assert from "node:assert/strict";
 import { registerHooks } from "node:module";
 import { describe, it } from "node:test";
+import { reReviewOf } from "../mods/alp/re-review.js";
 import { resolveSource, sourceKey } from "../mods/alp/sources.js";
 import {
   COLUMNS,
@@ -521,6 +522,7 @@ describe("loading a table, through data.js with gh stubbed", () => {
       [
         "search(type: ISSUE, query: $searchQuery, first: 100)",
         {
+          viewer: { login: "ana" },
           search: {
             issueCount: 240,
             nodes: [
@@ -533,6 +535,21 @@ describe("loading a table, through data.js with gh stubbed", () => {
                 isDraft: true,
                 reviewDecision: "APPROVED",
                 commits: { nodes: [{ commit: { statusCheckRollup: { state: "FAILURE" } } }] },
+                timelineItems: {
+                  nodes: [
+                    {
+                      __typename: "PullRequestReview",
+                      author: { login: "ana" },
+                      state: "APPROVED",
+                      submittedAt: "2026-01-02T00:00:00Z",
+                    },
+                    {
+                      __typename: "ReviewRequestedEvent",
+                      createdAt: "2026-01-03T00:00:00Z",
+                      requestedReviewer: { login: "ana" },
+                    },
+                  ],
+                },
               }),
             ],
           },
@@ -554,6 +571,8 @@ describe("loading a table, through data.js with gh stubbed", () => {
     assert.equal(pr.kind, "pr");
     assert.equal(pr.isDraft, true);
     assert.equal(pr.checks, "FAILURE");
+    assert.deepEqual(reReviewOf(pr), { requestedAt: Date.parse("2026-01-03T00:00:00Z"), lastReview: "APPROVED" });
+    assert.equal(reReviewOf(issue), null);
     assert.equal(globalThis.herdrStub.calls.length, 1);
   });
 
