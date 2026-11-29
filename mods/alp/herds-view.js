@@ -10,9 +10,7 @@ import { div, svg } from "gpui-kit";
 import { h_flex, v_flex } from "gpui-base";
 import { agents, panes, run, shared, spaces, theme } from "herdr";
 import { agentsByAge, herdsOf } from "./herds-data.js";
-import { Chip, Note, TextButton, formatTime } from "./ui.js";
-
-const SPINNER = "mods/workspace-chrome/spinner.svg";
+import { Chip, Note, StatusTile, TextButton, formatTime } from "./ui.js";
 
 /**
  * The marks for who is who in a herd, Alp's own line icons: the herdsman's crook, a cow for a
@@ -79,18 +77,9 @@ export function branchOf(session) {
   return session.branch ?? null;
 }
 
-/** The status mark, as the agents list draws it: spinner, Needs you, done dot, idle ring. */
+/** The status mark, as the agents list draws it: the status's still tile (see StatusTile). */
 export function StatusMark(t, status) {
-  if (status === "working") return svg(SPINNER).size(12).flex_none().text_color(t.working).spin(900);
-  if (status === "blocked") return Chip("Needs you", { color: t.blocked, fill: `${t.blocked}26` });
-  if (status === "done") return div().size(7).mx(2).flex_none().rounded(4).bg(t.done);
-  return div()
-    .size(7)
-    .mx(2)
-    .flex_none()
-    .rounded(4)
-    .border(1.5)
-    .border_color(t.idle ?? t.dim);
+  return StatusTile(t, status);
 }
 
 /**
@@ -260,8 +249,8 @@ function spaceAndBranch(session, live) {
 
 /**
  * A session's card, the one design both views draw: a stripe in its space's color down the left
- * edge; its status (a spinner while working, a dot when done), its name, then "Needs you" or
- * "idle", "bg" for a background session and the crook for a herdsman; below, its space and
+ * edge; its status tile (working, Needs you, done or idle), its name, then "bg" for a background
+ * session and the crook for a herdsman; below, its space and
  * branch. `z` scales it for the Map's zoom; under `compact` it shows the first line only. The
  * caller places it and adds what a press does.
  * @param {object} t The theme.
@@ -283,24 +272,8 @@ export function SessionCard(t, session, live, actions, options) {
   const outlined = hot || (blocked && canvas?.outlineBlocked);
   const ring = hot ? t.accent : t.blocked;
   const text = (size) => Math.max(8, size * z);
-  const lead =
-    status === "working"
-      ? svg(SPINNER).size(text(11)).flex_none().text_color(t.working).spin(900)
-      : status === "done"
-        ? div().size(text(7)).flex_none().rounded(text(4)).bg(t.done)
-        : null;
+  const lead = StatusTile(t, status, text(16));
   const trail = [
-    blocked
-      ? div()
-          .flex_none()
-          .px(Math.max(2, 4 * z))
-          .rounded(Math.max(2, 4 * z))
-          .bg(`${t.blocked}26`)
-          .text_size(text(11.5))
-          .text_color(t.blocked)
-          .child("Needs you")
-      : null,
-    status === "idle" ? div().flex_none().text_size(text(11.5)).text_color(t.dim).child("idle") : null,
     session.kind === "bg" ? BgTag(t, `${id}-bg`, z) : null,
     herdsman ? RoleIcon(t, `${id}-role`, "herdsman", t.accent, text(13)) : null,
   ].filter(Boolean);

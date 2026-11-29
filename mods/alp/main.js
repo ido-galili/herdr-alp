@@ -14,7 +14,7 @@
 // distinct source once (sources.js). The results are kept by source in cache.json, so Alp draws
 // at once when it opens.
 
-import { View, div, svg } from "gpui-kit";
+import { View, div, image, svg } from "gpui-kit";
 import { h_flex, v_flex, Popup, ScrollHandle } from "gpui-base";
 import {
   checking,
@@ -2198,7 +2198,7 @@ export default class AlpView extends View {
   }
 
   /**
-   * The header. In a view: "Alp", the views as underlined tabs, "Updated · Refresh" and
+   * The header. In a view: the llama and "Alp", the views as underlined tabs, "Updated · Refresh" and
    * Settings; a narrow tab drops their words before it cuts off a button. On Herds, Refresh reads
    * the sessions again; elsewhere it fetches from GitHub. With Settings in place: "Back to <view>"
    * and "Alp settings". The settings copy shows its title alone.
@@ -2258,7 +2258,9 @@ export default class AlpView extends View {
       .gap(18)
       .border_b_1()
       .border_color(t.border)
-      .child(title("Alp"))
+      .child(
+        h_flex().flex_none().items_center().gap(9).child(image(ICONS.llama).size(30).flex_none()).child(title("Alp")),
+      )
       .child(this.tabs(t, fit.viewNames))
       .child(div().flex_1())
       .child(
@@ -2927,33 +2929,35 @@ export default class AlpView extends View {
     const panel = this.editPanel(t, edit.draft);
     if (!panel) return null;
     const over = this.width < WIDE;
-    return v_flex()
-      .id("dash-pane")
-      .flex_none()
-      .w(Math.min(PANE_WIDTH, this.width / (Number(settings().zoom) || 1)))
-      .h_full()
-      .min_h(0)
-      // A card with the page's own 18 px margin on the right and at the bottom, so it lines up
-      // with the header and the grid instead of touching the tab's edge.
-      .border_1()
-      .rounded(10)
-      .overflow_hidden()
-      .border_color(t.border)
-      .bg(t.background)
-      .when(!over, (el) => el.mr(18).mb(18))
-      .when(over, (el) =>
-        el
-          .absolute()
-          .top(0)
-          .right(18)
-          .bottom(18)
-          .shadow_lg()
-          // A press or a scroll over the pane stays off the grid under it.
-          .on_mouse_down("left", (_event, cx) => cx.stop_propagation())
-          .on_scroll_wheel((_event, cx) => cx.stop_propagation()),
-      )
-      .on_key_down((event, cx) => this.editEscape(event, cx))
-      .child(panel);
+    return (
+      v_flex()
+        .id("dash-pane")
+        .flex_none()
+        .w(Math.min(PANE_WIDTH, this.width / (Number(settings().zoom) || 1)))
+        .h_full()
+        .min_h(0)
+        // A card with the page's own 18 px margin on the right and at the bottom, so it lines up
+        // with the header and the grid instead of touching the tab's edge.
+        .border_1()
+        .rounded(10)
+        .overflow_hidden()
+        .border_color(t.border)
+        .bg(t.background)
+        .when(!over, (el) => el.mr(18).mb(18))
+        .when(over, (el) =>
+          el
+            .absolute()
+            .top(0)
+            .right(18)
+            .bottom(18)
+            .shadow_lg()
+            // A press or a scroll over the pane stays off the grid under it.
+            .on_mouse_down("left", (_event, cx) => cx.stop_propagation())
+            .on_scroll_wheel((_event, cx) => cx.stop_propagation()),
+        )
+        .on_key_down((event, cx) => this.editEscape(event, cx))
+        .child(panel)
+    );
   }
 
   /**
