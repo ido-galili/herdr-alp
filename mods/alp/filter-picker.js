@@ -38,6 +38,21 @@ const matches = (query, text) =>
     .every((word) => folded(text).includes(word));
 
 /**
+ * The saved filter a source points at: its `filter` when it has no `kind`. An inline board source
+ * (`{ kind: "board", filter: "<the Board's text>" }`) points at none.
+ * @param {object | null | undefined} source A widget's or view's source.
+ * @returns {string | null} The filter's id.
+ */
+export const savedFilterId = (source) =>
+  source &&
+  typeof source === "object" &&
+  source.kind === undefined &&
+  typeof source.filter === "string" &&
+  source.filter
+    ? source.filter
+    : null;
+
+/**
  * The settings with a stored filter list in place, as `usedBy` and `removeFilter` read them.
  * @param {object} config The settings.
  * @param {object[]} stored The stored filters.
@@ -132,11 +147,11 @@ export function followedName(widget, stored) {
  * @returns {string}
  */
 export function fallbackName(widget, stored) {
-  const id = widget?.source?.filter;
+  const id = savedFilterId(widget?.source);
   const filter = id ? filterById(stored, id) : null;
   if (filter) return filter.name;
   const { name: _name, ...rest } = widget ?? {};
-  return widgetName(rest);
+  return widgetName(rest, allFilters(stored));
 }
 
 /**
@@ -148,7 +163,7 @@ export function fallbackName(widget, stored) {
  * @returns {{ label: string, kind: "filter" | "own" | "gone" | "none", filter?: object }}
  */
 export function sourceLabel(source, stored) {
-  if (source?.filter) {
+  if (savedFilterId(source)) {
     const filter = filterById(stored, source.filter);
     return filter ? { label: filter.name, kind: "filter", filter } : { label: "Pick a filter", kind: "gone" };
   }
@@ -177,11 +192,11 @@ export function usedByRows(config, entries, stored) {
       (each) => each?.id === entry.widgetId,
     );
     const name = entry.widgetName || (widget ? followedName(widget, stored) : entry.widgetId);
-    const scope = !entry.scope || entry.scope === "*" ? "All repos" : entry.scope;
+    const scope = entry.scopeName ?? (!entry.scope || entry.scope === "*" ? "All repos" : entry.scope);
     return {
       key: `${entry.viewId}/${entry.scope}/${entry.widgetId}`,
       line: `${entry.viewName} › ${scope} › ${name}`,
-      kind: TYPES[widget?.type]?.label ?? "Widget",
+      kind: TYPES[entry.type ?? widget?.type]?.label ?? "Widget",
     };
   });
 }

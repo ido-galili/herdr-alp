@@ -437,14 +437,22 @@ test("normalizeConfig gives the views and whether the file has them", () => {
   const none = normalizeConfig({});
   assert.deepEqual(none.views, STARTING_VIEWS);
   assert.equal(none.viewsSaved, false);
-  const saved = normalizeConfig({ views: SAVED });
+  // A file this Alp wrote (`filters` there: the searches' move is done) keeps its Table's search.
+  const saved = normalizeConfig({ views: SAVED, filters: [] });
   assert.deepEqual(saved.views, SAVED);
   assert.equal(saved.viewsSaved, true);
   assert.equal(normalizeConfig({ views: "junk" }).viewsSaved, false);
-  // The one-repo shape keeps `views` at the top level, not in its workspace.
-  const oneRepo = normalizeConfig({ repo: "o/r", views: SAVED });
+  // The one-repo shape keeps `views` and `filters` at the top level, not in its workspace.
+  const oneRepo = normalizeConfig({ repo: "o/r", views: SAVED, filters: [] });
   assert.deepEqual(oneRepo.views, SAVED);
   assert.equal("views" in oneRepo.workspaces[0], false);
+  assert.equal("filters" in oneRepo.workspaces[0], false);
+  // An older file's Table search moves into a filter of yours, named after the view.
+  const older = normalizeConfig({ views: SAVED });
+  assert.deepEqual(older.views[3].source, { filter: "f1" });
+  assert.deepEqual(older.filters, [
+    { id: "f1", name: "Bugs table", returns: "issues", query: "is:issue is:open type:Bug" },
+  ]);
 });
 
 test("a Settings save of a file without views doesn't write them", () => {
@@ -464,7 +472,7 @@ test("a Settings save of a file without views doesn't write them", () => {
 });
 
 test("a Settings save of a file with views keeps them, and a draft's views are saved", () => {
-  const loaded = normalizeConfig({ views: SAVED, dashboards: { t3m9: { "*": [widget("a")] } } });
+  const loaded = normalizeConfig({ views: SAVED, dashboards: { t3m9: { "*": [widget("a")] } }, filters: [] });
   const draft = JSON.parse(JSON.stringify(loaded));
   assert.deepEqual(draft.views, SAVED);
   assert.equal("viewsSaved" in draft, false);
@@ -481,19 +489,28 @@ test("a Settings save of a file with views keeps them, and a draft's views are s
 });
 
 test("withViews writes or removes the views, leaving the rest of the file", () => {
-  const raw = { account: { repos: "all" }, dashboards: { dashboard: { "*": [] } } };
+  const raw = { account: { repos: "all" }, dashboards: { dashboard: { "*": [] } }, filters: [] };
   const next = withViews(raw, SAVED);
   assert.deepEqual(next, { ...raw, views: SAVED });
   assert.notEqual(next.views, SAVED);
   assert.equal("views" in raw, false, "raw is not changed");
   assert.deepEqual(withViews(next, null), raw);
-  assert.deepEqual(withViews(null, SAVED), { views: SAVED });
+  // A Table view's own search, written to a file without `filters`, marks the move into
+  // filters done, so the next load leaves it on the view.
+  assert.deepEqual(withViews(null, SAVED), { views: SAVED, filters: [] });
+  assert.deepEqual(normalizeConfig(withViews(null, SAVED)).views, SAVED);
+  assert.deepEqual(withViews(null, STARTING_VIEWS), { views: STARTING_VIEWS }, "no search, no mark");
   const oneRepo = withViews({ repo: "o/r" }, SAVED);
   assert.deepEqual(normalizeConfig(oneRepo).views, SAVED);
 });
 
 test("withViewsAndDashboards writes a delete (and its Undo) in one go", () => {
-  const raw = { account: {}, views: SAVED, dashboards: { t3m9: { "*": [widget("a")] }, dashboard: { "*": [] } } };
+  const raw = {
+    account: {},
+    views: SAVED,
+    dashboards: { t3m9: { "*": [widget("a")] }, dashboard: { "*": [] } },
+    filters: [],
+  };
   const config = normalizeConfig(raw);
   const deleted = deleteView(config.views, "t3m9", config.dashboards);
   const next = withViewsAndDashboards(raw, deleted.views, deleted.dashboards);

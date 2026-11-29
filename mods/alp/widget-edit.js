@@ -7,8 +7,9 @@
 
 import { hasTerm, termOf, valuesOf } from "./search-terms.js";
 import { resolveSource } from "./sources.js";
-import { defaultFilterFor, filterById, filtersFor } from "./filters.js";
-import { ALL_REPOS, TYPES, canAdd, presetById } from "./widget-schema.js";
+import { filterById, filtersFor } from "./filters.js";
+import { savedFilterId } from "./filter-picker.js";
+import { ALL_REPOS, TYPES, canAdd, presetById, typeWidget } from "./widget-schema.js";
 
 /** How many columns a stored layout has. */
 const COLUMNS = 4;
@@ -193,36 +194,18 @@ export function emptySource(kind, scope) {
   }
 }
 
-/** The source a type starts with when it takes no filter: the default branches' checks, Next, and the rest's one. */
-const STARTING_SOURCES = {
-  action: { kind: "branches" },
-  milestone: { kind: "milestone" },
-  today: { kind: "focus" },
-  repoList: { kind: "repos" },
-};
-
-/** Show options a type starts with over its defaults: a Statistics card starts by board status. */
-const STARTING_SHOW = { statistics: { by: { kind: "status" } } };
-
 /**
- * The widget Add widget puts on the grid for a type, not placed yet (`x`, `y` 0, no `id`): its
- * type's Show defaults at its default size, with a source that works at once (DashFilters): the
- * type's starting filter (filters.js `defaultFilterFor`: a PR list and a Count card on Waiting for
- * your review, an Issue list and a Statistics card on Your issues, the latter by board status), an
- * Action process on the default branches' checks, a Milestone on Next; Today and a Repository
- * list have nothing to set. No name: it is called by its filter's until you rename it.
+ * The widget Add widget puts on the grid for a type, not placed yet (`x`, `y` 0, no `id`), at its
+ * default size with a source that works at once (DashFilters, widget-schema.js `typeWidget`): the
+ * type's starting filter (a PR list and a Count card on Waiting for your review, an Issue list
+ * and a Statistics card on Your issues, the latter by board status), an Action process on the
+ * default branches' checks, a Milestone on Next; Today and a Repository list have nothing to set.
+ * No name: it is called by its filter's until you rename it.
  * @param {string} type The type.
- * @returns {{ type: string, show: object, source: object, x: number, y: number, w: number, h: number }}
+ * @returns {{ type: string, source: object, show?: object, x: number, y: number, w: number, h: number }}
  * @throws {Error} For a type there is none of.
  */
-export function newWidget(type) {
-  const spec = TYPES[type];
-  if (!spec) throw new Error(`There is no widget type "${type}".`);
-  const filter = defaultFilterFor(type);
-  const source = filter ? { filter } : copy(STARTING_SOURCES[type] ?? emptySource(spec.sources[0], ALL_REPOS));
-  const show = { ...copy(spec.showDefaults), ...copy(STARTING_SHOW[type] ?? {}) };
-  return { type, show, source, x: 0, y: 0, ...spec.sizes.default };
-}
+export const newWidget = (type) => typeWidget(type);
 
 /**
  * Whether a widget just added should open its settings by itself: a widget that reads a
@@ -234,7 +217,7 @@ export function newWidget(type) {
  */
 export function needsSettings(widget, scope, config) {
   if (!widget?.source) return (TYPES[widget?.type]?.sources ?? []).some((kind) => SETTABLE.has(kind)) ? "source" : null;
-  if (widget.source.filter) return null;
+  if (savedFilterId(widget.source)) return null;
   const spec = resolveSource(widget, scope, config);
   if (spec?.missing === "workspace") return "workspace";
   if (spec?.missing === "source") return "source";
@@ -276,7 +259,7 @@ const takesSaved = (type, id, stored) => filtersFor(stored ?? [], type).some((fi
  */
 export function compatibleTypes(widget, layout = [], stored = []) {
   const kind = widget?.source?.kind;
-  const saved = widget?.source?.filter;
+  const saved = savedFilterId(widget?.source);
   const own = TYPES[widget?.type]?.sources ?? [];
   const others = (layout ?? []).filter((each) => each !== widget && (widget?.id == null || each?.id !== widget.id));
   return TYPE_ORDER.filter((type) => {
@@ -316,7 +299,9 @@ export function changeType(widget, type, stored = []) {
   if (!TYPES[type]) throw new Error(`There is no widget type "${type}".`);
   const next = { ...copy(widget), type, show: copy(TYPES[type].showDefaults), ...sizeFor(widget, type) };
   const source = next.source;
-  const keeps = source?.filter ? takesSaved(type, source.filter, stored) : TYPES[type].sources.includes(source?.kind);
+  const keeps = savedFilterId(source)
+    ? takesSaved(type, source.filter, stored)
+    : TYPES[type].sources.includes(source?.kind);
   if (source && !keeps) delete next.source;
   return next;
 }
@@ -346,7 +331,8 @@ export function withName(widget, name, stored = []) {
  * @returns {string}
  */
 export function defaultName(widget, stored = []) {
-  const filter = widget?.source?.filter ? filterById(stored ?? [], widget.source.filter) : null;
+  const saved = savedFilterId(widget?.source);
+  const filter = saved ? filterById(stored ?? [], saved) : null;
   return filter?.name ?? presetById(widget?.preset)?.name ?? TYPES[widget?.type]?.label ?? "Widget";
 }
 
@@ -358,7 +344,7 @@ export function defaultName(widget, stored = []) {
  */
 function tidySource(source) {
   if (!source || typeof source !== "object") return undefined;
-  if (typeof source.filter === "string") return { filter: source.filter };
+  if (savedFilterId(source)) return { filter: source.filter };
   const next = copy(source);
   if (typeof next.workspace === "string" && !next.workspace.trim()) delete next.workspace;
   if (typeof next.workspace === "string") next.workspace = next.workspace.trim();

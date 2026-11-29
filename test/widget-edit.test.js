@@ -91,7 +91,6 @@ test('"N here" counts a type on the layout and the summary says it', () => {
 test("Add puts a type on the grid with a filter or source that works at once", () => {
   assert.deepEqual(newWidget("prList"), {
     type: "prList",
-    show: TYPES.prList.showDefaults,
     source: { filter: "reviews" },
     x: 0,
     y: 0,

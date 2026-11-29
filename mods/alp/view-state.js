@@ -8,6 +8,7 @@
 
 import { DEFAULT_BOARD_VIEW } from "./defaults.js";
 import { sourceOf } from "./filters.js";
+import { savedFilterId } from "./filter-picker.js";
 import { STARTING_VIEWS, viewNamed } from "./views.js";
 import { shownColumns } from "./table-model.js";
 import { ALL_REPOS, OVERVIEW, defaultLayout, layoutFor, scopeKey } from "./widget-schema.js";
@@ -143,7 +144,7 @@ export const boardBase = (ws, config) => withBoardFilter(ws, startingBoardFilter
  */
 export function boardFor(view, config, shownName, draft = null) {
   const boards = (config?.workspaces ?? []).filter((ws) => ws.board);
-  const saved = view?.source?.filter ? sourceOf(view, config?.filters ?? []) : null;
+  const saved = savedFilterId(view?.source) ? sourceOf(view, config?.filters ?? []) : null;
   const own = saved?.kind === "board" ? { ...view?.boardView, query: saved.filter ?? "" } : view?.boardView;
   const named =
     typeof view?.workspace === "string" && view.workspace

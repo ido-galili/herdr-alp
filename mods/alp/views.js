@@ -8,8 +8,9 @@
 //
 //   { id, name, layout: "dashboard", switch }                  switch: a layout per workspace
 //   { id, name, layout: "board", workspace?, boardView?, source? }  boardView overrides the workspace's;
-//                                                               source { filter } picks a saved board filter
-//   { id, name, layout: "table", source?, columns?, sort? }    source as a widget's (sources.js), or { filter }
+//                                                               source { filter } names the saved board filter
+//                                                               boardView.query was copied from
+//   { id, name, layout: "table", source?, columns?, sort? }    source as a widget's: a filter or its own
 //   { id, name, layout: "herds", herds?: { mode?, spaces? } }
 //
 // Any other field a view has (from a newer Alp, say) is kept as it is.
@@ -122,11 +123,12 @@ function normalizeView(entry) {
   }
   if (layout === "table") {
     const source = view.source;
+    // A saved filter (filters.js), a search of its own, or a board's items.
     const known =
       plain(source) &&
-      ((source.kind === "search" && typeof source.query === "string") ||
-        (source.kind === "board" && typeof source.workspace === "string") ||
-        (typeof source.filter === "string" && source.filter.length > 0));
+      ((source.kind === undefined && typeof source.filter === "string" && source.filter.length > 0) ||
+        (source.kind === "search" && typeof source.query === "string") ||
+        (source.kind === "board" && typeof source.workspace === "string"));
     if (!known) delete view.source;
     if (Array.isArray(view.columns)) {
       const ids = view.columns.filter((column) => typeof column === "string" && column && column !== "title");

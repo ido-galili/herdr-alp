@@ -42,9 +42,7 @@
           "type": "statistics",
           "preset": "openBugs",
           "source": {
-            "kind": "search",
-            "query": "is:issue is:open type:Bug",
-            "where": "workspace"
+            "filter": "openBugs"
           },
           "show": {
             "by": {
@@ -63,9 +61,7 @@
           "type": "count",
           "preset": "triage",
           "source": {
-            "kind": "search",
-            "query": "is:issue is:open type:Bug label:triage",
-            "where": "workspace"
+            "filter": "f1"
           },
           "show": {
             "line": "waiting for triage"
@@ -80,10 +76,7 @@
           "type": "count",
           "preset": "customer",
           "source": {
-            "kind": "search",
-            "query": "is:issue is:open",
-            "where": "workspace",
-            "labelMatch": "customer"
+            "filter": "customer"
           },
           "x": 2,
           "y": 0,
@@ -146,8 +139,7 @@
           "type": "issueList",
           "preset": "inFlight",
           "source": {
-            "kind": "board",
-            "filter": "milestone:@next"
+            "filter": "inFlight"
           },
           "show": {
             "rows": ["faces", "pr", "since"],
@@ -165,9 +157,7 @@
           "type": "issueList",
           "preset": "mine",
           "source": {
-            "kind": "search",
-            "query": "is:issue is:open assignee:@me sort:updated-desc",
-            "where": "workspace"
+            "filter": "mine"
           },
           "show": {
             "hideGroups": ["Backlog", "Done", "On Hold"]
@@ -184,9 +174,7 @@
           "type": "statistics",
           "preset": "openBugs",
           "source": {
-            "kind": "search",
-            "query": "is:issue is:open type:Bug",
-            "where": "workspace"
+            "filter": "openBugs"
           },
           "x": 0,
           "y": 0,
@@ -199,10 +187,7 @@
           "preset": "customer",
           "name": "Escalations",
           "source": {
-            "kind": "search",
-            "query": "is:issue is:open",
-            "where": "workspace",
-            "labelMatch": "escalation"
+            "filter": "f2"
           },
           "show": {
             "redAbove": 0
@@ -217,9 +202,7 @@
           "type": "prList",
           "preset": "myPrs",
           "source": {
-            "kind": "search",
-            "query": "is:pr is:open author:@me draft:false",
-            "where": "workspace"
+            "filter": "f3"
           },
           "x": 0,
           "y": 1,
@@ -293,14 +276,42 @@
       "name": "Bugs table",
       "layout": "table",
       "source": {
-        "kind": "search",
-        "query": "is:issue is:open type:Bug"
+        "filter": "f4"
       },
       "columns": ["title", "repo", "priority", "assignees", "labels", "updated"],
       "sort": {
         "by": "priority",
         "dir": "asc"
       }
+    }
+  ],
+  "filters": [
+    {
+      "id": "f1",
+      "name": "Triage bugs",
+      "returns": "issues",
+      "query": "is:issue is:open type:Bug label:triage",
+      "where": "workspace"
+    },
+    {
+      "id": "f2",
+      "name": "Escalations",
+      "returns": "issues",
+      "query": "is:issue is:open",
+      "where": "workspace",
+      "labelMatch": "escalation"
+    },
+    {
+      "id": "f3",
+      "name": "Your open PRs · side-project",
+      "returns": "prs",
+      "query": "is:pr is:open author:@me draft:false"
+    },
+    {
+      "id": "f4",
+      "name": "Bugs table",
+      "returns": "issues",
+      "query": "is:issue is:open type:Bug"
     }
   ]
 }

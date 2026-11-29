@@ -8,6 +8,22 @@
 
 import { DRAG_SLOP } from "./dashboard-drag.js";
 
+/**
+ * The saved filter a view's source points at: its `filter` when it has no `kind` (an inline board
+ * source's `filter` is the Board's text). As filter-picker.js's, kept here so this model loads
+ * without Herdr.
+ * @param {object | null | undefined} source The source.
+ * @returns {string | null} The filter's id.
+ */
+const savedFilterId = (source) =>
+  source &&
+  typeof source === "object" &&
+  source.kind === undefined &&
+  typeof source.filter === "string" &&
+  source.filter
+    ? source.filter
+    : null;
+
 /** The four layouts in the order the panel shows them, with their words and icons. */
 export const LAYOUT_INFO = {
   dashboard: { label: "Dashboard", blurb: "Widgets on a grid", icon: "mods/alp/view-overview.svg" },
@@ -406,7 +422,7 @@ export function draftView(draft) {
   if (view.layout === "board") {
     if (!view.workspace) delete view.workspace;
     // A Board view's source is only ever a saved board filter (`{ filter }`).
-    if (view.source?.filter) view.source = { filter: view.source.filter };
+    if (savedFilterId(view.source)) view.source = { filter: view.source.filter };
     else delete view.source;
     const boardView = view.boardView;
     if (boardView) {
@@ -419,7 +435,7 @@ export function draftView(draft) {
   }
   if (view.layout === "table") {
     const source = tableSource(view);
-    view.source = source.filter
+    view.source = savedFilterId(source)
       ? { filter: source.filter }
       : source.kind === "board"
         ? { ...source, filter: String(source.filter ?? "").trim() }

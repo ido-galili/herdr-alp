@@ -1,7 +1,10 @@
 // The custom dashboards' data, loaded by source. No UI.
 //
-// A widget names a source (a search, a board filter, a workflow, ...). `resolveSource` turns it
-// into a concrete fetch spec for the scope on show: `{workspace}` and `{milestone}` filled, Where
+// A widget names a source (a saved filter, a search, a board filter, a workflow, ...). A saved
+// filter (`{ filter: id }`, filters.js) stands for the search or board filter it holds, and
+// resolves exactly as that inline source would, so a widget on a filter and one with the same
+// search of its own share a fetch. `resolveSource` turns it into a concrete fetch spec for the
+// scope on show: `{workspace}` and `{milestone}` filled, Where
 // applied, the account's picked repositories kept. Equal specs share one key (`sourceKey`), so a
 // search two widgets use is fetched once. `fetchOrder` puts the shown layout's specs first and
 // every other layout's after (D6), and `loadSpecs` fetches them a few at a time, reporting each as
@@ -41,6 +44,7 @@
 
 import { boardTerm } from "./board-terms.js";
 import { DEFAULT_PRIORITIES, DEFAULT_PRIORITY_FIELD } from "./defaults.js";
+import { sourceOf } from "./filters.js";
 import { CUSTOMER_LABELS, ISSUE_COUNT, ISSUE_COUNT_FIRST, NO_MILESTONE_ISSUES, WORKSPACE_REPO } from "./queries.js";
 import { matchesSearch, tokenize } from "./search-terms.js";
 import { TILE_ROWS_MAX, tileRows } from "./tile-layout.js";
@@ -357,8 +361,9 @@ function resolveWorkflow(widget, source, shown, config) {
 }
 
 /**
- * The concrete fetch spec for a widget's source on a layout: `{workspace}` and `{milestone}` filled,
- * Where applied. `@me` is left as written: GitHub reads it in searches and board filters alike, so
+ * The concrete fetch spec for a widget's source on a layout: a saved filter first read as the
+ * inline source it stands for (filters.js `sourceOf`, from `config.filters`), then `{workspace}`
+ * and `{milestone}` filled, Where applied. `@me` is left as written: GitHub reads it in searches and board filters alike, so
  * the key stays the same before and after the login is known. A `{milestone}` whose workspace's
  * next milestone isn't known yet stays in the spec with the repository to look it up in (`repo`),
  * and `loadOne` fills it.
@@ -369,13 +374,15 @@ function resolveWorkflow(widget, source, shown, config) {
  * @param {{ next?: Record<string, string | null>, repos?: Record<string, string[]> }} [known] What the
  *   loaded data says (`knownFromModel`): each workspace's next milestone, and a board-only
  *   workspace's repositories.
- * @returns {object} The spec (`{ kind, ... }`), or `{ missing, message }`: "workspace" (pick one,
- *   or the named one is gone), "source" (none set, or it can't feed this type), "repo" or "board"
- *   (the workspace has none).
+ * @returns {object} The spec (`{ kind, ... }`), or `{ missing, message }`: "filter" (its filter
+ *   was removed, or returns what the widget can't draw), "workspace" (pick one, or the named one
+ *   is gone), "source" (none set, or it can't feed this type), "repo" or "board" (the workspace
+ *   has none).
  */
 export function resolveSource(widget, scope, config, known = {}) {
-  const source = widget?.source;
+  const source = sourceOf(widget, config?.filters);
   if (!source || typeof source !== "object") return missing("source", "Set a search in its settings.");
+  if (source.missing) return source;
   const shown = shownWorkspace(scope, config);
   switch (source.kind) {
     case "search":

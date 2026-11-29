@@ -28,7 +28,7 @@ import { div, svg } from "gpui-kit";
 import { h_flex, v_flex, Input, InputState, Popup } from "gpui-base";
 import { spaces as herdrSpaces, theme } from "herdr";
 import { filterFromSource, newFilterId, saveFilter } from "./filters.js";
-import { pickerGroups, sourceLabel } from "./filter-picker.js";
+import { pickerGroups, savedFilterId, sourceLabel } from "./filter-picker.js";
 import { ICONS, IconButton, Toggle, pressOnKey, warningColor } from "./ui.js";
 import { FilterMenu, FilterTrigger, SaveChoice } from "./widget-panels.js";
 import {
@@ -522,7 +522,7 @@ export class ViewPanel {
   filterLabel() {
     const draft = this.draft;
     if (draft.layout === "board") {
-      if (draft.source?.filter) return sourceLabel(draft.source, this.stored);
+      if (savedFilterId(draft.source)) return sourceLabel(draft.source, this.stored);
       if (String(draft.boardView?.query ?? "").trim()) return { label: "Own filter", kind: "own" };
       return { label: "The workspace's own", kind: "default" };
     }
@@ -536,9 +536,10 @@ export class ViewPanel {
    */
   pickFilter(id) {
     const draft = { ...this.draft, source: { filter: id } };
-    if (draft.layout === "board" && draft.boardView) {
-      const { query: _query, ...rest } = draft.boardView;
-      draft.boardView = rest;
+    // A Board view keeps the filter's board text in `boardView.query` too, which the Board reads.
+    if (draft.layout === "board") {
+      const saved = sourceLabel(draft.source, this.stored).filter;
+      draft.boardView = { ...draft.boardView, query: saved?.board?.filter ?? "" };
     }
     this.draft = draft;
     this.making = null;
@@ -555,7 +556,7 @@ export class ViewPanel {
    */
   ownSource(making) {
     const draft = { ...this.draft };
-    const saved = draft.source?.filter ? sourceLabel(draft.source, this.stored).filter : null;
+    const saved = savedFilterId(draft.source) ? sourceLabel(draft.source, this.stored).filter : null;
     if (draft.layout === "board") {
       delete draft.source;
       const query = saved?.board?.filter ?? draft.boardView?.query ?? "";
@@ -569,7 +570,8 @@ export class ViewPanel {
               filter: saved.board?.filter ?? "",
             }
           : { kind: "search", query: saved.query ?? "" };
-    } else if (!draft.source || draft.source.filter) draft.source = { kind: "search", query: "is:issue is:open" };
+    } else if (!draft.source || savedFilterId(draft.source))
+      draft.source = { kind: "search", query: "is:issue is:open" };
     this.draft = draft;
     this.making = making ? { mode: "save" } : null;
     this.newName = "";
@@ -594,7 +596,8 @@ export class ViewPanel {
             filter: draft.boardView?.query ?? "",
           }
         : tableSource(draft);
-    const base = filterFromSource(inline, this.newName.trim());
+    const base = filterFromSource(inline, this.newName.trim(), draft.layout);
+    if (!base) return;
     const id = base.id ?? newFilterId(this.stored);
     const stored = saveFilter(this.stored, { ...base, id });
     this.stored = stored;
@@ -731,7 +734,7 @@ export class ViewPanel {
             type: board ? "board" : "table",
             config: this.config,
             query: this.find,
-            current: draft.source?.filter ?? null,
+            current: savedFilterId(draft.source),
           }),
           find: this.text(t, id, "find"),
           onPick: (filterId, cx) => {

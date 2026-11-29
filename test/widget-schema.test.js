@@ -20,6 +20,7 @@ registerHooks({
 const { WIDGET_TYPES, normalizeConfig, normalizeDashboards, withDashboardLayout } =
   await import("../mods/alp/config.js");
 const { DEFAULT_QUERIES } = await import("../mods/alp/defaults.js");
+const { sourceOf } = await import("../mods/alp/filters.js");
 await import("../mods/alp/config.js");
 const {
   ALL_REPOS,
@@ -32,7 +33,9 @@ const {
   newWidgetId,
   presetById,
   presetWidget,
+  presetFilter,
   showOf,
+  typeWidget,
   validateWidget,
   widgetName,
 } = await import("../mods/alp/widget-schema.js");
@@ -169,8 +172,16 @@ test("All repos: the default layout is today's Overview", () => {
     mine: [2, 4, 2, 5],
     repos: [0, 9, 4, 3],
   });
-  // Your lists read every repo in scope, as the account searches do.
-  assert.equal(layout.find((w) => w.id === "reviews").source.where, "all");
+  // Your lists are on Alp's filters, which follow the view: every repo in scope here. With
+  // `inline` (migrate.js) they carry the preset's search, Where and all.
+  assert.deepEqual(layout.find((w) => w.id === "reviews").source, { filter: "reviews" });
+  const inline = defaultLayout(ALL_REPOS, config, { inline: true });
+  assert.equal(inline.find((w) => w.id === "reviews").source.where, "all");
+  assert.deepEqual(
+    inline.map((w) => [w.id, w.x, w.y, w.w, w.h]),
+    layout.map((w) => [w.id, w.x, w.y, w.w, w.h]),
+    "the same places",
+  );
   // Today is on no default layout.
   assert.ok(!layout.some((w) => w.type === "today"));
 });
@@ -192,9 +203,12 @@ test("a workspace with a repository, a board and a nightly: its tiles, then the 
     myPrs: [0, 8, 2, 3],
     mine: [2, 8, 2, 5],
   });
-  // Your lists are narrowed to the workspace, as narrowAccount does.
+  // Your lists are on Alp's filters; inline, they are narrowed to the workspace, as narrowAccount does.
   for (const id of ["reviews", "myPrs", "mine"])
-    assert.equal(layout.find((w) => w.id === id).source.where, "workspace");
+    assert.deepEqual(layout.find((w) => w.id === id).source, { filter: id });
+  const inline = defaultLayout(config.workspaces[0], config, { nightly: true, inline: true });
+  for (const id of ["reviews", "myPrs", "mine"])
+    assert.equal(inline.find((w) => w.id === id).source.where, "workspace");
   // The same layout by the workspace's name; without a nightly asked for, none.
   assert.deepEqual(defaultLayout("Full", config, { nightly: true }), layout);
   assert.ok(!defaultLayout("Full", config).some((w) => w.id === "nightly"));
@@ -237,20 +251,31 @@ test("narrow follows today's narrow Overview: the widgets in reading order are t
   assert.deepEqual(readingOrder(defaultLayout(config.workspaces[2], config)), DRAWN.boardOnly.flat());
 });
 
-test("the presets give Alp's built-in searches", () => {
+test("the default layouts' widgets are on Alp's filters, which give the built-in searches", () => {
   const config = settings();
   const all = Object.fromEntries(defaultLayout(ALL_REPOS, config).map((w) => [w.id, w]));
-  assert.equal(all.reviews.source.query, DEFAULT_QUERIES.review);
-  assert.equal(all.myPrs.source.query, DEFAULT_QUERIES.myPrs);
-  assert.equal(all.mine.source.query, DEFAULT_QUERIES.mine);
-  assert.equal(all.yourFailingPrs.source.query, `${DEFAULT_QUERIES.myPrs} status:failure`);
+  /** A widget's source as it resolves against these settings' filters. */
+  const src = (widget) => sourceOf(widget, config.filters);
+  assert.equal(src(all.reviews).query, DEFAULT_QUERIES.review);
+  assert.equal(src(all.myPrs).query, DEFAULT_QUERIES.myPrs);
+  assert.equal(src(all.mine).query, DEFAULT_QUERIES.mine);
+  assert.equal(src(all.yourFailingPrs).query, `${DEFAULT_QUERIES.myPrs} status:failure`);
   const ws = Object.fromEntries(defaultLayout(config.workspaces[0], config, { nightly: true }).map((w) => [w.id, w]));
-  assert.equal(ws.openBugs.source.query, "is:issue is:open type:Bug");
+  assert.equal(src(ws.openBugs).query, "is:issue is:open type:Bug");
   assert.deepEqual(ws.openBugs.show.by, { kind: "field", field: "Priority" });
   assert.deepEqual(ws.openBugs.show.values, ["Blocker", "Critical", "Major", "Minor"]);
-  assert.equal(ws.triage.source.query, "is:issue is:open label:triage");
-  assert.equal(ws.customer.source.labelMatch, "customer");
-  assert.equal(ws.inFlight.source.filter, "milestone:@next");
+  assert.equal(src(ws.triage).query, "is:issue is:open label:triage");
+  assert.equal(src(ws.customer).labelMatch, "customer");
+  assert.equal(src(ws.inFlight).filter, "milestone:@next");
+  // Each preset's own search is its filter's, word for word.
+  for (const widget of [...Object.values(all), ...Object.values(ws)]) {
+    const id = presetFilter(widget.preset);
+    if (!id) continue;
+    const own = presetWidget(widget.preset, config, widget.id in all ? null : config.workspaces[0]).source;
+    const resolved = src(widget);
+    assert.equal(resolved.query ?? resolved.filter, own.query ?? own.filter, widget.id);
+    assert.equal(resolved.labelMatch, own.labelMatch, widget.id);
+  }
   assert.deepEqual(ws.inFlight.show.statuses, ["In Progress", "In Review"]);
   assert.deepEqual(ws.inFlight.show.excludeTypes, []);
   assert.equal(ws.inFlight.show.sort, "inStatus");
@@ -411,7 +436,16 @@ test("normalizeConfig: dashboards default to {} and are carried, in either file 
   assert.equal(oneRepo.workspaces[0].dashboards, undefined, "not read as a workspace key");
   // The rest of the settings are as before.
   const { dashboards: _dashboards, ...rest } = normalizeConfig({ account: { repos: ["a/b"] } });
-  assert.deepEqual(Object.keys(rest), ["account", "workspaces", "files", "views", "viewsSaved", "toJSON"]);
+  assert.deepEqual(Object.keys(rest), [
+    "account",
+    "workspaces",
+    "files",
+    "views",
+    "viewsSaved",
+    "filters",
+    "filtersSaved",
+    "toJSON",
+  ]);
 });
 
 test("withDashboardLayout writes a layout that layoutFor reads back, and null goes back to the default", () => {
@@ -472,4 +506,57 @@ test("layoutFor shows one Today, and another view without a layout is empty", ()
     ["t1"],
   );
   assert.deepEqual(layoutFor(config, "my-view", ALL_REPOS), []);
+});
+
+test("each type starts on its default filter, or a source of its own", () => {
+  const starts = Object.fromEntries(
+    Object.keys(TYPES).map((type) => [type, TYPES[type].defaultFilter ?? TYPES[type].defaultSource.kind]),
+  );
+  assert.deepEqual(starts, {
+    prList: "reviews",
+    issueList: "mine",
+    count: "reviews",
+    statistics: "mine",
+    action: "branches",
+    milestone: "milestone",
+    today: "focus",
+    repoList: "repos",
+  });
+  for (const type of ["action", "milestone", "today", "repoList"]) assert.deepEqual(TYPES[type].filters, []);
+  const stats = typeWidget("statistics");
+  assert.deepEqual(stats, {
+    type: "statistics",
+    source: { filter: "mine" },
+    show: { by: { kind: "status" } },
+    x: 0,
+    y: 0,
+    w: 1,
+    h: 1,
+  });
+  assert.deepEqual(typeWidget("milestone").source, { kind: "milestone" });
+  assert.equal(typeWidget("prList").show, undefined);
+  assert.throws(() => typeWidget("chart"), /no widget type/);
+  // Every type's widget validates as it is.
+  for (const type of Object.keys(TYPES)) {
+    const widget = { id: "w1", ...typeWidget(type) };
+    assert.deepEqual(validateWidget(widget), widget, type);
+  }
+});
+
+test("validateWidget keeps a filter source on a type that takes filters, and only there", () => {
+  const at = { x: 0, y: 0, w: 2, h: 3 };
+  assert.deepEqual(validateWidget({ id: "a", type: "prList", source: { filter: "f3k9" }, ...at }).source, {
+    filter: "f3k9",
+  });
+  assert.equal(validateWidget({ id: "a", type: "milestone", source: { filter: "mine" }, ...at }).source, undefined);
+  assert.equal(validateWidget({ id: "a", type: "prList", source: { filter: "" }, ...at }).source, undefined);
+});
+
+test("a widget on a filter is called by the filter's name until it is renamed", () => {
+  const filters = [{ id: "reviews", name: "Reviews for me" }];
+  const widget = { type: "count", preset: "reviewCount", source: { filter: "reviews" } };
+  assert.equal(widgetName(widget, filters), "Reviews for me");
+  assert.equal(widgetName(widget), "Review requests", "without the filters, the preset's name");
+  assert.equal(widgetName({ ...widget, name: "Mine" }, filters), "Mine");
+  assert.equal(widgetName({ type: "count", source: { filter: "gone" } }, filters), "Count card");
 });

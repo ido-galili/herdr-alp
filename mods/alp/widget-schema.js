@@ -1,13 +1,19 @@
-// The custom dashboards' widgets, as data: the eight widget types (their sizes, the sources they
-// take, and their own "Show" options), the presets (the Overview's first cards, and a few new
-// ones, each a type with its source filled in from Alp's built-in searches, defaults.js), and the
-// default layouts. No UI.
+// The custom dashboards' widgets, as data: the eight widget types (their sizes, the filters or
+// sources they take, what a new one starts on, and their own "Show" options), the presets (the
+// Overview's first cards, which the default layouts are made of), and the default layouts. No UI.
 //
 // A stored widget is `{ id, type, preset?, name?, source?, show?, x, y, w, h }` (see
-// `validateWidget`). Each widget carries its own search and Show options: a workspace holds only
-// its repository, board and fields, which the presets read (the board's statuses, the priority
-// field). A file from before that kept the searches in the settings: migrate.js moves them into
-// the widgets when it loads.
+// `validateWidget`). A list, count or statistics widget's source is usually a saved filter,
+// `{ filter: "<id>" }` (filters.js), else a search of its own ("Use only here"); an Action
+// process, a Milestone, Today and a Repository list keep a source of their own. The Show options
+// are the widget's. A workspace holds only its repository, board and fields, which the presets
+// read (the board's statuses, the priority field). A file from before that kept the searches in
+// the settings: migrate.js moves them into the widgets, then into filters, when it loads.
+//
+// The presets are internal now: Add widget offers the eight types, each starting on its
+// `defaultFilter` or `defaultSource` (`typeWidget`). The default layouts are still laid out from
+// them (`defaultLayout`, each widget on the built-in filter its preset searched, `presetFilter`),
+// and migrate.js reads them to move an older file's searches.
 
 import {
   DEFAULT_FEATURE_TYPES,
@@ -46,9 +52,13 @@ const size = (w, h) => ({ w, h });
 const sizes = (min, max, fallback) => ({ min: size(...min), max: size(...max), default: size(...fallback) });
 
 /**
- * The eight widget types (config.js's WIDGET_TYPES, in that order), by type: the label Add widget shows (and a widget with no name of its
- * own and no preset is called), its size limits, the source kinds it takes, and its own "Show"
- * options with their defaults (DashTypes, "Each type's own settings"):
+ * The eight widget types (config.js's WIDGET_TYPES, in that order), by type: the label Add widget
+ * shows (and a widget with no name of its own, no filter and no preset is called), its size
+ * limits, the kinds of filter it can draw (`filters`: "prs", "issues", "items", filters.js), the
+ * inline source kinds it takes, what a new one starts on (`defaultFilter`, a built-in filter's
+ * id, or `defaultSource` for a type that takes no filter; `defaultShow` on top of the Show
+ * defaults), and its own "Show" options with their defaults (DashTypes, "Each type's own
+ * settings"):
  *
  * - prList: `columns` (review, checks, author, repo, age), `sort` (updated, oldest, created),
  *   `rowAction` ("review" or null), `oldAfterDays` (the age turns orange after it).
@@ -80,6 +90,8 @@ export const TYPES = {
   prList: {
     label: "PR list",
     sizes: sizes([2, 2], [4, 6], [2, 3]),
+    filters: ["prs"],
+    defaultFilter: "reviews",
     sources: ["search"],
     showDefaults: {
       columns: ["review", "checks", "author", "repo", "age"],
@@ -91,6 +103,8 @@ export const TYPES = {
   issueList: {
     label: "Issue list",
     sizes: sizes([2, 2], [4, 6], [2, 3]),
+    filters: ["issues", "items"],
+    defaultFilter: "mine",
     sources: ["search", "board"],
     showDefaults: {
       groupBy: "status",
@@ -105,24 +119,34 @@ export const TYPES = {
   count: {
     label: "Count card",
     sizes: sizes([1, 1], [2, 6], [1, 1]),
+    filters: ["prs", "issues"],
+    defaultFilter: "reviews",
     sources: ["search"],
     showDefaults: { line: null, wide: "oldest", redAbove: null },
   },
   statistics: {
     label: "Statistics card",
     sizes: sizes([1, 1], [2, 6], [1, 1]),
+    filters: ["prs", "issues", "items"],
+    defaultFilter: "mine",
+    defaultShow: { by: { kind: "status" } },
     sources: ["search", "board"],
     showDefaults: { by: null, values: null, order: "field", redWhen: [] },
   },
   action: {
     label: "Action process",
     sizes: sizes([1, 1], [2, 6], [1, 1]),
+    filters: [],
+    defaultSource: { kind: "branches" },
     sources: ["workflow", "branches"],
     showDefaults: { runs: 10 },
   },
   milestone: {
     label: "Milestone",
     sizes: sizes([2, 2], [4, 6], [2, 3]),
+    filters: [],
+    // No `pick` is Next, which moves on by itself.
+    defaultSource: { kind: "milestone" },
     sources: ["milestone"],
     showDefaults: {
       groupBy: "status",
@@ -136,12 +160,16 @@ export const TYPES = {
   today: {
     label: "Today",
     sizes: sizes([2, 2], [4, 4], [4, 2]),
+    filters: [],
+    defaultSource: { kind: "focus" },
     sources: ["focus"],
     showDefaults: { sections: ["todos", "prs", "issues"], done: "untilTomorrow" },
   },
   repoList: {
     label: "Repository list",
     sizes: sizes([2, 2], [4, 6], [4, 3]),
+    filters: [],
+    defaultSource: { kind: "repos" },
     sources: ["repos"],
     showDefaults: { columns: ["issues", "prs", "checks", "pushed", "local"], activeOnly: false },
   },
@@ -210,8 +238,9 @@ function preset({ id, type, name, size: [w, h], needs = null, source, show = () 
 }
 
 /**
- * Every preset, by type in Add widget's order: the Overview's first cards (their built-in
- * searches), the two halves Red checks splits into, and the new ones the design adds.
+ * Every preset, by type: the Overview's first cards (their built-in searches), the two halves Red
+ * checks splits into, and the ones package 16 added. Add widget no longer lists them; the default
+ * layouts and migrate.js read them (see the file's header).
  */
 export const PRESETS = [
   // PR list
@@ -242,7 +271,7 @@ export const PRESETS = [
     type: "prList",
     name: "Waiting on CI",
     size: [2, 3],
-    source: (config, ws) => search("is:pr is:open author:@me status:pending sort:updated-desc", accountWhere(ws)),
+    source: (config, ws) => search(DEFAULT_SEARCHES.waitingOnCi, accountWhere(ws)),
   }),
   // Issue list
   preset({
@@ -275,7 +304,7 @@ export const PRESETS = [
     name: "Unassigned in the milestone",
     size: [2, 3],
     needs: "repo",
-    source: () => search("is:issue is:open no:assignee milestone:{milestone}", "workspace"),
+    source: () => search(DEFAULT_SEARCHES.unassigned, "workspace"),
     show: () => ({ groupBy: null }),
   }),
   // Count card
@@ -304,7 +333,7 @@ export const PRESETS = [
     name: "Your failing PRs",
     size: [1, 1],
     // Red checks counted your PRs (the Your open PRs search) whose checks fail.
-    source: (config, ws) => search(`${DEFAULT_QUERIES.myPrs} status:failure`, accountWhere(ws)),
+    source: (config, ws) => search(DEFAULT_SEARCHES.failingPrs, accountWhere(ws)),
     show: () => ({ line: "with failing checks", redAbove: 0 }),
   }),
   preset({
@@ -432,15 +461,80 @@ const PRESET_BY_ID = new Map(PRESETS.map((each) => [each.id, each]));
 export const presetById = (id) => PRESET_BY_ID.get(id) ?? null;
 
 /**
- * What a widget is called: the name you gave it, else its preset's name, else its type's label.
- * @param {{ type: string, preset?: string, name?: string }} widget The widget.
+ * Each preset's built-in filter (filters.js `BUILTIN_FILTERS`): the one whose search its source
+ * has. A preset of a type that takes no filter (an Action process, a Milestone, Today, Repos) has
+ * none.
+ */
+const PRESET_FILTERS = Object.freeze({
+  reviews: "reviews",
+  reviewCount: "reviews",
+  myPrs: "myPrs",
+  myPrsCount: "myPrs",
+  myPrsByDecision: "myPrs",
+  yourFailingPrs: "failingPrs",
+  waitingOnCi: "waitingOnCi",
+  openPrs: "openPrs",
+  mine: "mine",
+  mineCount: "mine",
+  mineByStatus: "mine",
+  triage: "triage",
+  customer: "customer",
+  openBugs: "openBugs",
+  unassigned: "unassigned",
+  inFlight: "inFlight",
+});
+
+/**
+ * The built-in filter a preset searched.
+ * @param {string | undefined} id The preset's id.
+ * @returns {string | null} The filter's id, or null for a preset with a source of its own (or none).
+ */
+export const presetFilter = (id) =>
+  typeof id === "string" && Object.hasOwn(PRESET_FILTERS, id) ? PRESET_FILTERS[id] : null;
+
+/**
+ * What a widget is called: the name you gave it, else (with the filters given) the name of the
+ * filter it is on, else its preset's name, else its type's label. The name follows the filter
+ * until you rename the widget.
+ * @param {{ type: string, preset?: string, name?: string, source?: object }} widget The widget.
+ * @param {Array<{ id: string, name: string }>} [filters] Every filter (filters.js `allFilters`).
  * @returns {string} The name.
  */
-export function widgetName(widget) {
+export function widgetName(widget, filters) {
   const own = typeof widget?.name === "string" ? widget.name.trim() : "";
+  const id = widget?.source?.filter;
+  const filtered =
+    typeof id === "string" && Array.isArray(filters) ? filters.find((each) => each?.id === id)?.name : null;
   return (
-    own || presetById(widget?.preset)?.name || (isType(widget?.type) ? TYPES[widget.type].label : null) || "Widget"
+    own ||
+    filtered ||
+    presetById(widget?.preset)?.name ||
+    (isType(widget?.type) ? TYPES[widget.type].label : null) ||
+    "Widget"
   );
+}
+
+/**
+ * A new widget of a type, as Add widget adds it: at its default size, not placed yet (`x`, `y`
+ * 0, no `id`), on its type's default filter (`{ filter }`) or default source, with the type's
+ * `defaultShow` (Statistics: by board status) when it has one.
+ * @param {string} type The widget type.
+ * @returns {{ type: string, source: object, show?: object, x: number, y: number, w: number, h: number }}
+ *   The widget.
+ * @throws {Error} When there is no such type.
+ */
+export function typeWidget(type) {
+  if (!isType(type)) throw new Error(`There is no widget type "${type}".`);
+  const spec = TYPES[type];
+  const widget = {
+    type,
+    source: spec.defaultFilter ? { filter: spec.defaultFilter } : JSON.parse(JSON.stringify(spec.defaultSource)),
+    x: 0,
+    y: 0,
+    ...spec.sizes.default,
+  };
+  if (spec.defaultShow) widget.show = JSON.parse(JSON.stringify(spec.defaultShow));
+  return widget;
 }
 
 /**
@@ -488,13 +582,15 @@ export const scopeKey = (scope) => (typeof scope === "string" ? scope : (scope?.
  * tallest widget of the one above, its widgets sharing the width equally (a widget alone takes
  * the whole row; a number widget is never wider than its type allows), each as tall as its
  * preset. A preset left out (null) leaves its row's others the room, and an empty row goes.
- * Each widget's id is its preset's id.
+ * Each widget's id is its preset's id, and its source the built-in filter its preset searched
+ * (`{ filter }`), or with `inline` the preset's search itself.
  * @param {Array<Array<string | null>>} rows The rows, left first: preset ids, or null for none.
  * @param {object} config The settings.
  * @param {object | null} ws The workspace the widgets read, or null on All repos.
+ * @param {boolean} inline Keep each preset's own search instead of its filter.
  * @returns {object[]} The widgets.
  */
-function rowsOf(rows, config, ws) {
+function rowsOf(rows, config, ws, inline) {
   const widgets = [];
   let y = 0;
   for (const row of rows.map((ids) => ids.filter(Boolean)).filter((ids) => ids.length)) {
@@ -503,6 +599,8 @@ function rowsOf(rows, config, ws) {
     let bottom = y;
     for (const id of row) {
       const widget = presetWidget(id, config, ws);
+      const filter = inline ? null : presetFilter(id);
+      if (filter) widget.source = { filter };
       const w = Math.min(span, TYPES[widget.type].sizes.max.w);
       widgets.push({ id, ...widget, x, y, w });
       x += w;
@@ -515,8 +613,8 @@ function rowsOf(rows, config, ws) {
 
 /**
  * The Overview's default layout for a scope, what Reset to default puts back. It is the Overview
- * as it was before layouts could be edited, card for card and in the same order, each widget
- * with its preset's built-in search:
+ * as it was before layouts could be edited, card for card and in the same order, each widget on
+ * the built-in filter its preset searched (filters.js), so it shows what the card showed:
  *
  * - All repos: Red default branches | Your failing PRs (the Red checks tile, split), Waiting for
  *   your review, Your open PRs | Your issues, Repos.
@@ -525,14 +623,17 @@ function rowsOf(rows, config, ws) {
  *   board, Team in flight; then Your open PRs | Your issues. Your lists read the workspace.
  * @param {"*" | string | object} scope "*" for All repos, a workspace, or a workspace's name.
  * @param {object} config The settings.
- * @param {{ nightly?: boolean }} [options] `nightly`: put Last night's run after the workspace's
- *   tiles (migrate.js does, for a workspace whose settings named a nightly workflow).
+ * @param {{ nightly?: boolean, inline?: boolean }} [options] `nightly`: put Last night's run
+ *   after the workspace's tiles (migrate.js does, for a workspace whose settings named a nightly
+ *   workflow). `inline`: each widget with its preset's search itself instead of the filter, as
+ *   migrate.js fills an older file's searches into them.
  * @returns {object[]} The widgets, placed on the 4-column grid; [] for a workspace name the
  *   settings don't have.
  */
-export function defaultLayout(scope, config, { nightly = false } = {}) {
+export function defaultLayout(scope, config, { nightly = false, inline = false } = {}) {
   if (scope === ALL_REPOS || scope == null) {
-    return rowsOf([["redBranches", "yourFailingPrs"], ["reviews"], ["myPrs", "mine"], ["repos"]], config, null);
+    const rows = [["redBranches", "yourFailingPrs"], ["reviews"], ["myPrs", "mine"], ["repos"]];
+    return rowsOf(rows, config, null, inline);
   }
   const ws = typeof scope === "string" ? config?.workspaces?.find((each) => each.name === scope) : scope;
   if (!ws) return [];
@@ -541,6 +642,7 @@ export function defaultLayout(scope, config, { nightly = false } = {}) {
     [tiles, [ws.repo ? "milestone" : null, "reviews"], [ws.board ? "inFlight" : null], ["myPrs", "mine"]],
     config,
     ws,
+    inline,
   );
 }
 
@@ -614,12 +716,17 @@ const SOURCE_CHECKS = {
 };
 
 /**
- * A widget's source, when its type takes that kind and it has what the kind needs.
+ * A widget's source, when its type takes that kind and it has what the kind needs: a saved
+ * filter (`{ filter: id }`) for a type that draws filters, whether the filter is still there or
+ * not (sources.js says when it is gone), or an inline source of a kind the type takes.
  * @param {string} type The widget's type.
  * @param {unknown} source The stored source.
  * @returns {object | null} A copy of the source, or null for none (a Blank widget).
  */
 function validSource(type, source) {
+  if (plain(source) && source.kind === undefined && typeof source.filter === "string") {
+    return source.filter && TYPES[type].filters.length ? JSON.parse(JSON.stringify(source)) : null;
+  }
   if (!plain(source) || !TYPES[type].sources.includes(source.kind)) return null;
   if (source.workspace !== undefined && typeof source.workspace !== "string") return null;
   return SOURCE_CHECKS[source.kind](source) ? JSON.parse(JSON.stringify(source)) : null;

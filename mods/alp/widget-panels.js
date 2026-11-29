@@ -34,6 +34,7 @@ import {
   RETURNS_LABELS,
   isEdited,
   pickerGroups,
+  savedFilterId,
   sourceLabel,
   takesFilter,
   usedLabel,
@@ -1187,7 +1188,7 @@ export class WidgetSettings {
    */
   kind() {
     const source = this.draft.source;
-    if (source?.filter) return sourceOf(this.draft, this.stored)?.kind ?? TYPES[this.draft.type].sources[0];
+    if (savedFilterId(source)) return sourceOf(this.draft, this.stored)?.kind ?? TYPES[this.draft.type].sources[0];
     return source?.kind ?? TYPES[this.draft.type].sources[0];
   }
 
@@ -1234,7 +1235,7 @@ export class WidgetSettings {
    * @returns {void}
    */
   startNewFilter() {
-    const now = this.draft.source?.filter ? sourceOf(this.draft, this.stored) : this.draft.source;
+    const now = savedFilterId(this.draft.source) ? sourceOf(this.draft, this.stored) : this.draft.source;
     const renamed = this.renamed();
     this.draft.source =
       now && (now.kind === "search" || now.kind === "board")
@@ -1276,7 +1277,12 @@ export class WidgetSettings {
       cx.notify();
       return false;
     }
-    const base = filterFromSource(cleanWidget(this.draft).source, name);
+    const base = filterFromSource(cleanWidget(this.draft).source, name, this.draft.type);
+    if (!base) {
+      this.nameWanted = true;
+      cx.notify();
+      return false;
+    }
     const id = base.id ?? newFilterId(this.stored);
     const stored = saveFilter(this.stored, { ...base, id });
     this.stored = stored;
@@ -1340,7 +1346,7 @@ export class WidgetSettings {
       case "labelMatch":
         return source.labelMatch ?? "";
       case "filter":
-        return source.filter ?? "";
+        return savedFilterId(source) ? "" : (source.filter ?? "");
       case "workflow":
         return source.workflow ?? "";
       case "branch":
@@ -1756,7 +1762,7 @@ export class WidgetSettings {
             type,
             config: this.config,
             query: this.find,
-            current: this.draft.source?.filter ?? null,
+            current: savedFilterId(this.draft.source),
           }),
           find: this.text(t, id, "find"),
           onPick: (filterId, cx) => {
@@ -2418,7 +2424,7 @@ export class WidgetSettings {
     const type = this.draft.type;
     const spec = TYPES[type];
     const kind = this.kind();
-    const missing = this.draft.source?.filter ? null : resolveSource(this.widget(), this.scope, this.config);
+    const missing = savedFilterId(this.draft.source) ? null : resolveSource(this.widget(), this.scope, this.config);
     const wsFirst = missing?.missing === "workspace" && kind !== "focus" && kind !== "repos";
     const cancel = (cx) => {
       this.release(cx);
@@ -2441,16 +2447,19 @@ export class WidgetSettings {
     if (wsFirst) body.push(kind === "search" ? this.whereField(t, id, true) : this.sourceWorkspace(t, id, true));
     body.push(
       Section(t, "Name", [
-        Field(t, "Name", this.text(t, id, "name"), {
-          note: this.renamed()
-            ? undefined
-            : this.making?.mode === "save"
-              ? "until you name it"
-              : this.draft.source?.filter
-                ? "the filter's name"
-                : undefined,
-          hint: this.renamed() ? `Clear it to go back to "${fallback}".` : undefined,
-        }),
+        this.text(t, id, "name"),
+        this.renamed() || this.making?.mode === "save" || savedFilterId(this.draft.source)
+          ? div()
+              .text_size(11)
+              .text_color(t.dim)
+              .child(
+                this.renamed()
+                  ? `Your own. Clear it to go back to "${fallback}".`
+                  : this.making?.mode === "save"
+                    ? "New filter until you name it."
+                    : "The filter's name, until you rename it.",
+              )
+          : null,
       ]),
     );
     body.push(

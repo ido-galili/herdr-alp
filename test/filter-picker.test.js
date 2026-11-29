@@ -52,6 +52,7 @@ const STORED = [
 function settings() {
   return {
     filters: STORED,
+    workspaces: [{ name: "Herdr core", repo: "acme/herdr" }],
     views: [
       { id: "dashboard", name: "Overview", layout: "dashboard" },
       { id: "vtab", name: "Support table", layout: "table", source: { filter: "f1" } },
@@ -147,8 +148,8 @@ test("Used by lists each widget by view, workspace and name, and each view", () 
   assert.deepEqual(
     rows.map((row) => [row.line, row.kind]),
     [
-      ["Overview › Herdr core › Escalations", "Count card"],
       ["Overview › All repos › Customer heat", "Issue list"],
+      ["Overview › Herdr core › Escalations", "Count card"],
       ["Support table", "Table view"],
     ],
   );

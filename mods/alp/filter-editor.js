@@ -295,10 +295,10 @@ export class FilterEditor {
   duplicate(onDuplicate, cx) {
     if (!this.id) return;
     const original = filterById(this.stored, this.id);
-    const name =
-      this.filter().name && this.filter().name !== original?.name ? this.filter().name : `${original?.name} (copy)`;
-    const made = duplicateFilter(this.stored, this.id, name);
+    const typed = this.filter().name;
+    const made = duplicateFilter(this.stored, this.id, typed && typed !== original?.name ? typed : undefined);
     if (!made) return;
+    const name = filterById(made.stored, made.id)?.name ?? `${original?.name} (copy)`;
     const { builtin: _builtin, ...edits } = this.filter();
     const stored = saveFilter(made.stored, { ...edits, id: made.id, name });
     this.stored = stored;

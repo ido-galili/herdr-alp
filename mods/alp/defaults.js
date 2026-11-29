@@ -1,5 +1,5 @@
-// Alp's built-in searches and filters: what a widget made from a preset starts with, and what a
-// Board view shows before it has a filter of its own. They used to be settings of the account and
+// Alp's built-in searches and filters: what Alp's built-in filters search (filters.js), and what
+// a Board view shows before it has a filter of its own. They used to be settings of the account and
 // of each workspace; since every widget and view carries its own, they are only defaults. No
 // imports, so every module (and the tests) can read them.
 
@@ -11,9 +11,11 @@ export const DEFAULT_QUERIES = Object.freeze({
 });
 
 /**
- * A workspace's widgets' built-in searches, each narrowed to the workspace's repository when it
- * runs: Open bugs, To triage and Open PRs; the part of a label's name Customer issues counts; and
- * Team in flight's filter, in the Board's syntax (the next milestone, whichever that is today).
+ * The other built-in searches (filters.js `BUILTIN_FILTERS`): Open bugs, To triage, Open PRs and
+ * Unassigned in the milestone, each narrowed to the workspace's repository when it runs; the part
+ * of a label's name Customer issues counts; Team in flight's filter, in the Board's syntax (the
+ * next milestone, whichever that is today); and Your failing PRs and Waiting on CI, which follow
+ * the view as your lists do.
  */
 export const DEFAULT_SEARCHES = Object.freeze({
   bugs: "is:issue is:open type:Bug",
@@ -21,6 +23,9 @@ export const DEFAULT_SEARCHES = Object.freeze({
   prs: "is:pr is:open",
   customer: "customer",
   inFlight: "milestone:@next",
+  unassigned: "is:issue is:open no:assignee milestone:{milestone}",
+  failingPrs: `${DEFAULT_QUERIES.myPrs} status:failure`,
+  waitingOnCi: "is:pr is:open author:@me status:pending sort:updated-desc",
 });
 
 /** The priorities Open bugs counts by and the Milestone lists in, most urgent first. */
