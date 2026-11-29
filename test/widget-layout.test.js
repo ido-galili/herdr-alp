@@ -18,6 +18,7 @@ registerHooks({
 });
 
 const {
+  FRAME,
   LINE,
   bodyHeight,
   cellHeight,
@@ -83,8 +84,11 @@ describe("sizes", () => {
   });
 
   it("a body is the cell less the frame and the header", () => {
-    assert.equal(bodyHeight(2), 88);
-    assert.equal(bodyHeight(3), 164);
+    // The header is a small button's height (ui.js Button "sm"), 8 over the body.
+    assert.equal(FRAME.header, 24);
+    assert.equal(bodyHeight(2), 142 - 2 * 12 - 24 - 8);
+    assert.equal(bodyHeight(2), 86);
+    assert.equal(bodyHeight(3), 162);
   });
 
   it("rowsForBody is the fewest rows whose body holds a height", () => {
@@ -103,7 +107,7 @@ describe("the row budget", () => {
     );
     assert.deepEqual(
       [2, 3, 4, 5, 6].map((h) => rowBudget(h, { footer: false })),
-      [3, 5, 8, 10, 13],
+      [2, 5, 8, 10, 13],
     );
   });
 

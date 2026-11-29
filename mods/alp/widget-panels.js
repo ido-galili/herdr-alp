@@ -28,7 +28,22 @@ import { theme } from "herdr";
 import { DEFAULT_FEATURE_TYPES, DEFAULT_PRIORITIES, DEFAULT_STATUSES, guessRoles } from "./defaults.js";
 import { toggleTerm } from "./search-terms.js";
 import { ACTION_RUNS_DEFAULT, resolveSource } from "./sources.js";
-import { ICONS, IconButton, Toggle, pressOnKey, warningColor } from "./ui.js";
+import {
+  Button,
+  CARET,
+  CONTROL,
+  Chip,
+  ICONS,
+  Menu,
+  MenuHeading,
+  MenuItem,
+  MenuSeparator,
+  Pills,
+  TYPE,
+  Toggle,
+  pressOnKey,
+  warningColor,
+} from "./ui.js";
 import { filterFromSource, newFilterId, saveFilter, sourceOf, usedBy, withSourceOf } from "./filters.js";
 import {
   RETURNS_LABELS,
@@ -60,7 +75,7 @@ import {
   whereOf,
   workspaceChoices,
 } from "./widget-edit.js";
-import { milestoneFocus } from "./widget-layout.js";
+import { FRAME, milestoneFocus } from "./widget-layout.js";
 import { TYPES, canAdd } from "./widget-schema.js";
 
 /** A deep copy of plain JSON data. */
@@ -188,7 +203,7 @@ export function TextField(
   t,
   id,
   state,
-  { text = "", placeholder = "", onMount, onStale, highlight = false, height = 28, size = 12 } = {},
+  { text = "", placeholder = "", onMount, onStale, highlight = false, height = 28, size = TYPE.body } = {},
 ) {
   const frame = (el) =>
     el
@@ -224,105 +239,6 @@ export function TextField(
 }
 
 /**
- * A small button: plain (a frame), quiet (none) or primary (the accent).
- * @param {object} t The theme.
- * @param {string} id A unique element id.
- * @param {string} label The label.
- * @param {(cx: object) => void} press Called on a click, ↵ or Space.
- * @param {{ kind?: "plain" | "quiet" | "primary", tooltip?: string, icon?: string }} [options]
- * @returns {object} The button.
- */
-export function Button(t, id, label, press, { kind = "plain", tooltip, icon } = {}) {
-  const run = (cx) => {
-    cx.stop_propagation();
-    press(cx);
-  };
-  return h_flex()
-    .id(id)
-    .flex_none()
-    .h(24)
-    .px(kind === "quiet" ? 6 : 9)
-    .gap(5)
-    .items_center()
-    .rounded(6)
-    .text_size(11.5)
-    .font_medium()
-    .cursor_pointer()
-    .tab_index(0)
-    .when(kind === "primary", (el) =>
-      el
-        .font_semibold()
-        .bg(t.accent)
-        .text_color(t.accent_foreground ?? t.background)
-        .hover((style) => style.opacity(0.85))
-        .focus((style) => style.opacity(0.85)),
-    )
-    .when(kind === "plain", (el) =>
-      el
-        .border_1()
-        .border_color(t.border)
-        .bg(t.background)
-        .text_color(t.foreground)
-        .hover((style) => style.bg(t.hover))
-        .focus((style) => style.border_color(t.accent)),
-    )
-    .when(kind === "quiet", (el) =>
-      el
-        .text_color(t.accent)
-        .hover((style) => style.bg(t.hover))
-        .focus((style) => style.bg(t.hover)),
-    )
-    .when(Boolean(tooltip), (el) => el.tooltip(tooltip))
-    .on_click((_event, cx) => run(cx))
-    .on_key_down(pressOnKey(press))
-    .when(Boolean(icon), (el) => el.child(svg(icon).size(11).flex_none()))
-    .child(label);
-}
-
-/**
- * A row of pills, one of them picked, wrapping onto more lines when it must.
- * @param {object} t The theme.
- * @param {string} id A unique element id prefix.
- * @param {{ value: any, label: string, tooltip?: string }[]} options The pills.
- * @param {any} current The picked value (compared as JSON).
- * @param {(value: any, cx: object) => void} onPick Called with the pill's value.
- * @param {{ highlight?: boolean }} [options] `highlight` frames the row in the accent.
- * @returns {object} The row.
- */
-export function Pills(t, id, options, current, onPick, { highlight = false } = {}) {
-  const picked = JSON.stringify(current ?? null);
-  return h_flex()
-    .flex_wrap()
-    .gap(4)
-    .when(highlight, (el) => el.p(3).rounded(7).border_1().border_color(t.accent))
-    .children(
-      options.map((option, index) => {
-        const on = JSON.stringify(option.value ?? null) === picked;
-        return h_flex()
-          .id(`${id}-${index}`)
-          .flex_none()
-          .h(22)
-          .px(8)
-          .items_center()
-          .rounded(6)
-          .border_1()
-          .border_color(on ? t.accent : t.border)
-          .bg(on ? t.selected : t.background)
-          .text_size(11.5)
-          .text_color(on ? t.foreground : t.dim)
-          .cursor_pointer()
-          .hover((style) => style.text_color(t.foreground))
-          .when(Boolean(option.tooltip), (el) => el.tooltip(option.tooltip))
-          .on_click((_event, cx) => {
-            cx.stop_propagation();
-            onPick(option.value, cx);
-          })
-          .child(option.label);
-      }),
-    );
-}
-
-/**
  * Toggles for a set of values, each on while the list has it.
  * @param {string} id A unique element id prefix.
  * @param {{ value: string, label: string }[]} options The toggles.
@@ -351,7 +267,7 @@ export function Toggles(id, options, values, onChange) {
 }
 
 /**
- * A number with − and + either side.
+ * A number with − and + either side, each a small square plain Button.
  * @param {object} t The theme.
  * @param {string} id A unique element id prefix.
  * @param {number} value The number.
@@ -361,41 +277,39 @@ export function Toggles(id, options, values, onChange) {
  * @returns {object} The stepper.
  */
 export function Stepper(t, id, value, { min, max, step = 1, suffix = "" }, onChange) {
-  const button = (key, label, next, enabled) =>
-    h_flex()
-      .id(`${id}-${key}`)
-      .flex_none()
-      .size(22)
-      .items_center()
-      .justify_center()
-      .rounded(5)
-      .border_1()
-      .border_color(t.border)
-      .text_size(12)
-      .text_color(enabled ? t.foreground : t.dim)
-      .when(enabled, (el) =>
-        el
-          .cursor_pointer()
-          .hover((style) => style.bg(t.hover))
-          .on_click((_event, cx) => {
-            cx.stop_propagation();
-            onChange(next, cx);
-          }),
-      )
-      .child(label);
+  /**
+   * One of the two buttons.
+   * @param {string} key "less" or "more", for its id.
+   * @param {string} label "−" or "+".
+   * @param {number} next The number a press gives.
+   * @param {boolean} enabled Whether it can be pressed (the number isn't at its end).
+   * @param {string} tooltip What a press does.
+   * @returns {object} The button.
+   */
+  const button = (key, label, next, enabled, tooltip) =>
+    Button(`${id}-${key}`, {
+      label,
+      size: "sm",
+      disabled: !enabled,
+      tooltip,
+      onPress: (cx) => onChange(next, cx),
+    })
+      .w(CONTROL.sm)
+      .px(0)
+      .justify_center();
   return h_flex()
     .flex_none()
     .gap(6)
     .items_center()
-    .child(button("less", "−", Math.max(min, value - step), value > min))
+    .child(button("less", "−", Math.max(min, value - step), value > min, "One less"))
     .child(
       div()
         .min_w(22)
-        .text_size(12)
+        .text_size(TYPE.body)
         .text_color(t.foreground)
         .child(`${value}${suffix ? ` ${suffix}` : ""}`),
     )
-    .child(button("more", "+", Math.min(max, value + step), value < max));
+    .child(button("more", "+", Math.min(max, value + step), value < max, "One more"));
 }
 
 /**
@@ -416,7 +330,7 @@ export function Field(t, label, control, { note, hint, highlight = false } = {})
       h_flex()
         .gap(6)
         .items_center()
-        .text_size(11.5)
+        .text_size(TYPE.small)
         .child(
           div()
             .flex_none()
@@ -435,7 +349,7 @@ export function Field(t, label, control, { note, hint, highlight = false } = {})
         ),
     )
     .child(control)
-    .when(Boolean(hint), (el) => el.child(div().text_size(11).text_color(t.dim).child(hint)));
+    .when(Boolean(hint), (el) => el.child(div().text_size(TYPE.small).text_color(t.dim).child(hint)));
 }
 
 /**
@@ -449,7 +363,7 @@ export function Section(t, title, children) {
   return v_flex()
     .w_full()
     .gap(10)
-    .child(div().text_size(10.5).font_semibold().text_color(t.dim).child(title.toUpperCase()))
+    .child(div().text_size(TYPE.small).font_semibold().text_color(t.dim).child(title.toUpperCase()))
     .children(children.filter(Boolean));
 }
 
@@ -481,8 +395,10 @@ export function PanelFrame(t, id, header, body, footer) {
 }
 
 /**
- * The Filter field's dropdown trigger (DashFilters, the filter picker): the filter's name, a lock
- * before one of Alp's, and an arrow. A Tab stop: Enter or Space opens it.
+ * The Filter field's dropdown trigger (DashFilters, the filter picker), in ui.js Dropdown's
+ * trigger look (28 px, radius 7, a border that turns `input` on hover and the accent while open,
+ * 12 px words, a dim ▾): the filter's name, a lock before one of Alp's. A Tab stop: Enter or
+ * Space opens it. Its list is `FilterMenu`, drawn under it by the caller.
  * @param {object} t The theme.
  * @param {string} id A unique element id.
  * @param {{ label: string, open: boolean, onToggle(cx: object): void, highlight?: boolean,
@@ -496,6 +412,11 @@ export function FilterTrigger(
   id,
   { label, open, onToggle, highlight = false, locked = false, dim = false, focus = null },
 ) {
+  /**
+   * Opens or closes the list.
+   * @param {object} cx The event's context.
+   * @returns {void}
+   */
   const press = (cx) => {
     cx.stop_propagation();
     onToggle(cx);
@@ -504,16 +425,18 @@ export function FilterTrigger(
     .id(id)
     .flex_1()
     .min_w(0)
-    .h(28)
-    .px(8)
-    .gap(6)
+    .h(CONTROL.field)
+    .px(10)
+    .gap(8)
     .items_center()
-    .rounded(6)
+    .rounded(7)
     .border_1()
-    .border_color(open || highlight ? t.accent : t.input)
+    .border_color(open || highlight ? t.accent : t.border)
     .bg(t.background)
+    .text_size(TYPE.body)
     .cursor_pointer()
     .tab_index(0)
+    .hover((style) => style.border_color(open || highlight ? t.accent : t.input))
     .focus((style) => style.border_color(t.accent))
     .when(Boolean(focus), (el) => el.track_focus(focus))
     .on_click((_event, cx) => press(cx))
@@ -524,24 +447,18 @@ export function FilterTrigger(
         .flex_1()
         .min_w(0)
         .truncate()
-        .text_size(12)
         .text_color(dim ? t.dim : t.foreground)
         .child(label),
     )
-    .child(
-      div()
-        .flex_none()
-        .text_size(10)
-        .text_color(t.dim)
-        .child(open ? "▲" : "▼"),
-    );
+    .child(div().flex_none().text_size(TYPE.small).text_color(t.dim).child(CARET.menu));
 }
 
 /**
- * The Filter picker's open list (DashFilters): Find a filter, then Alp's filters (each with a
- * lock, and "edited" when changed), then yours, each row with "Used by N widgets" and a ✓ on the
- * one picked, then "+ New filter…". Only the kinds the widget or view can draw are in `groups`
- * (filter-picker.js `pickerGroups`); with more than one kind, each row says its kind.
+ * The Filter picker's open list (DashFilters), a ui.js Menu drawn in place under its trigger:
+ * Find a filter, then Alp's filters (each with a lock, and "edited" when changed), then yours,
+ * each a MenuItem with "Used by N widgets" and a ✓ on the one picked, then "+ New filter…". Only
+ * the kinds the widget or view can draw are in `groups` (filter-picker.js `pickerGroups`); with
+ * more than one kind, each row says its kind in a chip.
  * @param {object} t The theme.
  * @param {string} id A unique element id prefix.
  * @param {{ groups: object[], find?: object | null, onPick(id: string, cx: object): void,
@@ -551,108 +468,42 @@ export function FilterTrigger(
  */
 export function FilterMenu(t, id, { groups, find = null, onPick, onNew }) {
   const kinds = new Set(groups.flatMap((group) => group.rows.map((row) => row.returns)));
+  /**
+   * One filter's row.
+   * @param {object} entry A row of `pickerGroups`.
+   * @returns {object} The row.
+   */
   const row = (entry) =>
-    h_flex()
-      .id(`${id}-${entry.id}`)
-      .w_full()
-      .h(26)
-      .px(6)
-      .gap(6)
-      .items_center()
-      .rounded(5)
-      .cursor_pointer()
-      .tab_index(0)
-      .bg(entry.current ? t.selected : t.background)
-      .hover((style) => style.bg(t.hover))
-      .focus((style) => style.bg(t.hover))
-      .on_click((_event, cx) => {
-        cx.stop_propagation();
-        onPick(entry.id, cx);
-      })
-      .on_key_down(pressOnKey((cx) => onPick(entry.id, cx)))
-      .child(
-        div()
-          .flex_none()
-          .w(11)
-          .when(entry.locked, (el) => el.child(svg(ICONS.lock).size(10).text_color(t.dim))),
-      )
-      .child(
-        div()
-          .flex_1()
-          .min_w(0)
-          .truncate()
-          .text_size(12)
-          .text_color(entry.current ? t.accent : t.foreground)
-          .child(entry.name),
-      )
-      .when(entry.edited, (el) =>
-        el.child(div().flex_none().text_size(10.5).text_color(warningColor(t)).child("edited")),
-      )
-      .when(kinds.size > 1, (el) =>
-        el.child(
-          div()
-            .flex_none()
-            .px(4)
-            .rounded(3)
-            .bg(t.canvas)
-            .text_size(10)
-            .text_color(t.dim)
-            .child(RETURNS_LABELS[entry.returns] ?? entry.returns),
-        ),
-      )
-      .when(entry.current, (el) => el.child(div().flex_none().text_size(11).text_color(t.accent).child("✓")))
-      .child(div().flex_none().text_size(10.5).text_color(t.dim).child(entry.usedLabel));
-  return v_flex()
-    .id(`${id}-list`)
-    .w_full()
-    .p(4)
-    .gap(2)
-    .rounded(7)
-    .border_1()
-    .border_color(t.border)
-    .bg(t.background)
-    .when(Boolean(find), (el) => el.child(div().pb(2).child(find)))
-    .when(!groups.length, (el) =>
-      el.child(div().px(6).py(4).text_size(11.5).text_color(t.dim).child("No filter matches.")),
-    )
-    .children(
-      groups.map((group) =>
-        v_flex()
-          .w_full()
-          .gap(1)
-          .child(
-            div().px(6).pt(6).pb(2).text_size(10).font_semibold().text_color(t.dim).child(group.label.toUpperCase()),
-          )
-          .children(group.rows.map(row)),
-      ),
-    )
-    .when(Boolean(onNew), (el) =>
-      el.child(
-        h_flex()
-          .id(`${id}-new`)
-          .w_full()
-          .h(26)
-          .mt(2)
-          .px(6)
-          .gap(6)
-          .items_center()
-          .rounded(5)
-          .border_t_1()
-          .border_color(t.border)
-          .cursor_pointer()
-          .tab_index(0)
-          .text_size(12)
-          .text_color(t.accent)
-          .hover((style) => style.bg(t.hover))
-          .focus((style) => style.bg(t.hover))
-          .on_click((_event, cx) => {
-            cx.stop_propagation();
-            onNew(cx);
-          })
-          .on_key_down(pressOnKey((cx) => onNew(cx)))
-          .child("+ New filter…"),
-      ),
-    );
+    MenuItem(`${id}-${entry.id}`, {
+      label: entry.name,
+      icon: entry.locked ? ICONS.lock : undefined,
+      picked: entry.current,
+      onPress: (cx) => onPick(entry.id, cx),
+      children: [
+        entry.edited ? div().flex_none().text_size(TYPE.small).text_color(warningColor(t)).child("edited") : null,
+        kinds.size > 1 ? Chip(RETURNS_LABELS[entry.returns] ?? entry.returns, { color: t.dim, fill: t.canvas }) : null,
+        entry.current ? div().flex_none().text_size(TYPE.small).text_color(t.accent).child("✓") : null,
+        div().flex_none().text_size(TYPE.small).text_color(t.dim).child(entry.usedLabel),
+      ],
+    });
+  return Menu(
+    `${id}-list`,
+    [
+      find ? div().pb(2).child(find) : null,
+      groups.length ? null : div().px(8).py(4).text_size(TYPE.small).text_color(t.dim).child("No filter matches."),
+      ...groups.flatMap((group) => [MenuHeading(group.label.toUpperCase()), ...group.rows.map(row)]),
+      ...(onNew
+        ? [
+            MenuSeparator(),
+            MenuItem(`${id}-new`, {
+              label: div().text_color(t.accent).child("+ New filter…"),
+              onPress: (cx) => onNew(cx),
+            }),
+          ]
+        : []),
+    ],
+    { fill: true, floating: false },
+  );
 }
 
 /**
@@ -700,10 +551,10 @@ export function SaveChoice(t, id, { mode, onMode, nameField, here = "Stays on th
               .border_color(on ? t.accent : t.input)
               .when(on, (el) => el.child(div().size(6).rounded_full().bg(t.accent))),
           )
-          .child(div().text_size(12).font_medium().text_color(t.foreground).child(title)),
+          .child(div().text_size(TYPE.body).font_medium().text_color(t.foreground).child(title)),
       )
       .when(on && Boolean(extra), (el) => el.child(extra))
-      .child(div().text_size(11).text_color(t.dim).child(line));
+      .child(div().text_size(TYPE.small).text_color(t.dim).child(line));
   };
   return v_flex()
     .w_full()
@@ -942,41 +793,33 @@ export function AddWidgetPanel({
               .child(
                 div()
                   .flex_none()
-                  .text_size(12.5)
+                  .text_size(TYPE.cardTitle)
                   .font_semibold()
                   .text_color(blocked ? t.dim : t.foreground)
                   .child(spec.label),
               )
-              .when(Boolean(tag), (el) =>
-                el.child(div().flex_none().px(5).rounded(4).bg(t.canvas).text_size(10.5).text_color(t.dim).child(tag)),
-              ),
+              .when(Boolean(tag), (el) => el.child(Chip(tag, { color: t.dim, fill: t.canvas }))),
           )
-          .child(div().truncate().text_size(11).text_color(t.dim).child(typeSummary(type, here))),
+          .child(div().truncate().text_size(TYPE.small).text_color(t.dim).child(typeSummary(type, here))),
       )
-      .child(
-        div()
-          .flex_none()
-          .px(5)
-          .rounded(4)
-          .bg(t.canvas)
-          .text_size(10.5)
-          .text_color(t.muted)
-          .child(sized(spec.sizes.default)),
-      )
+      .child(Chip(sized(spec.sizes.default), { fill: t.canvas }))
       .when(added === type && !blocked, (el) =>
-        el.child(div().flex_none().text_size(11).text_color(t.done).child("Added ✓")),
+        el.child(div().flex_none().text_size(TYPE.small).text_color(t.done).child("Added ✓")),
       )
       .child(
         blocked
           ? div()
               .id(`${id}-once-${type}`)
               .flex_none()
-              .text_size(11)
+              .text_size(TYPE.small)
               .text_color(t.dim)
               .tooltip("Today shows once per view, and this one has it")
               .child("Once per view")
-          : Button(t, `${id}-add-${type}`, "Add", add, {
+          : Button(`${id}-add-${type}`, {
+              label: "Add",
+              size: "sm",
               tooltip: `Add a ${spec.label} at ${sized(spec.sizes.default)}`,
+              onPress: add,
             }),
       );
   };
@@ -986,15 +829,22 @@ export function AddWidgetPanel({
       .flex_1()
       .min_w(0)
       .gap(2)
-      .child(div().text_size(13.5).font_semibold().text_color(t.foreground).child("Add widget"))
+      .child(div().text_size(TYPE.heading).font_semibold().text_color(t.foreground).child("Add widget"))
       .child(
         div()
           .truncate()
-          .text_size(11.5)
+          .text_size(TYPE.small)
           .text_color(t.dim)
           .child(`to ${viewName} · ${scopeName(scope)}`),
       ),
-    IconButton(`${id}-close`, ICONS.close, (cx) => close(cx), { tooltip: "Close (Esc)", label: "Close" }),
+    Button(`${id}-close`, {
+      variant: "icon",
+      size: "sm",
+      icon: ICONS.close,
+      tooltip: "Close (Esc)",
+      label: "Close",
+      onPress: (cx) => close(cx),
+    }),
   ];
   const groups = TYPE_GROUPS.map((group) => {
     const types = listed.filter((type) => group.types.includes(type));
@@ -1002,7 +852,7 @@ export function AddWidgetPanel({
     return v_flex()
       .w_full()
       .gap(2)
-      .child(div().px(8).pb(2).text_size(10.5).font_semibold().text_color(t.dim).child(group.label.toUpperCase()))
+      .child(div().px(8).pb(2).text_size(TYPE.small).font_semibold().text_color(t.dim).child(group.label.toUpperCase()))
       .children(types.map(typeRow));
   }).filter(Boolean);
   const body = [
@@ -1024,10 +874,10 @@ export function AddWidgetPanel({
     }),
     ...(groups.length
       ? groups
-      : [div().px(8).text_size(11.5).text_color(t.dim).child(`No type is called "${query}".`)]),
+      : [div().px(8).text_size(TYPE.small).text_color(t.dim).child(`No type is called "${query}".`)]),
     div()
       .px(8)
-      .text_size(11)
+      .text_size(TYPE.small)
       .text_color(t.dim)
       .child(
         "A new widget lands in the first free spot where it fits, with a filter that works, and its settings open at Filter. Any type can be added again; Today once per view.",
@@ -1593,11 +1443,10 @@ export class WidgetSettings {
     const gone = named && !choices.includes(named);
     options.push({
       value: named ?? "__pick",
-      label: `${named ?? (shown ? "Another" : "Pick a workspace")} ▾`,
+      label: `${named ?? (shown ? "Another" : "Pick a workspace")} ${CARET.menu}`,
       tooltip: gone ? `No workspace named "${named}" in Settings` : "Pick a workspace",
     });
     const pills = Pills(
-      t,
       `${id}-ws`,
       options,
       named ? named : current,
@@ -1612,38 +1461,23 @@ export class WidgetSettings {
     );
     const list =
       this.open === "workspace"
-        ? v_flex()
-            .w_full()
-            .p(4)
-            .gap(1)
-            .rounded(6)
-            .border_1()
-            .border_color(t.border)
-            .bg(t.background)
-            .when(!choices.length, (el) =>
-              el.child(div().px(6).py(4).text_size(11.5).text_color(t.dim).child("No workspace can feed this widget.")),
-            )
-            .children(
-              choices.map((name, index) =>
-                h_flex()
-                  .id(`${id}-ws-opt-${index}`)
-                  .h(24)
-                  .px(6)
-                  .items_center()
-                  .rounded(5)
-                  .text_size(12)
-                  .text_color(name === named ? t.accent : t.foreground)
-                  .cursor_pointer()
-                  .hover((style) => style.bg(t.hover))
-                  .on_click((_event, cx) => {
-                    cx.stop_propagation();
-                    this.open = null;
-                    onPick(name, cx);
-                    cx.notify();
-                  })
-                  .child(name),
-              ),
-            )
+        ? Menu(
+            `${id}-ws-list`,
+            choices.length
+              ? choices.map((name, index) =>
+                  MenuItem(`${id}-ws-opt-${index}`, {
+                    label: name,
+                    picked: name === named,
+                    onPress: (cx) => {
+                      this.open = null;
+                      onPick(name, cx);
+                      cx.notify();
+                    },
+                  }),
+                )
+              : [div().px(8).py(4).text_size(TYPE.small).text_color(t.dim).child("No workspace can feed this widget.")],
+            { fill: true, floating: false },
+          )
         : null;
     return Field(
       t,
@@ -1748,10 +1582,13 @@ export class WidgetSettings {
       )
       .when(Boolean(filter) && !making && Boolean(onEditFilter), (el) =>
         el.child(
-          Button(t, `${id}-edit-filter`, "Edit filter", (cx) => onEditFilter(filter.id, cx), {
-            kind: "quiet",
+          Button(`${id}-edit-filter`, {
+            label: "Edit filter",
+            size: "sm",
+            variant: "quiet",
             icon: ICONS.edit,
             tooltip: "Edit this filter: every widget and view on it changes",
+            onPress: (cx) => onEditFilter(filter.id, cx),
           }),
         ),
       );
@@ -1830,18 +1667,18 @@ export class WidgetSettings {
       } else {
         parts.push(
           h_flex().child(
-            Button(
-              t,
-              `${id}-save-as`,
-              "Save as filter…",
-              (cx) => {
+            Button(`${id}-save-as`, {
+              label: "Save as filter…",
+              size: "sm",
+              variant: "quiet",
+              tooltip: "Keep this search in Your filters, for any widget or view",
+              onPress: (cx) => {
                 this.making = { mode: "save" };
                 this.newName = "";
                 this.syncInputs();
                 cx.notify();
               },
-              { kind: "quiet", tooltip: "Keep this search in Your filters, for any widget or view" },
-            ),
+            }),
           ),
         );
       }
@@ -1880,7 +1717,6 @@ export class WidgetSettings {
     if (kinds.length > 1) {
       parts.push(
         Pills(
-          t,
           `${id}-kind`,
           kinds.map((each) => ({ value: each, label: KIND_LABELS[each] })),
           kind,
@@ -1894,10 +1730,13 @@ export class WidgetSettings {
       );
     }
     const filterLink = onOpenFilter
-      ? Button(t, `${id}-dialog`, "Edit in the filter dialog", (cx) => onOpenFilter(this.widget(), cx), {
-          kind: "quiet",
+      ? Button(`${id}-dialog`, {
+          label: "Edit in the filter dialog",
+          size: "sm",
+          variant: "quiet",
           icon: ICONS.filter,
           tooltip: "The same filter dialog as the widget's funnel: chips, the search and a live count",
+          onPress: (cx) => onOpenFilter(this.widget(), cx),
         })
       : null;
     if (kind === "search") {
@@ -1991,7 +1830,7 @@ export class WidgetSettings {
             .w_full()
             .gap(6)
             .child(
-              Pills(t, `${id}-pick`, options, pick, (value, cx) => {
+              Pills(`${id}-pick`, options, pick, (value, cx) => {
                 this.setSource({ pick: value });
                 this.syncInputs();
                 cx.notify();
@@ -2008,12 +1847,15 @@ export class WidgetSettings {
       );
     } else if (kind === "branches") {
       parts.push(
-        div().text_size(11.5).text_color(t.dim).child("Every default branch in scope, by its checks: nothing to set."),
+        div()
+          .text_size(TYPE.small)
+          .text_color(t.dim)
+          .child("Every default branch in scope, by its checks: nothing to set."),
       );
     } else {
       parts.push(
         div()
-          .text_size(11.5)
+          .text_size(TYPE.small)
           .text_color(t.dim)
           .child(`${KIND_LABELS[kind] ?? "Its own data"}: nothing to set.`),
       );
@@ -2044,7 +1886,6 @@ export class WidgetSettings {
             t,
             "Sort",
             Pills(
-              t,
               `${id}-sort`,
               [
                 { value: "updated", label: "Updated" },
@@ -2059,7 +1900,6 @@ export class WidgetSettings {
             t,
             "Row action",
             Pills(
-              t,
               `${id}-act`,
               [
                 { value: "review", label: "Claude Review" },
@@ -2102,7 +1942,6 @@ export class WidgetSettings {
               .gap(6)
               .child(
                 Pills(
-                  t,
                   `${id}-only`,
                   [
                     { value: false, label: "Every status" },
@@ -2131,7 +1970,6 @@ export class WidgetSettings {
             t,
             "Sort",
             Pills(
-              t,
               `${id}-sort`,
               [
                 { value: null, label: "As the source gives them" },
@@ -2147,7 +1985,6 @@ export class WidgetSettings {
             t,
             "Group by",
             Pills(
-              t,
               `${id}-group`,
               [
                 { value: "status", label: "Board status" },
@@ -2168,7 +2005,6 @@ export class WidgetSettings {
               .gap(6)
               .child(
                 Pills(
-                  t,
                   `${id}-hide`,
                   [
                     {
@@ -2200,7 +2036,6 @@ export class WidgetSettings {
             t,
             "Row action",
             Pills(
-              t,
               `${id}-act`,
               [
                 { value: "start", label: "Claude Start" },
@@ -2221,7 +2056,6 @@ export class WidgetSettings {
             t,
             "With room, list",
             Pills(
-              t,
               `${id}-wide`,
               [
                 { value: "oldest", label: "Oldest" },
@@ -2241,7 +2075,6 @@ export class WidgetSettings {
               .items_center()
               .child(
                 Pills(
-                  t,
                   `${id}-red`,
                   [
                     { value: false, label: "Never" },
@@ -2266,7 +2099,7 @@ export class WidgetSettings {
               .w_full()
               .gap(6)
               .child(
-                Pills(t, `${id}-by`, BREAKDOWNS, by, (value, cx) => {
+                Pills(`${id}-by`, BREAKDOWNS, by, (value, cx) => {
                   const next =
                     value === "field"
                       ? { kind: "field", field: show.by?.field ?? "Priority" }
@@ -2285,7 +2118,6 @@ export class WidgetSettings {
             t,
             "Order",
             Pills(
-              t,
               `${id}-order`,
               [
                 { value: "field", label: "The field's own" },
@@ -2316,7 +2148,7 @@ export class WidgetSettings {
                 { hint: "The last runs, as a strip; with room, the earlier ones as a list too." },
               ),
             ]
-          : [div().text_size(11.5).text_color(t.dim).child("Nothing to choose: it shows each red branch.")];
+          : [div().text_size(TYPE.small).text_color(t.dim).child("Nothing to choose: it shows each red branch.")];
       case "milestone": {
         // The board's statuses: the workspace the source names, else the one on show.
         const named = this.source().workspace;
@@ -2333,7 +2165,6 @@ export class WidgetSettings {
             t,
             "Group by",
             Pills(
-              t,
               `${id}-group`,
               [
                 { value: "status", label: "Board status" },
@@ -2347,7 +2178,6 @@ export class WidgetSettings {
             t,
             "Closed",
             Pills(
-              t,
               `${id}-closed`,
               [
                 { value: "hidden", label: "Hidden" },
@@ -2366,7 +2196,7 @@ export class WidgetSettings {
           Field(t, "Priorities", this.text(t, id, "priorities"), { hint: "Most urgent first, comma-separated." }),
           ...(ws?.board
             ? [
-                Field(t, "On hold", Pills(t, `${id}-hold`, holds, focus.holdStatus, pick("holdStatus")), {
+                Field(t, "On hold", Pills(`${id}-hold`, holds, focus.holdStatus, pick("holdStatus")), {
                   hint: "Issues in this status are listed apart, under On hold.",
                 }),
               ]
@@ -2380,7 +2210,6 @@ export class WidgetSettings {
             t,
             "Done items",
             Pills(
-              t,
               `${id}-done`,
               [
                 { value: "untilTomorrow", label: "Until tomorrow" },
@@ -2451,7 +2280,7 @@ export class WidgetSettings {
         this.text(t, id, "name"),
         this.renamed() || this.making?.mode === "save" || savedFilterId(this.draft.source)
           ? div()
-              .text_size(11)
+              .text_size(TYPE.small)
               .text_color(t.dim)
               .child(
                 this.renamed()
@@ -2474,7 +2303,7 @@ export class WidgetSettings {
     body.push(
       Section(t, "Size", [
         div()
-          .text_size(11.5)
+          .text_size(TYPE.small)
           .text_color(t.dim)
           .child(
             `${sized(spec.sizes.min)} to ${sized(spec.sizes.max)} · now ${sized(this.draft)}. Drag its corner to resize.`,
@@ -2487,7 +2316,6 @@ export class WidgetSettings {
         Section(t, "Change type", [
           types.length
             ? Pills(
-                t,
                 `${id}-type`,
                 types.map((each) => ({ value: each, label: TYPES[each].label })),
                 null,
@@ -2499,8 +2327,11 @@ export class WidgetSettings {
                   cx.notify();
                 },
               )
-            : div().text_size(11.5).text_color(t.dim).child("No other type takes this source."),
-          div().text_size(11).text_color(t.dim).child("Keeps the name and the filter, and switches the drawing."),
+            : div().text_size(TYPE.small).text_color(t.dim).child("No other type takes this source."),
+          div()
+            .text_size(TYPE.small)
+            .text_color(t.dim)
+            .child("Keeps the name and the filter, and switches the drawing."),
         ]),
       );
     }
@@ -2510,10 +2341,13 @@ export class WidgetSettings {
       .items_start()
       .when(Boolean(back), (el) =>
         el.child(
-          IconButton(`${id}-back`, null, (cx) => cancel(cx), {
+          Button(`${id}-back`, {
+            variant: "icon",
+            size: "sm",
             mark: div().text_size(14).child("←"),
             tooltip: `Back to ${back}, without saving (Esc)`,
             label: "Back",
+            onPress: (cx) => cancel(cx),
           }),
         ),
       )
@@ -2522,11 +2356,11 @@ export class WidgetSettings {
           .flex_1()
           .min_w(0)
           .gap(2)
-          .child(div().text_size(13.5).font_semibold().text_color(t.foreground).child("Widget settings"))
+          .child(div().text_size(TYPE.heading).font_semibold().text_color(t.foreground).child("Widget settings"))
           .child(
             div()
               .truncate()
-              .text_size(11.5)
+              .text_size(TYPE.small)
               .text_color(t.dim)
               .child(
                 (this.draft.name?.trim() || fallback) === spec.label
@@ -2536,9 +2370,13 @@ export class WidgetSettings {
           ),
       )
       .child(
-        IconButton(`${id}-close`, ICONS.close, (cx) => close(cx), {
+        Button(`${id}-close`, {
+          variant: "icon",
+          size: "sm",
+          icon: ICONS.close,
           tooltip: back ? `Close, and ${back} with it, without saving` : "Close without saving (Esc)",
           label: "Close",
+          onPress: (cx) => close(cx),
         }),
       );
     const footer = h_flex()
@@ -2546,26 +2384,29 @@ export class WidgetSettings {
       .gap(6)
       .items_center()
       .child(
-        Button(
-          t,
-          `${id}-change-type`,
-          this.changing ? "Keep the type" : "Change type…",
-          (cx) => {
+        Button(`${id}-change-type`, {
+          label: this.changing ? "Keep the type" : "Change type…",
+          size: "sm",
+          variant: "quiet",
+          tooltip: "Show the same source as another type",
+          onPress: (cx) => {
             this.changing = !this.changing;
             cx.notify();
           },
-          { kind: "quiet", tooltip: "Show the same source as another type" },
-        ),
+        }),
       )
       .child(div().flex_1())
       .when(parts.length > 0, (el) =>
-        el.child(div().flex_none().text_size(11).text_color(t.dim).child(`${parts.length} changed`)),
+        el.child(div().flex_none().text_size(TYPE.small).text_color(t.dim).child(`${parts.length} changed`)),
       )
-      .child(Button(t, `${id}-cancel`, "Cancel", (cx) => cancel(cx)))
+      .child(Button(`${id}-cancel`, { label: "Cancel", size: "sm", onPress: (cx) => cancel(cx) }))
       .child(
-        Button(t, `${id}-save`, "Save", (cx) => save(cx), {
-          kind: "primary",
+        Button(`${id}-save`, {
+          label: "Save",
+          size: "sm",
+          variant: "primary",
           tooltip: "Save this widget with the layout",
+          onPress: (cx) => save(cx),
         }),
       );
     return PanelFrame(t, id, header, body, footer)
@@ -2629,8 +2470,8 @@ export function RenameField({ id, value, onCommit, onCancel }) {
       .child(
         TextField(t, id, entry?.state ?? null, {
           text: value ?? "",
-          height: 22,
-          size: 12,
+          height: FRAME.header,
+          size: TYPE.body,
           highlight: true,
           onStale: () => fields.delete(id),
           onMount: (cx) =>

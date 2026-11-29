@@ -18,7 +18,8 @@ import { TYPES, showOf } from "./widget-schema.js";
 export const GRID = { rowPx: 66, gapPx: 10 };
 
 /**
- * A widget's frame: its padding, its header's height and the gap under the header, in pixels.
+ * A widget's frame: its padding, its header's height (24, so a small ui.js Button fits it) and the
+ * gap under the header, in pixels.
  * ui.js's Card shares `pad` and `headerGap`. A number widget (a tile, tile-layout.js) has its own,
  * tighter padding. `chrome` is the width of the edit chrome (grip, size badge, gear, ×) the grid
  * draws `pad` in from a widget's top right corner in edit mode; the widget leaves that room empty
@@ -28,7 +29,7 @@ export const GRID = { rowPx: 66, gapPx: 10 };
  */
 export const FRAME = {
   pad: 12,
-  header: 22,
+  header: 24,
   headerGap: 8,
   chrome: 104,
   /** @returns {number} A tile's side padding (tile-layout.js `TILE.padX`). */
