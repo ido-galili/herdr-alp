@@ -135,7 +135,9 @@ the Overview starts on all your repositories, with a card that offers to add a w
 
   In View settings the filter is a dropdown, as a widget's is: the saved filters the layout can
   use, then **+ New filter…**, which edits a search in place and on Save keeps it as one of your
-  filters (**Save as filter**, with a name) or on the view alone (**Use only here**).
+  filters (**Save as filter**, with a name) or on the view alone (**Use only here**). **Edit
+  filter**, beside a saved one, opens the same filter editor as a widget's settings, over the
+  view: a change there is saved at once, for every widget and view on the filter.
   - **Herds:** your sessions, on the Map or as Cards, in every space or the ones you pick.
 
   A Board or a Table you changed and didn't save shows an orange dot on its view, with Save and
@@ -303,9 +305,10 @@ the Overview starts on all your repositories, with a card that offers to add a w
   directly with `herdr-app do tab.new '{"mod":"alp","props":{"tab":"herds"}}'`.
 - **Table:** a plain table of a search's or a board's issues and PRs, like GitHub's table view
   without its extras: no editing in cells, grouping, sums or dragging rows. The toolbar shows
-  the search and its count, Filter (the same dialog as the widgets), and Columns ▾, a checklist:
-  tick to show, drag to reorder; Title is always first, and Status and Iteration exist only for a
-  board's rows. Priority comes from the workspace's Priority field. Click a header to sort:
+  the search and its count (on a saved filter, the filter's name first), Filter (the same dialog
+  as the widgets; on a saved filter, the filter's editor, whose Save changes every widget and
+  view on it), and Columns ▾, a checklist: tick to show, drag to reorder; Title is always first,
+  and Status and Iteration exist only for a board's rows (a board filter's too). Priority comes from the workspace's Priority field. Click a header to sort:
   up, down, then back to the source's order. A row opens on GitHub, and shows Pin and Claude on
   hover. The first 100 rows load ("Showing 100 of 240 · Open on GitHub"); on a narrow tab
   columns drop from the right until Title has room. Filter, columns and sort are a preview with
@@ -371,7 +374,7 @@ GitHub › Filters saves each change at once, as the view bar does; the other pa
 |---|---|
 | GitHub › Repositories | the repos in scope: all your repositories (new ones join on their own; archived ones optional), or only the ones you pick |
 | GitHub › Local folders | each repository's clone, where its Claude buttons open; clones found under `~/projects`, `~/code` and the like are offered |
-| GitHub › Filters | the saved filters: Alp's, then yours, each with what it returns (PRs, Issues or Board), its name, how many widgets use it, Edit (the filter's editor, in the page) and ⋯ (Rename, Duplicate, Remove: one in use asks for a replacement first, one nobody uses goes at once with Undo). Find a filter, + New filter, and Restore default filters, which brings back Alp's you removed and resets the ones you edited |
+| GitHub › Filters | the saved filters: Alp's, then yours, each with what it returns (PRs, Issues or Board), its name, how many widgets use it, Edit (the filter's editor, in the page) and ⋯ (Rename, which adds " 2" to a name another filter has; Duplicate; Remove: one in use asks for a replacement first, one nobody uses goes at once with Undo). Find a filter, + New filter, and Restore default filters, which brings back Alp's you removed and resets the ones you edited |
 | Agents › Claude | what the Claude buttons type into the new Claude tab. `{repo}` and `{number}` are filled in; a `/command` works too |
 | Files | the Files editor's auto save and its delay |
 | Views | Alp's views in their order, each with its layout's icon, and Restore default views: it adds back any of Overview, Board and Herds you deleted (with its default settings, at its old place) and leaves your other views alone. It is off while all three are there, and saves with the Save bar. Adding, renaming, reordering and deleting views happens in the header |

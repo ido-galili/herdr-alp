@@ -126,10 +126,14 @@ in `alp-view`, shown from the pinned tab; it also opens as a tab with
     scope on All repos, the workspace on its layout). Which types take which `returns`: PRs a PR
     list, Count card, Statistics card and Table; issues an Issue list, Count card, Statistics
     card and Table; items an Issue list, Statistics card, Table and Board view (`filtersFor`).
+    A source is a saved filter only when it has `filter` and no `kind` (`savedFilterId`): an
+    inline board source's `filter` is the Board's text, even when it reads like an id.
     sources.js resolves a `{ filter }` source to the search it holds before anything else
     (`sourceOf`), so a widget on a filter and one with the same search share a fetch; a filter
-    that is gone says "Its filter was removed. Pick another in its settings." `usedBy` lists
-    every widget and view on a filter (the Overview's default layouts included), `removeFilter`
+    that is gone says "Its filter was removed. Pick another in its settings." Code that reads a
+    source's fields (the rows' repository and milestone chips, a table's columns) resolves it
+    first (`withSourceOf`). `usedBy` lists every widget and view on a filter (the Overview's
+    default layouts included), `removeFilter`
     refuses one in use unless given a replacement, and `withFiltersDashboardsAndViews` writes
     the filters, layouts and views it changed at once. No key means none of yours; the key is
     written once you have any, or by the move below (then possibly empty: it marks the move done,
@@ -203,7 +207,12 @@ in `alp-view`, shown from the pinned tab; it also opens as a tab with
       Filter… opening the widgets' dialog); Map or Cards and the spaces. New filter… shows Save as
       filter (a name) or Use only here under the fields; Create or Save writes the filter at once
       (`onSaveFilters`) and the view stores `source: { filter }`. A Board view on a saved filter
-      also gets the filter's board text in `boardView.query`, which the Board reads. Cancel, ×, Esc; Create view adds it at the end, shows it with its
+      also gets the filter's board text in `boardView.query`; the Board reads the filter's own
+      (view-state.js `boardFor`). Edit filter, beside a saved filter (`onEditFilter`), opens
+      `FilterEditor` as a card in the panel's place, ← back to View settings (main.js
+      `openViewFilterEditor`, `viewFilterEditor`): its writes go at once (`saveFilters`, which
+      hands the panel the new list through `takeFilters`), Duplicate and edit points the draft at
+      the copy, and Remove's replacement moves the draft too. Cancel, ×, Esc; Create view adds it at the end, shows it with its
       name in the rename field, and a Blank Dashboard opens in edit mode with Add widget open.
       View settings is the same card without Layout and Start from, and Save.
     - `props.tab` takes a view's id or its name (any case); `today` and `overview` open the
@@ -499,7 +508,8 @@ in `alp-view`, shown from the pinned tab; it also opens as a tab with
       rows, striped: the returns chip (PRs in `accent`, Issues in `done`, Board in `working`),
       a lock for Alp's, the name, "· edited" in `warning`, "Used by N widgets" (`settingsRows`),
       Edit and ⋯, whose menu has Rename (the name becomes a field in the row: Enter or Save),
-      Duplicate and Remove. Edit and + New filter put `FilterEditor` in the page as a card
+      Duplicate and Remove (a name another filter has, Alp's included, gets " 2": filters.js
+      `uniqueFilterName`). Edit and + New filter put `FilterEditor` in the page as a card
       (up to 640px) in place of the list. Remove of a filter in use opens the editor at its
       replace step; one nobody uses goes at once. Unlike the other pages, every change here is
       written at once through `filterHost` (main.js: `stored()`, `config()`, `write()`), with a
@@ -571,11 +581,15 @@ in `alp-view`, shown from the pinned tab; it also opens as a tab with
   cache nor the settings.
   - **Table** (`table-view.js`, `table-model.js`): a Table view's rows, from its `source`
     through the widgets' loader (`sources.js` `resolveSource` with `type: "table"`, the
-    `table: true` flavour: the first 100 issues and PRs with every field a table shows). A
-    toolbar: the search, read only, with "23 issues", Filter (the widgets' filter dialog on the
-    search or the board filter), Columns ▾ (a checklist: tick to show, drag to reorder, Title
-    fixed first; Status and Iteration only from a board) and Discard and Save while the draft
-    differs. 32px header, 34px rows: a header click sorts up, down, then the source's order;
+    `table: true` flavour: the first 100 issues and PRs with every field a table shows). A saved
+    filter's `{ filter }` is read as the source it stands for wherever the kind matters
+    (`tableSourceOf`, from the settings' `filters`: columns, the Columns menu, rows, ranks, the
+    draft). A toolbar: the search, read only (a saved filter's name before it, in `muted`), with
+    "23 issues", Filter (the widgets' filter dialog on a search or board filter of its own; on a
+    saved filter, `FilterEditor` as a card over the view, whose Duplicate and edit and Remove's
+    replacement move the table's draft), Columns ▾ (a checklist: tick to show, drag to reorder,
+    Title fixed first; Status and Iteration only from a board) and Discard and Save while the
+    draft differs. 32px header, 34px rows: a header click sorts up, down, then the source's order;
     widths fixed by kind, Title takes the rest; columns drop from the right until Title has
     220px. A row opens on GitHub and shows Pin and Claude on hover. Footer: "23 issues · Open on
     GitHub", or "Showing 100 of 240 · Open on GitHub". The shown table's rows are fetched first
