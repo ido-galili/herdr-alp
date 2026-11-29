@@ -4,7 +4,7 @@
 // one, opens the view's menu: Rename, Edit layout (Dashboard) or Save and Discard (Board, Table),
 // View settings…, Duplicate view, Move left and right, Delete view. A Board or Table view whose
 // filter, columns or sort differ from what is saved shows an orange dot. New view sits after the
-// last tab, only its + on a narrow tab. Tabs that don't fit go into "⌄ N more", in order; the
+// last tab, only its + on a narrow tab. Tabs that don't fit go into "▾ N more", in order; the
 // open one always stays in the bar.
 //
 // A tab is dragged to reorder: it lifts after 4 px (the widgets' rule) and a purple line shows
@@ -17,9 +17,9 @@
 // goes out through the callbacks, and the next render's props show it.
 
 import { div, svg } from "gpui-kit";
-import { h_flex, v_flex, Popup } from "gpui-base";
+import { h_flex, Popup } from "gpui-base";
 import { settings, theme } from "herdr";
-import { pressOnKey, warningColor } from "./ui.js";
+import { CARET, Menu, MenuHeading, MenuItem, MenuSeparator, TYPE, pressOnKey, unzoomed, warningColor } from "./ui.js";
 import { RenameField } from "./widget-panels.js";
 import {
   BAR,
@@ -46,7 +46,8 @@ const MENU_W = 230;
 const REOPEN_PAUSE = 400;
 
 /**
- * The app's zoom, which pointer positions and measured sizes carry and style lengths don't.
+ * The app's zoom, which pointer positions carry and style lengths don't: a drag's slop is
+ * measured with it (`lifts`). Widths and positions go through `unzoomed`.
  * @returns {number}
  */
 const zoom = () => Number(settings()?.zoom) || 1;
@@ -68,7 +69,7 @@ export class ViewBar {
   constructor() {
     /** The view whose ▾ menu is open, or null. */
     this.menu = null;
-    /** Whether "⌄ N more" is open. */
+    /** Whether "▾ N more" is open. */
     this.more = false;
     /** When a press outside closed a menu (see REOPEN_PAUSE). */
     this.closedAt = 0;
@@ -105,7 +106,7 @@ export class ViewBar {
   }
 
   /**
-   * Closes the ▾ menu and "⌄ N more".
+   * Closes the ▾ menu and "▾ N more".
    * @param {object} cx The context.
    * @param {boolean} [outside] Whether a press outside closed it (so it doesn't reopen at once).
    * @returns {void}
@@ -132,7 +133,7 @@ export class ViewBar {
   }
 
   /**
-   * Opens or closes "⌄ N more".
+   * Opens or closes "▾ N more".
    * @param {object} cx The context.
    * @returns {void}
    */
@@ -152,7 +153,7 @@ export class ViewBar {
    */
   measured(id, width, cx) {
     if (this.renaming === id) return;
-    const next = width / zoom();
+    const next = unzoomed(width);
     if (Math.abs((this.labels.get(id) ?? -1) - next) < 0.5) return;
     this.labels.set(id, next);
     cx.notify();
@@ -186,7 +187,7 @@ export class ViewBar {
     }
     this.menu = null;
     this.more = false;
-    this.drag = { id, start: event.position, grab: (event.local_position?.x ?? 0) / zoom(), x: 0, moved: false };
+    this.drag = { id, start: event.position, grab: unzoomed(event.local_position?.x ?? 0), x: 0, moved: false };
     cx.notify();
   }
 
@@ -201,7 +202,7 @@ export class ViewBar {
     if (!drag) return;
     if (!drag.moved && !lifts(drag.start, event.position, zoom())) return;
     drag.moved = true;
-    drag.x = (event.local_position?.x ?? 0) / zoom();
+    drag.x = unzoomed(event.local_position?.x ?? 0);
     cx.notify();
   }
 
@@ -277,7 +278,7 @@ export class ViewBar {
   }
 
   /**
-   * The bar: the tabs that fit, "⌄ N more" for the rest, New view; during a drag, the purple
+   * The bar: the tabs that fit, "▾ N more" for the rest, New view; during a drag, the purple
    * line and the lifted tab.
    * @param {{ id: string, t?: object, views: object[], activeId: string | null,
    *   unsaved?: Set<string>, narrow?: boolean, width?: number,
@@ -319,7 +320,7 @@ export class ViewBar {
         .items_center()
         .overflow_x_hidden()
         .on_size_change((size, cx) => {
-          const next = size.width / zoom();
+          const next = unzoomed(size.width);
           if (Math.abs((this.room ?? -1) - next) > 1) {
             this.room = next;
             cx.notify();
@@ -395,7 +396,7 @@ export class ViewBar {
       .items_center()
       .border_b_2()
       .border_color(active ? t.accent : "#00000000")
-      .text_size(12.5)
+      .text_size(TYPE.cardTitle)
       .font_medium()
       .cursor_pointer()
       .text_color(active ? t.foreground : t.muted)
@@ -430,7 +431,7 @@ export class ViewBar {
               this.toggleMenu(view.id, cx);
             })
             .tooltip("View menu")
-            .child("▾"),
+            .child(CARET.menu),
         ),
       );
     return Popup.new(`${id}-tab-popup-${view.id}`, tab)
@@ -503,62 +504,30 @@ export class ViewBar {
    */
   menuPanel(t, id, view, { index, count, unsaved }) {
     const rows = menuItems(view, { index, count, unsaved }).map((item, row) => {
-      if (item.separator) return div().flex_none().h(1).mx(2).my(5).bg(t.border);
-      const color = item.disabled ? t.dim : item.danger ? t.blocked : t.foreground;
-      const press = (cx) => {
-        if (!item.disabled) this.run(view, item.id, index, cx);
-      };
-      return h_flex()
-        .id(`${id}-menu-${view.id}-${item.id ?? row}`)
-        .flex_none()
-        .h(28)
-        .px(9)
-        .gap(9)
-        .items_center()
-        .rounded(6)
-        .text_size(12)
-        .text_color(color)
-        .when(!item.disabled, (el) =>
-          el
-            .cursor_pointer()
-            .hover((style) => style.bg(t.hover))
-            .focus((style) => style.bg(t.hover)),
-        )
-        .tab_index(0)
-        .on_key_down(pressOnKey(press))
-        .on_mouse_down("left", keep)
-        .on_click((_event, cx) => {
-          cx.stop_propagation();
-          press(cx);
-        })
-        .when(Boolean(item.tooltip), (el) => el.tooltip(item.tooltip))
-        .child(div().flex_1().min_w(0).truncate().child(item.label))
-        .when(Boolean(item.note), (el) => el.child(div().flex_none().text_size(11).text_color(t.dim).child(item.note)));
+      if (item.separator) return MenuSeparator();
+      return MenuItem(`${id}-menu-${view.id}-${item.id ?? row}`, {
+        label: item.label,
+        hint: item.note,
+        tone: item.danger ? "danger" : undefined,
+        disabled: item.disabled,
+        tooltip: item.tooltip,
+        onPress: (cx) => this.run(view, item.id, index, cx),
+      }).on_mouse_down("left", keep);
     });
-    return this.menuFrame(t, `${id}-menu-${view.id}`)
-      .w(MENU_W)
-      .child(
-        div().px(9).pt(6).pb(3).text_size(10.5).font_semibold().text_color(t.dim).truncate().child(menuHeading(view)),
-      )
-      .children(rows);
+    const heading = MenuHeading(menuHeading(view)).truncate();
+    return this.menuFrame(`${id}-menu-${view.id}`, [heading, ...rows], { width: MENU_W });
   }
 
   /**
-   * A menu's frame below its trigger, closed by a press outside it or Esc.
-   * @param {object} t The theme.
+   * A menu below its trigger (ui.js `Menu`), closed by a press outside it or Esc.
    * @param {string} id The element id.
-   * @returns {object} The frame.
+   * @param {object[]} items Its rows.
+   * @param {{ width?: number, minWidth?: number }} [size] Its width, or its least width.
+   * @returns {object} The menu.
    */
-  menuFrame(t, id) {
-    return v_flex()
-      .id(id)
+  menuFrame(id, items, size = {}) {
+    return Menu(id, items, size)
       .mt(2)
-      .p(6)
-      .rounded(10)
-      .border_1()
-      .border_color(t.border)
-      .bg(t.background)
-      .shadow_lg()
       .on_mouse_down_out((_event, cx) => this.closeMenus(cx, true))
       .on_key_down((event, cx) => {
         if (event.key !== "escape") return;
@@ -568,7 +537,7 @@ export class ViewBar {
   }
 
   /**
-   * "⌄ N more": the views out of sight, in order, as a menu; a click opens one.
+   * "▾ N more": the views out of sight, in order, as a menu; a click opens one.
    * @param {object} t The theme.
    * @param {string} id The ids' prefix.
    * @param {object[]} hidden The views in it.
@@ -583,7 +552,7 @@ export class ViewBar {
       .px(BAR.pad)
       .gap(4)
       .items_center()
-      .text_size(12.5)
+      .text_size(TYPE.cardTitle)
       .font_medium()
       .text_color(this.more ? t.foreground : t.dim)
       .cursor_pointer()
@@ -592,46 +561,20 @@ export class ViewBar {
       .on_key_down(pressOnKey((cx) => this.toggleMore(cx)))
       .on_click((_event, cx) => this.toggleMore(cx))
       .tooltip(hidden.map((view) => view.name).join(" · "))
-      .child(`⌄ ${hidden.length} more`);
-    const list = this.menuFrame(t, `${id}-more-list`)
-      .min_w(200)
-      .max_w(280)
-      .children(
-        hidden.map((view) =>
-          h_flex()
-            .id(`${id}-more-${view.id}`)
-            .flex_none()
-            .h(28)
-            .px(9)
-            .gap(8)
-            .items_center()
-            .rounded(6)
-            .text_size(12)
-            .text_color(t.foreground)
-            .cursor_pointer()
-            .hover((style) => style.bg(t.hover))
-            .focus((style) => style.bg(t.hover))
-            .tab_index(0)
-            .on_mouse_down("left", keep)
-            .on_key_down(
-              pressOnKey((cx) => {
-                this.more = false;
-                this.props?.onSelect?.(view.id, cx);
-              }),
-            )
-            .on_click((_event, cx) => {
-              cx.stop_propagation();
-              this.more = false;
-              this.props?.onSelect?.(view.id, cx);
-              cx.notify();
-            })
-            .child(svg(layoutIcon(view.layout)).size(BAR.icon).flex_none().text_color(t.muted))
-            .child(div().flex_1().min_w(0).truncate().child(view.name))
-            .when(unsaved.has(view.id), (el) =>
-              el.child(div().flex_none().size(BAR.dot).rounded_full().bg(warningColor(t))),
-            ),
-        ),
-      );
+      .child(`${CARET.menu} ${hidden.length} more`);
+    const rows = hidden.map((view) =>
+      MenuItem(`${id}-more-${view.id}`, {
+        label: view.name,
+        icon: layoutIcon(view.layout),
+        children: [unsaved.has(view.id) ? div().flex_none().size(BAR.dot).rounded_full().bg(warningColor(t)) : null],
+        onPress: (cx) => {
+          this.more = false;
+          this.props?.onSelect?.(view.id, cx);
+          cx.notify();
+        },
+      }).on_mouse_down("left", keep),
+    );
+    const list = this.menuFrame(`${id}-more-list`, rows, { minWidth: 200 }).max_w(280);
     return Popup.new(`${id}-more-popup`, button)
       .flex_none()
       .anchor("top_left")
@@ -657,7 +600,7 @@ export class ViewBar {
       .px(BAR.pad)
       .gap(5)
       .items_center()
-      .text_size(12.5)
+      .text_size(TYPE.cardTitle)
       .font_medium()
       .text_color(t.dim)
       .cursor_pointer()
@@ -666,7 +609,7 @@ export class ViewBar {
       .on_key_down(pressOnKey(open))
       .on_click((_event, cx) => open(cx))
       .tooltip("New view: a dashboard, board, table or herds")
-      .child(div().text_size(15).child("+"))
+      .child(div().text_size(TYPE.heading).child("+"))
       .when(!narrow, (el) => el.child("New view"));
   }
 
@@ -702,7 +645,7 @@ export class ViewBar {
           .gap(BAR.inner)
           .items_center()
           .bg(`${t.accent}26`)
-          .text_size(12.5)
+          .text_size(TYPE.cardTitle)
           .font_medium()
           .text_color(t.foreground)
           .child(svg(layoutIcon(view.layout)).size(BAR.icon).flex_none())

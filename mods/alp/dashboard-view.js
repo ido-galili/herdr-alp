@@ -15,7 +15,7 @@
 
 import { div } from "gpui-kit";
 import { h_flex } from "gpui-base";
-import { settings, theme } from "herdr";
+import { theme } from "herdr";
 import {
   COLUMNS,
   clampToLimits,
@@ -48,7 +48,7 @@ import {
 } from "./dashboard-drag.js";
 import { FRAME } from "./widget-layout.js";
 import { TYPES } from "./widget-schema.js";
-import { ICONS, IconButton, TextButton, pressOnKey, unzoomed } from "./ui.js";
+import { Button, ICONS, TYPE, unzoomed } from "./ui.js";
 
 /** The height of a widget's title row (widget-layout.js `FRAME.header`), where the chrome sits. */
 const TITLE_H = FRAME.header;
@@ -73,13 +73,6 @@ const FLASH_MS = 350;
 const FREE = { free: true };
 
 /**
- * The window's zoom: event positions and `on_size_change` sizes come in window pixels, while an
- * element's sizes are written unzoomed.
- * @returns {number}
- */
-const zoom = () => Number(settings().zoom) || 1;
-
-/**
  * A widget type's size limits, as widget-schema gives them.
  * @param {{ type: string }} widget
  * @returns {{ min?: object, max?: object }} The limits; none for an unknown type.
@@ -94,78 +87,28 @@ const limitsOf = (widget) => TYPES[widget?.type]?.sizes ?? {};
  * @returns {object} The button.
  */
 export function EditButton(id, onEdit) {
-  return TextButton(id, "Edit", onEdit, {
+  return Button(id, {
+    label: "Edit",
+    variant: "text",
+    size: "sm",
     icon: ICONS.edit,
     tooltip: "Move, resize, add and remove this dashboard's widgets",
+    onPress: onEdit,
   });
 }
 
 /**
- * A button of the edit bar: plain, quiet (no frame) or primary (Done).
- * @param {object} t The theme.
+ * A button of the edit bar (ui.js `Button`, md): plain, quiet (no frame) or primary (Done). A
+ * press on it goes no further, so it never reaches the grid.
  * @param {string} id A unique element id.
  * @param {string} label The label.
  * @param {(cx: object) => void} press Called on a click, ↵ or Space.
- * @param {"plain" | "quiet" | "primary"} kind How it looks.
+ * @param {"plain" | "quiet" | "primary"} variant How it looks.
  * @param {string} [tooltip]
  * @returns {object} The button.
  */
-function BarButton(t, id, label, press, kind, tooltip) {
-  return h_flex()
-    .id(id)
-    .flex_none()
-    .h(26)
-    .px(10)
-    .gap(6)
-    .items_center()
-    .rounded(7)
-    .text_size(12)
-    .font_medium()
-    .when(kind === "primary", (el) =>
-      el
-        .font_semibold()
-        .bg(t.accent)
-        .text_color(t.accent_foreground ?? t.background)
-        .hover((style) => style.opacity(0.85))
-        .focus((style) => style.opacity(0.85)),
-    )
-    .when(kind === "plain", (el) =>
-      el
-        .border_1()
-        .border_color(t.border)
-        .bg(t.background)
-        .text_color(t.foreground)
-        .hover((style) => style.bg(t.hover))
-        .focus((style) => style.bg(t.hover)),
-    )
-    .when(kind === "quiet", (el) =>
-      el
-        .text_color(t.muted)
-        .hover((style) => style.bg(t.hover).text_color(t.foreground))
-        .focus((style) => style.bg(t.hover).text_color(t.foreground)),
-    )
-    .cursor_pointer()
-    .tab_index(0)
-    .when(Boolean(tooltip), (el) => el.tooltip(tooltip))
-    .on_mouse_down("left", (_event, cx) => cx.stop_propagation())
-    .on_click((_event, cx) => {
-      cx.stop_propagation();
-      press(cx);
-    })
-    .on_key_down(pressOnKey(press))
-    .child(label);
-}
-
-/**
- * A press kept from reaching the widget under it, so a chrome button doesn't start a drag.
- * @param {object} child The button.
- * @returns {object} The button, wrapped.
- */
-const KeepPress = (child) =>
-  div()
-    .flex_none()
-    .on_mouse_down("left", (_event, cx) => cx.stop_propagation())
-    .child(child);
+const BarButton = (id, label, press, variant, tooltip) =>
+  Button(id, { label, variant, tooltip, onPress: press, keepPress: true });
 
 /**
  * A dashboard's grid, and its edit bar. One instance per dashboard shown, kept across renders
@@ -297,7 +240,7 @@ export class DashboardView {
     const widget = this.shown().find((each) => each.id === id);
     if (!widget || !this.width) return null;
     const columns = this.isWide() ? COLUMNS.wide : COLUMNS.narrow;
-    return cellBox(widget, columnWidth(this.width / zoom(), columns));
+    return cellBox(widget, columnWidth(unzoomed(this.width), columns));
   }
 
   /**
@@ -415,9 +358,8 @@ export class DashboardView {
     if (!drag.moved && Math.hypot(rawX, rawY) < DRAG_SLOP) return;
     const first = !drag.moved;
     drag.moved = true;
-    const z = zoom();
-    drag.offset = { x: rawX / z, y: rawY / z };
-    const colWidth = columnWidth(this.width / z, drag.columns);
+    drag.offset = { x: unzoomed(rawX), y: unzoomed(rawY) };
+    const colWidth = columnWidth(unzoomed(this.width), drag.columns);
     const widget = drag.from.find((one) => one.id === drag.id);
     if (!widget) return;
     // Wide, the widget stays where it's dropped and gaps stay. Narrow only reorders: its preview
@@ -639,7 +581,7 @@ export class DashboardView {
       .bg(`${t.accent}1a`)
       .border_1()
       .border_color(`${t.accent}66`)
-      .text_size(12);
+      .text_size(TYPE.body);
     if (this.confirmReset) {
       const keep = (cx) => {
         this.confirmReset = false;
@@ -660,8 +602,8 @@ export class DashboardView {
             .child("Put back the layout Alp ships for this dashboard? Your arrangement here goes."),
         )
         .child(div().flex_1())
-        .child(BarButton(t, `${id}-reset-keep`, "Keep editing", keep, "quiet"))
-        .child(BarButton(t, `${id}-reset-yes`, "Reset to default", reset, "primary"));
+        .child(BarButton(`${id}-reset-keep`, "Keep editing", keep, "quiet"))
+        .child(BarButton(`${id}-reset-yes`, "Reset to default", reset, "primary"));
     }
     const undo = (cx) => this.props.onUndo?.(cx);
     const wide = this.isWide();
@@ -684,27 +626,19 @@ export class DashboardView {
         el.child(
           h_flex()
             .flex_none()
-            .gap(4)
+            .gap(2)
             .items_center()
             .text_color(t.muted)
             .child(`${props.undoNote} ·`)
             .child(
-              div()
-                .id(`${id}-undo`)
-                .px(3)
-                .rounded(4)
-                .text_color(t.accent)
-                .font_medium()
-                .cursor_pointer()
-                .tab_index(0)
-                .hover((style) => style.bg(t.hover))
-                .focus((style) => style.bg(t.hover))
-                .on_click((_event, cx) => {
-                  cx.stop_propagation();
-                  undo(cx);
-                })
-                .on_key_down(pressOnKey(undo))
-                .child("Undo"),
+              Button(`${id}-undo`, {
+                label: "Undo",
+                variant: "text",
+                size: "sm",
+                color: t.accent,
+                onPress: undo,
+                keepPress: true,
+              }),
             ),
         ),
       );
@@ -714,7 +648,6 @@ export class DashboardView {
       .gap(8)
       .child(
         BarButton(
-          t,
           `${id}-add`,
           "+ Add widget",
           (cx) => this.props.onAddWidget?.(cx),
@@ -726,7 +659,6 @@ export class DashboardView {
       .when(wide, (el) =>
         el.child(
           BarButton(
-            t,
             `${id}-tidy`,
             "Tidy up",
             (cx) => this.tidy(cx),
@@ -737,7 +669,6 @@ export class DashboardView {
       )
       .child(
         BarButton(
-          t,
           `${id}-reset`,
           wide ? "Reset to default" : "Reset",
           (cx) => {
@@ -749,18 +680,10 @@ export class DashboardView {
         ),
       )
       .child(
-        BarButton(
-          t,
-          `${id}-cancel`,
-          "Cancel",
-          (cx) => this.props.onCancel?.(cx),
-          "quiet",
-          "Drop every change since Edit",
-        ),
+        BarButton(`${id}-cancel`, "Cancel", (cx) => this.props.onCancel?.(cx), "quiet", "Drop every change since Edit"),
       )
       .child(
         BarButton(
-          t,
           `${id}-done`,
           "Done",
           (cx) => this.props.onDone?.(this.wideLayout(), cx),
@@ -806,7 +729,7 @@ export class DashboardView {
     const editing = props.editing === true;
     const wide = this.isWide();
     const columns = wide ? COLUMNS.wide : COLUMNS.narrow;
-    const colWidth = columnWidth(this.width / zoom(), columns);
+    const colWidth = columnWidth(unzoomed(this.width), columns);
     const shown = this.shown();
     const drag = this.drag?.moved ? this.drag : null;
     const spare = editing ? 1 : 0;
@@ -890,7 +813,7 @@ export class DashboardView {
       .border_dashed()
       .border_color(t.accent)
       .bg(`${t.accent}14`)
-      .text_size(11)
+      .text_size(TYPE.small)
       .text_color(t.accent)
       .child("drops here");
   }
@@ -930,19 +853,19 @@ export class DashboardView {
       .right(CHROME_INSET)
       .w(FRAME.chrome)
       .h(TITLE_H)
-      .gap(4)
-      .pl(6)
+      .gap(3)
+      .pl(4)
       .items_center()
       .justify_end()
       .rounded(6)
       .bg(t.background)
-      .child(div().flex_none().text_size(12).text_color(t.dim).child("⠿"))
+      .child(div().flex_none().text_size(TYPE.body).text_color(t.dim).child("⠿"))
       .child(
         div()
           .flex_none()
           .px(5)
           .rounded(4)
-          .text_size(10.5)
+          .text_size(TYPE.small)
           .font_semibold()
           .bg(lit ? t.accent : t.hover)
           .text_color(lit ? (t.accent_foreground ?? t.background) : t.muted)
@@ -950,20 +873,26 @@ export class DashboardView {
       )
       .when(!lifted && props.hasSettings?.(widget) !== false, (el) =>
         el.child(
-          KeepPress(
-            IconButton(`${key}-gear`, ICONS.settings, (cx) => this.props.onOpenSettings?.(widget.id, cx), {
-              tooltip: "Widget settings",
-            }),
-          ),
+          Button(`${key}-gear`, {
+            variant: "icon",
+            size: "sm",
+            icon: ICONS.settings,
+            tooltip: "Widget settings",
+            keepPress: true,
+            onPress: (cx) => this.props.onOpenSettings?.(widget.id, cx),
+          }),
         ),
       )
       .when(!lifted, (el) =>
         el.child(
-          KeepPress(
-            IconButton(`${key}-remove`, ICONS.close, (cx) => this.removeWidget(widget.id, cx), {
-              tooltip: "Remove from this dashboard",
-            }),
-          ),
+          Button(`${key}-remove`, {
+            variant: "icon",
+            size: "sm",
+            icon: ICONS.close,
+            tooltip: "Remove from this dashboard",
+            keepPress: true,
+            onPress: (cx) => this.removeWidget(widget.id, cx),
+          }),
         ),
       );
     const frame = div()

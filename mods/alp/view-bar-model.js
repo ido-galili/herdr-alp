@@ -1,5 +1,5 @@
 // The view bar's and the New view panel's sums, kept apart from what draws them (view-bar.js,
-// view-panel.js) so they can be tested: which tabs fit in the bar and which go into "⌄ N more"
+// view-panel.js) so they can be tested: which tabs fit in the bar and which go into "▾ N more"
 // (the open view always stays), where a dragged tab drops, the ▾ menu's items for each layout,
 // and the panel's draft: what each layout starts with, a copy of another view, and the view that
 // Create or Save hands over.
@@ -41,7 +41,7 @@ export const TAB_SLOP = DRAG_SLOP;
 /**
  * The bar's measures in unzoomed pixels: the space between tabs, a tab's padding either side,
  * its icon and the gaps inside it, the unsaved dot, the ▾, and roughly how wide a letter of a
- * name is (12.5 px, medium). `more` is "⌄ N more"'s width, `newView` and `plus` New view's, wide
+ * name is (12.5 px, medium). `more` is "▾ N more"'s width, `newView` and `plus` New view's, wide
  * and narrow. `spare` is kept free for the ▾ that shows on a hovered tab.
  */
 export const BAR = {
@@ -86,15 +86,15 @@ export function estimateLabel(name, unsaved = false) {
 export const tabWidth = (label, caret) => label + 2 * BAR.pad + (caret ? BAR.inner + BAR.caret : 0);
 
 /**
- * Which tabs the bar shows and which go into "⌄ N more". Every tab shows when they all fit with
- * New view after them. Otherwise "⌄ N more" takes its place too, the open view keeps its place,
- * and the others show in order while they fit; the rest are listed in "⌄ N more", in order.
+ * Which tabs the bar shows and which go into "▾ N more". Every tab shows when they all fit with
+ * New view after them. Otherwise "▾ N more" takes its place too, the open view keeps its place,
+ * and the others show in order while they fit; the rest are listed in "▾ N more", in order.
  * @param {{ id: string }[]} views The views, in order.
  * @param {string | null} activeId The open view.
  * @param {(id: string) => number} widthOf A tab's width, the ▾ included on the open one.
  * @param {number} room The bar's width.
  * @param {{ newWidth?: number }} [options] New view's width (narrow: its +).
- * @returns {{ shown: string[], more: string[] }} The ids shown in the bar and in "⌄ N more", each in order.
+ * @returns {{ shown: string[], more: string[] }} The ids shown in the bar and in "▾ N more", each in order.
  */
 export function fitTabs(views, activeId, widthOf, room, { newWidth = BAR.newView } = {}) {
   const ids = views.map((view) => view.id);
