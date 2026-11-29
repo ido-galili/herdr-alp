@@ -483,6 +483,10 @@ function CardsView(t, model, groups, live, actions) {
         else if (canvas?.hot === session.id) canvas.setHot(null, cx);
       })
       .child(`+ ${session.name}, above`);
+  /**
+   * The dim → between two sessions.
+   * @returns {object}
+   */
   const arrow = () => div().text_size(TYPE.body).text_color(t.dim).child("→");
   return v_flex()
     .gap(10)

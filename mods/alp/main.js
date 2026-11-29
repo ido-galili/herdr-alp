@@ -2869,6 +2869,11 @@ export default class AlpView extends View {
    * @returns {object} The header row.
    */
   header(t) {
+    /**
+     * The page's title, 18 px semibold.
+     * @param {string} text The title.
+     * @returns {object}
+     */
     const title = (text) => div().text_size(TYPE.title).font_semibold().text_color(t.foreground).child(text);
     if (this.tab === SETTINGS_TAB) {
       return h_flex()
@@ -3144,6 +3149,11 @@ export default class AlpView extends View {
    * @returns {object[]} The two buttons.
    */
   draftButtons(t, id) {
+    /**
+     * A button's element id, safe for any view id.
+     * @param {string} name The button's name ("save", "discard").
+     * @returns {string}
+     */
     const key = (name) => `view-${name}-${id}`.replace(/[^\w-]/g, "_");
     return [
       Button(key("discard"), {

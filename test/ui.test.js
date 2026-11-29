@@ -21,6 +21,13 @@ const STUBS = {
 };
 
 registerHooks({
+  /**
+   * Resolves the runtime's modules (gpui-kit, gpui-base, herdr) to the stubs above.
+   * @param {string} specifier The import.
+   * @param {object} context Node's resolve context.
+   * @param {Function} nextResolve Node's next resolver.
+   * @returns {object}
+   */
   resolve(specifier, context, nextResolve) {
     if (!(specifier in STUBS)) return nextResolve(specifier, context);
     return { url: `data:text/javascript,${encodeURIComponent(STUBS[specifier])}`, shortCircuit: true };

@@ -768,6 +768,12 @@ export class ViewPanel {
         : from
           ? `Starts with ${from.name}'s settings below`
           : null;
+    /**
+     * Picks what the new view starts from: blank, or (opening the list) a copy of a view.
+     * @param {string} value "blank" or "copy".
+     * @param {object} cx The window context.
+     * @returns {void}
+     */
     const pick = (value, cx) => {
       if (value === "blank") {
         this.copyOpen = false;

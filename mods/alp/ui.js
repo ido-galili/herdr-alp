@@ -266,6 +266,11 @@ export function mix(from, to, amount) {
 export function luminance(color) {
   const channels = parseHex(color);
   if (!channels) return NaN;
+  /**
+   * A channel in linear light.
+   * @param {number} value The channel, 0-255.
+   * @returns {number} 0 to 1.
+   */
   const linear = (value) => {
     const c = value / 255;
     return c <= 0.03928 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4;
@@ -627,12 +632,21 @@ function buttonElement(id, props, size) {
         icon: lit ? t.accent : (color ?? t.dim),
       }[variant];
   const lifted = color ?? (lit ? t.accent : t.foreground);
-  // How it looks hovered (and focused, but for plain's accent frame).
+  /**
+   * How it looks hovered (and focused, but for plain's accent frame).
+   * @param {object} style The hover or focus style.
+   * @returns {object} The style.
+   */
   const lift = (style) => {
     if (variant === "primary") return style.opacity(0.85);
     if (variant === "plain") return style.bg(t.hover);
     return style.bg(t.hover).text_color(lifted).opacity(1);
   };
+  /**
+   * How it looks focused: plain gets an accent frame, the others their hover look.
+   * @param {object} style The focus style.
+   * @returns {object} The style.
+   */
   const focusLook = (style) => (variant === "plain" ? style.border_color(t.accent) : lift(style));
   const fade = iconOnly && picture && !color;
   const glyph = iconOnly
@@ -847,6 +861,11 @@ export function Segmented(id, options, value, onPick, { fill = false } = {}) {
     .children(
       options.map((option) => {
         const on = option.value === value;
+        /**
+         * Picks this part unless it is the picked one.
+         * @param {object} cx The window context.
+         * @returns {void}
+         */
         const pick = (cx) => {
           if (!on) onPick(option.value, cx);
         };
@@ -899,6 +918,11 @@ const sameValue = (a, b) => JSON.stringify(a ?? null) === JSON.stringify(b ?? nu
  */
 export function Pill(id, { label, on = false, onPress, tooltip, disabled = false, dashed = false }) {
   const t = theme();
+  /**
+   * Calls `onPress` unless the pill is disabled.
+   * @param {object} cx The window context.
+   * @returns {void}
+   */
   const press = (cx) => {
     if (!disabled) onPress(cx);
   };

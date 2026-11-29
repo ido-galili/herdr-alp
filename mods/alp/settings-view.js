@@ -724,6 +724,11 @@ export class SettingsForm {
    * @returns {object} The list.
    */
   sideList(t) {
+    /**
+     * A group's heading in the side list, 11.5 px semibold dim.
+     * @param {string} text The heading.
+     * @returns {object}
+     */
     const group = (text) =>
       div().px(10).pt(12).pb(4).text_size(TYPE.small).font_semibold().text_color(t.dim).child(text);
     return v_flex()
