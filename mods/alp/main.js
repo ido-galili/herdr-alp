@@ -22,7 +22,7 @@
 // layouts, the boards and the other tables in the background, each distinct source once
 // (sources.js). The results are kept by source in cache.json, so Alp draws at once when it opens.
 
-import { View, div, svg } from "gpui-kit";
+import { View, div, image, svg } from "gpui-kit";
 import { h_flex, v_flex, Popup, ScrollHandle } from "gpui-base";
 import {
   checking,
@@ -2893,10 +2893,10 @@ export default class AlpView extends View {
   }
 
   /**
-   * The header. In a view: "Alp", the view bar (a tab per view, New view, and "⌄ N more" for
-   * those that don't fit), "Updated · Refresh" and Settings; a narrow tab drops their words
-   * before it cuts off a button, and New view shrinks to its +. On a Herds view, Refresh reads
-   * the sessions again; elsewhere it fetches from GitHub. With Settings in place: "Back to
+   * The header. In a view: the llama and "Alp", the view bar (a tab per view, New view, and "⌄ N
+   * more" for those that don't fit), "Updated · Refresh" and Settings; a narrow tab drops their
+   * words before it cuts off a button, and New view shrinks to its +. On a Herds view, Refresh
+   * reads the sessions again; elsewhere it fetches from GitHub. With Settings in place: "Back to
    * <view>" and "Alp settings". The settings copy shows its title alone.
    * @param {object} t The theme.
    * @returns {object} The header row.
@@ -2952,21 +2952,28 @@ export default class AlpView extends View {
     const room = this.width / (Number(settings().zoom) || 1) - 36;
     const fit = { when: room >= HEADER_FULL, settingsLabel: room >= HEADER_NO_WHEN };
     const right = (fit.when ? 170 : 70) + (fit.settingsLabel ? 90 : 34);
-    return h_flex()
-      .items_center()
-      .gap(18)
-      .border_b_1()
-      .border_color(t.border)
-      .child(title("Alp"))
-      .child(this.viewBarFor(t, !fit.when, Math.max(120, room - 60 - right)))
-      .child(
-        h_flex()
-          .flex_none()
-          .items_center()
-          .gap(8)
-          .child(this.updated(t, fetchedAt, busy, (cx) => (herds ? this.reloadHerds(cx) : this.refresh(cx)), fit.when))
-          .child(this.settingsButton(t, fit.settingsLabel)),
-      );
+    return (
+      h_flex()
+        .items_center()
+        .gap(18)
+        .border_b_1()
+        .border_color(t.border)
+        .child(
+          h_flex().flex_none().items_center().gap(9).child(image(ICONS.llama).size(30).flex_none()).child(title("Alp")),
+        )
+        // The llama takes 39 px more than the title did.
+        .child(this.viewBarFor(t, !fit.when, Math.max(120, room - 99 - right)))
+        .child(
+          h_flex()
+            .flex_none()
+            .items_center()
+            .gap(8)
+            .child(
+              this.updated(t, fetchedAt, busy, (cx) => (herds ? this.reloadHerds(cx) : this.refresh(cx)), fit.when),
+            )
+            .child(this.settingsButton(t, fit.settingsLabel)),
+        )
+    );
   }
 
   /**

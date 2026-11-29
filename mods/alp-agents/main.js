@@ -90,12 +90,38 @@ const SUMMARY = [
   [3, "done"],
 ];
 
-function duration(ms) {
-  const m = Math.floor(ms / 60000);
-  if (m < 1) return "<1m";
-  if (m < 60) return `${m}m`;
-  const h = Math.floor(m / 60);
-  return h < 24 ? `${h}h` : `${Math.floor(h / 24)}d`;
+/**
+ * A status as a small still tile: the status's colour on a tint of it, with a ring (working),
+ * "!" (Needs you), a check (done) or a hollow ring (idle). Nothing in it moves, so a working
+ * agent costs no redraws. The same tile is drawn by alp, alp-tabs and alp-pane-agent.
+ * @param {Record<string, string>} t The theme.
+ * @param {string | null} status working, blocked, done or idle.
+ * @param {number} [size] The tile's side, in pixels.
+ * @returns {object | null} The tile, or null for no status.
+ */
+function statusTile(t, status, size = 16) {
+  const glyph = Math.round(size * 0.62);
+  const tile = (color, fill) =>
+    div().size(size).flex_none().rounded(4).bg(fill).flex().items_center().justify_center().text_color(color);
+  if (status === "working")
+    return tile(t.working, `${t.working}26`).child(svg("mods/workspace-chrome/spinner.svg").size(glyph));
+  if (status === "blocked")
+    return tile(t.blocked, `${t.blocked}26`)
+      .text_size(Math.round(size * 0.66))
+      .font_bold()
+      .child("!");
+  if (status === "done") return tile(t.done, `${t.done}26`).child(svg("mods/workspace-chrome/check.svg").size(glyph));
+  if (status === "idle") {
+    const idle = t.idle ?? t.dim;
+    return tile(idle, `${idle}33`).child(
+      div()
+        .size(Math.round(size / 2))
+        .rounded_full()
+        .border(1.5)
+        .border_color(t.muted ?? idle),
+    );
+  }
+  return null;
 }
 
 // What a stored color name looks like on a space avatar: the same table as the spaces mod.
@@ -158,7 +184,6 @@ export default class Agents extends View {
     if (!Array.isArray(this.pendingPins)) this.pendingPins = [];
     if (!this.pendingPins.length) localStorage.removeItem("pins");
     this.migratingPins = new Set();
-    cx.timer.every(30000, (cx) => cx.notify());
   }
 
   // Stamps agents whose state changed. Done and idle count as one: looking at a
@@ -257,7 +282,7 @@ export default class Agents extends View {
     });
   }
 
-  subRow(t, s, shown, compact) {
+  subRow(t, s, shown) {
     const k = s.t;
     const st = kidStatus(k, this.listed);
     const pic = icon(k.program, 14, t.foreground);
@@ -296,64 +321,17 @@ export default class Agents extends View {
           .text_color(on ? t.foreground : t.muted)
           .child(k.name || k.template || k.program?.name || k.address),
       )
-      .children([this.status(t, { status: st }, compact)].filter(Boolean));
+      .children([this.status(t, { status: st })].filter(Boolean));
   }
 
   /**
-   * An agent's status mark: a spinner while working, "Needs you" (compact: a "!" where a header
-   * already says it), a check when done; idle has none (its row fades instead).
+   * An agent's status mark: its still tile (see statusTile).
    * @param {Record<string, string>} t The theme.
    * @param {{ status: string }} a The agent, or just its status.
-   * @param {boolean} [compact] Show a "!" tile instead of "Needs you".
    * @returns {object | null}
    */
-  status(t, a, compact = false) {
-    if (a.status === "working")
-      return svg("mods/workspace-chrome/spinner.svg").size(12).mx(1).flex_none().text_color(t.working).spin(900);
-    if (a.status === "blocked" && compact)
-      return div()
-        .size(14)
-        .flex_none()
-        .rounded(4)
-        .bg(t.blocked + "26")
-        .text_size(10.5)
-        .font_bold()
-        .text_color(t.blocked)
-        .flex()
-        .items_center()
-        .justify_center()
-        .child("!");
-    if (a.status === "blocked")
-      return div()
-        .flex_none()
-        .px(6)
-        .h(18)
-        .rounded(5)
-        .bg(t.blocked + "26")
-        .text_size(11.5)
-        .font_semibold()
-        .text_color(t.blocked)
-        .flex()
-        .items_center()
-        .child("Needs you");
-    if (a.status === "done")
-      return svg("mods/workspace-chrome/check.svg").size(12).mx(1).flex_none().text_color(t.done);
-    return null;
-  }
-
-  /**
-   * The words before an agent's mark: "working", "done 4m"; for idle (its row is faded) or any
-   * other state just how long it has been in it ("2d").
-   * @param {Record<string, string>} t The theme.
-   * @param {{ status: string }} a The agent.
-   * @param {string | null} ago How long since its state changed ("4m"), or null when not known.
-   * @returns {object | null}
-   */
-  word(t, a, ago) {
-    const text = (s, color) => div().flex_none().text_size(11.5).text_color(color).child(s);
-    if (a.status === "working") return text("working", t.working);
-    if (a.status === "done") return text(ago ? `done ${ago}` : "done", t.done);
-    return ago ? text(ago, t.dim) : null;
+  status(t, a) {
+    return statusTile(t, a.status);
   }
 
   /**
@@ -403,7 +381,7 @@ export default class Agents extends View {
       const subs = collapsed ? [] : this.tree(all, a.address);
       const r = row(a, subs, kind);
       if (this.folded.has(a.address)) return [r];
-      return [r, ...subs.map((s) => this.subRow(t, s, shown, kind === "section"))];
+      return [r, ...subs.map((s) => this.subRow(t, s, shown))];
     };
 
     // The fold chevron; folded, the count too, colored by the most urgent one.
@@ -470,9 +448,9 @@ export default class Agents extends View {
     }
 
     /**
-     * An agent's row: on the rail a tile with its initial; unfolded its name, then the status in
-     * words ("working", "done 4m", "2d") and its mark. Outside a space (pinned, a section)
-     * the space's avatar goes before the name, and under a section's header "Needs you" is a "!".
+     * An agent's row: on the rail a tile with its initial and its status tile on the corner;
+     * unfolded its name, then its status tile. Outside a space (pinned, a section) the space's
+     * avatar goes before the name.
      * @param {object} a The agent.
      * @param {object[]} [subs] Its sub-agents, from tree().
      * @param {string | null} [kind] The group it is under ("pinned", "section", "space"); null on the rail.
@@ -492,22 +470,9 @@ export default class Agents extends View {
         const fill = color.startsWith("#") ? color : (MARK[color] ?? t[color]);
         const quiet = a.status === "idle";
         const ring = a.focused ? t.selected : t.chrome;
-        const badge =
-          a.status === "working"
-            ? div()
-                .absolute()
-                .top(-4)
-                .right(-4)
-                .size(12)
-                .rounded_full()
-                .bg(ring)
-                .flex()
-                .items_center()
-                .justify_center()
-                .child(svg("mods/workspace-chrome/spinner.svg").size(10).text_color(t.working).spin(900))
-            : a.status === "blocked" || a.status === "done"
-              ? div().absolute().top(-3).right(-3).size(9).rounded_full().border(2).border_color(ring).bg(t[a.status])
-              : null;
+        // The status tile, small, on a ring of the row's own background.
+        const tile = statusTile(t, a.status, 12);
+        const badge = tile ? div().absolute().top(-5).right(-5).p(1).rounded(5).bg(ring).child(tile) : null;
         return h_flex()
           .id(`ag-${a.address}`)
           .h(30)
@@ -541,7 +506,6 @@ export default class Agents extends View {
               .when(Boolean(badge), (el) => el.child(badge)),
           );
       }
-      const when = this.since(a);
       const idle = a.status === "idle" && !a.focused;
       const isPinned = a.pinned;
       const pin = div()
@@ -619,12 +583,7 @@ export default class Agents extends View {
         .when(Boolean(machine), (el) => el.child(div().text_size(11.5).text_color(t.dim).child(machine)))
         .when(subs.length > 0, (el) => el.child(fold(a, subs)))
         .when(this.hovered === a.address, (el) => el.child(pin))
-        .children(
-          [
-            this.hovered !== a.address && this.word(t, a, when ? duration(now - when) : null),
-            this.status(t, a, kind === "section"),
-          ].filter(Boolean),
-        );
+        .children([this.status(t, a)].filter(Boolean));
     };
 
     // Groups in list order: priority sections, or spaces after the same Needs you section.
@@ -745,7 +704,7 @@ export default class Agents extends View {
         .when(!open, (el) =>
           el
             .when(g.kind === "pinned" && !byPriority && top && top !== "idle", (el) =>
-              el.child(this.status(t, { status: top }, true)),
+              el.child(this.status(t, { status: top })),
             )
             .child(svg("mods/workspace-chrome/chevron-right.svg").size(11).flex_none().text_color(t.dim)),
         );
