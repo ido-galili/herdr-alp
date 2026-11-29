@@ -3,23 +3,9 @@
 // dropdown ("Next", which moves on by itself, or one picked by hand).
 
 import { div } from "gpui-kit";
-import { h_flex, v_flex, Popup } from "gpui-base";
+import { h_flex, v_flex } from "gpui-base";
 import { theme } from "herdr";
-import {
-  Bar,
-  Button,
-  CARET,
-  CONTROL,
-  Chip,
-  Menu,
-  MenuHeading,
-  MenuItem,
-  TYPE,
-  daysUntil,
-  formatDate,
-  statusColor,
-  warningColor,
-} from "./ui.js";
+import { Bar, Chip, Dropdown, TYPE, daysUntil, formatDate, statusColor, warningColor } from "./ui.js";
 
 const WEEK_DAYS = 7;
 
@@ -39,60 +25,65 @@ export function dueWords(t, milestone) {
 }
 
 /**
- * The milestone dropdown: a small plain Button naming the shown choice ("v2.4 · next ▾"), and
- * while open a ui.js Menu under it. A row is `{ key, title, tag, sub, subColor, right }` (a
- * MenuItem: the title with its dim tag, `sub` as its note, `right` as its hint), or `{ heading }`
- * for a MenuHeading between groups. Picking a row calls `onPick(key, cx)`.
+ * The milestone dropdown: a ui.js `Dropdown` with a small (24 px) trigger naming the shown choice
+ * ("v2.4 · next ▾"), its list 4 px under it. A row is `{ key, title, tag, sub, subColor, right }`
+ * (a MenuItem: the title with its dim tag, `sub` as its note in `subColor`, `right` as its hint),
+ * or `{ heading }` for a MenuHeading between groups. Picking a row calls `onPick(key, cx)`.
  * @param {string} id A unique element id.
  * @param {{ open: boolean, label: string, tag?: string | null, rows: object[], picked: string,
  *   onToggle(cx: object): void, onOutside(cx: object): void, onPick(key: string, cx: object): void,
  *   tooltip?: string, anchor?: string }} options `picked` is the key of the row shown as chosen;
- *   `anchor` is the button's corner the list hangs from: "top_left" (default) or "top_right"
- *   for a button at a card's right end.
- * @returns {object} The button, with its list while open.
+ *   `onToggle` opens it, `onOutside` closes it (a press outside, Escape, a pick); `anchor` is the
+ *   trigger's corner the list lines up with: "top_left" (default) or "top_right" for a trigger at
+ *   a card's right end.
+ * @returns {object} The dropdown.
  */
 export function MilestoneMenu(
   id,
   { open, label, tag, rows, picked, onToggle, onOutside, onPick, tooltip, anchor = "top_left" },
 ) {
   const t = theme();
-  const trigger = Button(`${id}-button`, {
-    label,
+  /**
+   * A row's words: the title, with its dim tag after it ("next").
+   * @param {string} title The title.
+   * @param {string | null | undefined} rowTag The tag.
+   * @returns {string | object}
+   */
+  const titled = (title, rowTag) =>
+    rowTag
+      ? h_flex()
+          .gap(6)
+          .items_baseline()
+          .child(div().min_w(0).truncate().child(title))
+          .child(div().flex_none().text_size(TYPE.small).text_color(t.dim).child(rowTag))
+      : title;
+  return Dropdown(id, {
     size: "sm",
-    lit: open,
+    open,
+    anchor,
+    minWidth: 300,
     tooltip: open ? undefined : tooltip,
-    onPress: onToggle,
-    children: [tag ? div().text_color(t.dim).child(`· ${tag}`) : null, div().text_color(t.dim).child(CARET.menu)],
-  });
-  if (!open) return trigger;
-  const list = Menu(
-    `${id}-list`,
-    rows.map((row, index) =>
+    label: tag
+      ? h_flex()
+          .gap(5)
+          .child(div().flex_none().child(label))
+          .child(div().flex_none().text_color(t.dim).child(`· ${tag}`))
+      : label,
+    value: picked,
+    options: rows.map((row) =>
       row.heading
-        ? MenuHeading(row.heading)
-        : MenuItem(`${id}-row-${index}`, {
-            label: row.tag
-              ? h_flex()
-                  .gap(6)
-                  .items_baseline()
-                  .child(div().min_w(0).truncate().child(row.title))
-                  .child(div().flex_none().text_size(TYPE.small).text_color(t.dim).child(row.tag))
-              : row.title,
-            // An overdue milestone's due words keep their red: an element in the note's place.
-            note:
-              row.sub && row.subColor && row.subColor !== t.dim
-                ? div().min_w(0).truncate().text_color(row.subColor).child(row.sub)
-                : row.sub,
+        ? { heading: row.heading }
+        : {
+            value: row.key,
+            label: titled(row.title, row.tag),
+            note: row.sub,
+            noteColor: row.subColor,
             hint: row.right ?? undefined,
-            picked: row.key === picked,
-            onPress: (cx) => onPick(row.key, cx),
-          }),
+          },
     ),
-    { width: 300 },
-  )
-    .mt(CONTROL.sm + 4)
-    .on_mouse_down_out((_event, cx) => onOutside(cx));
-  return Popup.new(`${id}-popup`, trigger).anchor(anchor).content(list);
+    onOpenChange: (next, cx) => (next ? onToggle(cx) : onOutside(cx)),
+    onPick: (key, cx) => onPick(key, cx),
+  });
 }
 
 /**
