@@ -6,10 +6,10 @@ import { theme } from "herdr";
 import { reReviewOf, reReviewTooltip } from "./re-review.js";
 import { hasTerm, termOf, valuesOf } from "./search-terms.js";
 import {
+  Button,
   Chip,
   DashedMark,
   ICONS,
-  IconButton,
   NeedsYou,
   ago,
   claudeTooltip,
@@ -77,7 +77,7 @@ export function checksChip(t, pr, prefix) {
 }
 
 /**
- * The Claude button for an issue or PR. With its prompt set, it shows the Claude mark, and its
+ * The Claude button for an issue or PR, a small icon Button. With its prompt set, it shows the Claude mark, and its
  * tooltip starts "Review" (a PR) or "Start" (an issue); a click opens a Claude tab on the item
  * and a middle click opens it in the background. Without one, the mark is dashed and a click
  * opens Settings, where the prompt is set.
@@ -91,16 +91,23 @@ export function ClaudeButton(prefix, item, actions) {
   const id = `${prefix}-go-${itemKey(item)}`;
   const prompt = actions.prompt(item.kind);
   if (!prompt) {
-    return IconButton(id, null, (cx) => actions.openSettings?.(cx), {
+    return Button(id, {
+      variant: "icon",
+      size: "sm",
       mark: DashedMark(theme()),
       label: "Set prompt",
       tooltip: noPromptTooltip(item.kind),
+      onPress: (cx) => actions.openSettings?.(cx),
     });
   }
-  return IconButton(id, ICONS.claude, () => actions.launch(item), {
+  return Button(id, {
+    variant: "icon",
+    size: "sm",
+    icon: ICONS.claude,
     picture: true,
     label: item.kind === "pr" ? "Review" : "Start",
     tooltip: claudeTooltip(fillPrompt(prompt, item)),
+    onPress: () => actions.launch(item),
     onMiddleClick: (cx) => actions.launch(item, { background: true, cx }),
   });
 }

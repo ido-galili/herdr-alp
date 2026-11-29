@@ -26,14 +26,15 @@ import { ClaudeButton, checksChip, decisionChip, reReviewChip } from "./my-day.j
 import { MilestoneMenu, ProgressBand, dueWords, milestoneRows, progressColor } from "./spotlight.js";
 import {
   Bar,
+  Button,
+  CARD,
+  CONTROL,
   Chip,
   GroupHeading,
   ICONS,
-  IconButton,
   LIST_ROW,
   Note,
   Row,
-  TextButton,
   TYPE,
   Toggle,
   ago,
@@ -437,7 +438,13 @@ function Footer(t, more) {
  */
 function GithubMark(opts, url, tooltip) {
   if (!url || opts.editing) return null;
-  return IconButton(`${opts.prefix}-github`, ICONS.github, () => openUrl(url), { tooltip });
+  return Button(`${opts.prefix}-github`, {
+    variant: "icon",
+    size: "sm",
+    icon: ICONS.github,
+    tooltip,
+    onPress: () => openUrl(url),
+  });
 }
 
 /**
@@ -466,7 +473,7 @@ function Frame(widget, opts, { extras = [], note = null, outline = null, body, l
     .h(cellHeight(h))
     .p(FRAME.pad)
     .gap(FRAME.headerGap)
-    .rounded(10)
+    .rounded(CARD.radius)
     .bg(t.background)
     .border_1()
     .border_color(outline ?? t.border)
@@ -535,7 +542,15 @@ function StateBody(widget, opts, state) {
     .items_start()
     .child(Note(fix.words))
     .when(Boolean(fix.button) && !opts.editing, (el) =>
-      el.child(TextButton(`${opts.prefix}-fix`, fix.button, (cx) => fix.press(cx), { icon: ICONS.settings })),
+      el.child(
+        Button(`${opts.prefix}-fix`, {
+          label: fix.button,
+          variant: "text",
+          size: "sm",
+          icon: ICONS.settings,
+          onPress: (cx) => fix.press(cx),
+        }),
+      ),
     );
 }
 
@@ -731,6 +746,8 @@ function TileFrame(
     ? []
     : [FilterOf(widget, opts), url ? GithubMark(opts, url, github ?? "Open it on GitHub") : null].filter(Boolean);
   const click = editing ? null : (press ?? (url ? () => openUrl(url) : null));
+  // The room the corner's buttons take: each a small button, 2 apart.
+  const cornerRoom = (CONTROL.sm + 2) * corner.length;
   const beside = Boolean(more) && h < 2 && w >= 2;
   const under = Boolean(more) && h >= 2;
   const main = v_flex()
@@ -743,7 +760,7 @@ function TileFrame(
     .child(
       div()
         .h(TILE.label)
-        .when(corner.length > 0 && !beside, (el) => el.pr(24 * corner.length))
+        .when(corner.length > 0 && !beside, (el) => el.pr(cornerRoom))
         .truncate()
         .text_size(TYPE.small)
         .text_color(t.dim)
@@ -783,7 +800,7 @@ function TileFrame(
     .px(FRAME.tilePadX)
     .py(FRAME.tilePadY)
     .when(editing && beside, (el) => el.pr(editRoom(FRAME.tilePadX)))
-    .rounded(10)
+    .rounded(CARD.radius)
     .bg(t.background)
     .border_1()
     .border_color(outline ?? t.border)
@@ -806,7 +823,7 @@ function TileFrame(
               .min_w(0)
               .gap(2)
               // A little room on the right even without corner icons: a glyph past the edge is cut.
-              .pr(Math.max(4, 24 * corner.length))
+              .pr(Math.max(4, cornerRoom))
               .child(more),
           ),
         )
@@ -1333,9 +1350,12 @@ export function milestone(widget, options) {
       : Chip(tag ? `${label} · ${tag}` : label, { color: t.foreground });
   const back =
     pick !== null && !editing && ctx.milestone?.onPick && opts.w >= SPREAD.chips
-      ? TextButton(`${prefix}-ms-back`, next ? `Back to next (${next.title})` : "Back to next", (cx) =>
-          ctx.milestone.onPick(widget, null, cx),
-        )
+      ? Button(`${prefix}-ms-back`, {
+          label: next ? `Back to next (${next.title})` : "Back to next",
+          variant: "text",
+          size: "sm",
+          onPress: (cx) => ctx.milestone.onPick(widget, null, cx),
+        })
       : null;
   const githubUrl = shown?.none ? ws.repo && searchUrl(ws.repo, "is:issue is:open no:milestone") : (shown?.url ?? null);
   const outline = pick !== null ? t.accent : null;
@@ -1391,10 +1411,10 @@ function prStanding(t, item) {
 }
 
 /**
- * One item of Today, as Basecamp's dock draws it: its box (checked when done; a click checks it
- * when main.js gives `today.toggle`), its title (struck through when done), its number, a PR's
- * standing and how many days ago it was added; then an issue's or PR's lit pin (unpins) and
- * Claude button.
+ * One item of Today, as Basecamp's dock draws it, as a ui.js Row: its box (checked when done; a
+ * click checks it when main.js gives `today.toggle`), its title (struck through and dim when
+ * done), its number, a PR's standing and how many days ago it was added; then an issue's or PR's
+ * lit pin (unpins) and Claude button.
  * @param {object} opts The widget's filled options.
  * @param {object} item The focus item.
  * @returns {object} The row.
@@ -1424,46 +1444,25 @@ export function TodayRow(opts, item) {
         }),
     )
     .when(Boolean(item.done), (el) => el.child(div().text_size(10).text_color(t.background).child("✓")));
-  const url = editing ? null : (item.url ?? null);
-  return h_flex()
-    .id(id)
-    .flex_none()
-    .w_full()
-    .min_w(0)
-    .h(LINE.row)
-    .gap(6)
-    .px(6)
-    .items_center()
-    .rounded(6)
-    .text_size(TYPE.body)
-    .when(Boolean(url), (el) =>
-      el
-        .cursor_pointer()
-        .hover((style) => style.bg(t.hover))
-        .on_click(() => openUrl(url)),
-    )
-    .child(box)
-    .child(
-      div()
-        .flex_1()
-        .min_w(0)
-        .truncate()
-        .text_color(item.done ? t.dim : t.foreground)
-        .when(Boolean(item.done), (el) => el.line_through())
-        .child((item.kind === "todo" ? item.text : item.title) ?? ""),
-    )
-    .when(item.number != null, (el) =>
-      el.child(
-        div()
-          .flex_none()
-          .text_size(TYPE.small)
-          .text_color(t.dim)
-          .child(`${shortRepo(item.repo)}#${item.number}`),
-      ),
-    )
-    .children([prStanding(t, item)].filter(Boolean))
-    .when(days > 0, (el) => el.child(div().flex_none().text_size(TYPE.small).text_color(t.dim).child(`${days}d`)))
-    .children(item.kind === "todo" ? [] : rowButtons(opts, item, true));
+  const words = (item.kind === "todo" ? item.text : item.title) ?? "";
+  return Row(id, {
+    lead: [box],
+    title: item.done ? div().min_w(0).truncate().line_through().child(words) : words,
+    dim: Boolean(item.done),
+    url: editing ? null : (item.url ?? null),
+    chips: [
+      item.number != null
+        ? div()
+            .flex_none()
+            .text_size(TYPE.small)
+            .text_color(t.dim)
+            .child(`${shortRepo(item.repo)}#${item.number}`)
+        : null,
+      prStanding(t, item),
+      days > 0 ? div().flex_none().text_size(TYPE.small).text_color(t.dim).child(`${days}d`) : null,
+    ],
+    buttons: item.kind === "todo" ? [] : rowButtons(opts, item, true),
+  });
 }
 
 /**
@@ -1573,23 +1572,7 @@ export function repoList(widget, options) {
     const look = branchLook(t, repo);
     const idle = !repo.issues && !repo.prs;
     const url = editing ? null : repo.url;
-    const base = h_flex()
-      .id(`${prefix}-repo-${repo.repo}`)
-      .flex_none()
-      .w_full()
-      .min_w(0)
-      .h(LINE.row)
-      .px(6)
-      .gap(8)
-      .items_center()
-      .rounded(6)
-      .text_size(TYPE.body)
-      .when(Boolean(url), (el) =>
-        el
-          .cursor_pointer()
-          .hover((style) => style.bg(t.hover))
-          .on_click(() => openUrl(url)),
-      );
+    const id = `${prefix}-repo-${repo.repo}`;
     if (!table) {
       const counts = [
         repo.issues ? String(repo.issues) : null,
@@ -1597,20 +1580,16 @@ export function repoList(widget, options) {
       ]
         .filter(Boolean)
         .join(" · ");
-      return base
-        .tooltip(repo.repo)
-        .child(
-          div()
-            .flex_1()
-            .min_w(0)
-            .truncate()
-            .text_color(idle ? t.dim : t.foreground)
-            .child(shortRepo(repo.repo)),
-        )
-        .when(Boolean(counts), (el) =>
-          el.child(div().flex_none().text_size(TYPE.small).text_color(t.muted).child(counts)),
-        )
-        .child(div().flex_none().size(8).rounded(4).bg(look.color));
+      return Row(id, {
+        title: shortRepo(repo.repo),
+        dim: idle,
+        url,
+        tooltip: repo.repo,
+        chips: [
+          counts ? div().flex_none().text_size(TYPE.small).text_color(t.muted).child(counts) : null,
+          div().flex_none().size(8).rounded(4).bg(look.color),
+        ],
+      });
     }
     const cells = {
       issues: () => Cell(52, String(repo.issues ?? 0), repo.issues ? t.foreground : t.dim),
@@ -1619,16 +1598,12 @@ export function repoList(widget, options) {
       pushed: () => Cell(64, repo.pushedAt ? `${ago(now - repo.pushedAt)} ago` : "–", t.dim),
       local: () => Cell(44, folders[repo.repo] ? "✓" : "–", folders[repo.repo] ? t.done : t.dim),
     };
-    return base
-      .child(
-        div()
-          .flex_1()
-          .min_w(0)
-          .truncate()
-          .text_color(idle ? t.dim : t.foreground)
-          .child(repo.repo),
-      )
-      .children(columns.map((column) => cells[column.key]()));
+    return Row(id, {
+      title: repo.repo,
+      dim: idle,
+      url,
+      chips: columns.map((column) => cells[column.key]()),
+    });
   };
   const toggle =
     !editing && ctx.repos?.onToggleActive
