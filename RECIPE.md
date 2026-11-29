@@ -224,8 +224,10 @@ in `alp-view`, shown from the pinned tab; it also opens as a tab with
     `view-overview.svg` for a Dashboard, `view-board.svg`, `view-table.svg`, `view-herds.svg`)
     and its name (cut with "…" past 180px), an `accent` underline on the open one, `muted` on
     the others (`foreground` on hover). A Board or Table view whose draft differs from what is
-    saved has an orange (`warning`) dot after its name. The ▾ on the open view and on a hovered
-    one opens its menu (230px): Rename (double-click), Edit layout (a Dashboard) or Save and
+    saved has an orange (`warning`) dot after its name. The open view has a ⋯ after its name
+    (`more.svg`, 14px, `muted`, as Herdr's tab bar draws it on the selected tab); the others
+    show nothing, not even on hover. The ⋯, or a right-click on any tab, opens the view's menu
+    (230px) below the tab: Rename (double-click), Edit layout (a Dashboard) or Save and
     Discard (a Board or a Table), View settings…, Duplicate view, Move left, Move right, Delete
     view (disabled on the last view). New view sits after the last tab (only its + when narrow);
     views that don't fit go into "▾ N more", a menu of them in order (the open one always stays

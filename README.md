@@ -109,9 +109,9 @@ at the right shows its settings in place of the view. It works before you set an
 the Overview starts on all your repositories, with a card that offers to add a workspace
 ("Not now" hides it for good).
 
-- **Views:** the open view is underlined. Its ▾ (on the open view, and on a view you hover)
-  opens its menu: Rename (or double-click the name: Enter saves, Esc cancels), Edit layout (a
-  Dashboard's edit mode) or Save and Discard (a Board or a Table), View settings…, Duplicate
+- **Views:** the open view is underlined, with a ⋯ after its name; the ⋯, or a right-click on
+  any view, opens its menu: Rename (or double-click the name: Enter saves, Esc cancels), Edit
+  layout (a Dashboard's edit mode) or Save and Discard (a Board or a Table), View settings…, Duplicate
   view, Move left, Move right and Delete view. Drag a view to reorder it: it lifts after 4 px and
   a purple line shows where it goes. **New view**, after the last view, opens a panel: a name,
   a layout and what it starts from (Blank, or a copy of a view with the same layout), then the

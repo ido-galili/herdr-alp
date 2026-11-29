@@ -1,8 +1,8 @@
 // The view bar (DashViews, task 17.2): Alp's views as underlined tabs in the header, between the
 // "Alp" title and "Updated · Refresh" and Settings (which stay main.js's). Each tab shows its
-// layout's icon and its name, the open one underlined. The ▾ on the open tab, and on a hovered
-// one, opens the view's menu: Rename, Edit layout (Dashboard) or Save and Discard (Board, Table),
-// View settings…, Duplicate view, Move left and right, Delete view. A Board or Table view whose
+// layout's icon and its name, the open one underlined. The ⋯ on the open tab, or a right-click on
+// any tab, opens the view's menu: Rename, Edit layout (Dashboard) or Save and Discard (Board,
+// Table), View settings…, Duplicate view, Move left and right, Delete view. A Board or Table view whose
 // filter, columns or sort differ from what is saved shows an orange dot. New view sits after the
 // last tab, only its + on a narrow tab. Tabs that don't fit go into "▾ N more", in order; the
 // open one always stays in the bar.
@@ -19,7 +19,18 @@
 import { div, svg } from "gpui-kit";
 import { h_flex, Popup } from "gpui-base";
 import { settings, theme } from "herdr";
-import { CARET, Menu, MenuHeading, MenuItem, MenuSeparator, TYPE, pressOnKey, unzoomed, warningColor } from "./ui.js";
+import {
+  CARET,
+  ICONS,
+  Menu,
+  MenuHeading,
+  MenuItem,
+  MenuSeparator,
+  TYPE,
+  pressOnKey,
+  unzoomed,
+  warningColor,
+} from "./ui.js";
 import { RenameField } from "./widget-panels.js";
 import {
   BAR,
@@ -67,7 +78,7 @@ const keep = (_event, cx) => cx.stop_propagation();
 export class ViewBar {
   /** Starts with no menu open, nothing renamed or dragged, and nothing measured. */
   constructor() {
-    /** The view whose ▾ menu is open, or null. */
+    /** The view whose menu is open, or null. */
     this.menu = null;
     /** Whether "▾ N more" is open. */
     this.more = false;
@@ -77,8 +88,6 @@ export class ViewBar {
     this.renaming = null;
     /** The press or drag on a tab: `{ id, start, grab, x, moved }`, in unzoomed pixels but `start`. */
     this.drag = null;
-    /** The view the pointer is over, which shows its ▾. */
-    this.hovered = null;
     /** Each tab's label width, measured, by view id (unzoomed pixels). */
     this.labels = new Map();
     /** The bar's width, measured (unzoomed pixels), or null before it is drawn. */
@@ -106,7 +115,7 @@ export class ViewBar {
   }
 
   /**
-   * Closes the ▾ menu and "▾ N more".
+   * Closes the view menu and "▾ N more".
    * @param {object} cx The context.
    * @param {boolean} [outside] Whether a press outside closed it (so it doesn't reopen at once).
    * @returns {void}
@@ -120,7 +129,7 @@ export class ViewBar {
   }
 
   /**
-   * Opens or closes a view's ▾ menu.
+   * Opens or closes a view's menu (the open tab's ⋯).
    * @param {string} id The view.
    * @param {object} cx The context.
    * @returns {void}
@@ -128,6 +137,20 @@ export class ViewBar {
   toggleMenu(id, cx) {
     const justClosed = Date.now() - this.closedAt < REOPEN_PAUSE;
     this.menu = this.menu === id || justClosed ? null : id;
+    this.more = false;
+    cx.notify();
+  }
+
+  /**
+   * Opens a view's menu at its tab, on a right-click: a press outside has just closed any menu
+   * open, so it opens even right after one closed. Not on a tab being renamed or during a drag.
+   * @param {string} id The view.
+   * @param {object} cx The context.
+   * @returns {void}
+   */
+  openMenu(id, cx) {
+    if (this.renaming === id || this.drag) return;
+    this.menu = id;
     this.more = false;
     cx.notify();
   }
@@ -299,8 +322,7 @@ export class ViewBar {
     if (this.renaming && !views.some((view) => view.id === this.renaming)) this.renaming = null;
     if (this.menu && !views.some((view) => view.id === this.menu)) this.menu = null;
     const byId = new Map(views.map((view) => [view.id, view]));
-    const caret = (viewId) => !this.drag?.moved && (viewId === activeId || viewId === this.menu);
-    const widthOf = (viewId) => tabWidth(this.labelOf(byId.get(viewId), unsaved.has(viewId)), caret(viewId));
+    const widthOf = (viewId) => tabWidth(this.labelOf(byId.get(viewId), unsaved.has(viewId)), viewId === activeId);
     const room = this.room ?? props.width ?? Number.POSITIVE_INFINITY;
     const fit = fitTabs(views, activeId, widthOf, room, { newWidth: narrow ? BAR.plus : BAR.newView });
     this.shown = fit.shown;
@@ -337,7 +359,6 @@ export class ViewBar {
             this.tab(t, id, byId.get(viewId), {
               active: viewId === activeId,
               unsaved: unsaved.has(viewId),
-              caret: caret(viewId) || (!this.drag && viewId === this.hovered),
               index: indexOf.get(viewId),
               count,
               lifted: drag?.id === viewId,
@@ -373,17 +394,17 @@ export class ViewBar {
   }
 
   /**
-   * A view's tab: its layout's icon, its name (or the rename field), the unsaved dot and the ▾,
-   * which opens its menu below it.
+   * A view's tab: its layout's icon, its name (or the rename field), the unsaved dot and, on the
+   * open view, the ⋯, which opens its menu below it. A right-click on any tab opens it too.
    * @param {object} t The theme.
    * @param {string} id The ids' prefix.
    * @param {object} view The view.
-   * @param {{ active: boolean, unsaved: boolean, caret: boolean, index: number, count: number,
-   *   lifted: boolean }} state Whether it is open, unsaved, shows its ▾ and is being dragged
-   *   (dimmed in its place), and its place among `count` views.
+   * @param {{ active: boolean, unsaved: boolean, index: number, count: number, lifted: boolean }}
+   *   state Whether it is open (and shows the ⋯), unsaved and being dragged (dimmed in its
+   *   place), and its place among `count` views.
    * @returns {object} The tab, inside the popup that holds its menu.
    */
-  tab(t, id, view, { active, unsaved, caret, index, count, lifted }) {
+  tab(t, id, view, { active, unsaved, index, count, lifted }) {
     const renaming = this.renaming === view.id;
     const menuOpen = this.menu === view.id;
     const props = this.props;
@@ -403,35 +424,33 @@ export class ViewBar {
       .hover((style) => style.text_color(t.foreground))
       // Not while renamed: the field takes the keys (a Space here would select the tab).
       .when(!renaming, (el) => el.tab_index(0).on_key_down(pressOnKey((cx) => props?.onSelect?.(view.id, cx))))
-      .on_hover((hovered, cx) => {
-        const next = hovered ? view.id : this.hovered === view.id ? null : this.hovered;
-        if (next === this.hovered) return;
-        this.hovered = next;
-        cx.notify();
-      })
       .on_mouse_down("left", (event, cx) => this.press(view.id, event, cx))
+      .on_mouse_down("right", (_event, cx) => {
+        cx.stop_propagation();
+        this.openMenu(view.id, cx);
+      })
       .when(lifted, (el) => el.opacity(0.35))
       .child(this.label(t, id, view, { unsaved, renaming }))
-      .when(caret && !renaming, (el) =>
+      // The ⋯, as Herdr's tab bar draws it on the selected tab: 14px, muted.
+      .when(active && !renaming, (el) =>
         el.child(
           h_flex()
-            .id(`${id}-caret-${view.id}`)
+            .id(`${id}-menu-button-${view.id}`)
             .flex_none()
-            .size(BAR.caret)
+            .size(BAR.menu)
             .items_center()
             .justify_center()
             .rounded(4)
-            .bg(menuOpen ? t.selected : t.hover)
-            .text_size(10)
+            .when(menuOpen, (button) => button.bg(t.selected))
             .text_color(menuOpen ? t.foreground : t.muted)
-            .hover((style) => style.text_color(t.foreground))
+            .hover((style) => style.bg(t.hover).text_color(t.foreground))
             .on_mouse_down("left", keep)
             .on_click((_event, cx) => {
               cx.stop_propagation();
               this.toggleMenu(view.id, cx);
             })
             .tooltip("View menu")
-            .child(CARET.menu),
+            .child(svg(ICONS.more).size(14).flex_none()),
         ),
       );
     return Popup.new(`${id}-tab-popup-${view.id}`, tab)
@@ -495,7 +514,7 @@ export class ViewBar {
   }
 
   /**
-   * The ▾ menu: the view's name and layout, then its rows (`menuItems`).
+   * The view menu: the view's name and layout, then its rows (`menuItems`).
    * @param {object} t The theme.
    * @param {string} id The ids' prefix.
    * @param {object} view The view.

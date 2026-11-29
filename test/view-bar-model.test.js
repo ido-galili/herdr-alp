@@ -58,7 +58,7 @@ const hundred = () => 100;
 
 describe("fitTabs", () => {
   it("shows every tab when they fit with New view", () => {
-    const room = 6 * (100 + BAR.gap) + BAR.newView + BAR.spare;
+    const room = 6 * (100 + BAR.gap) + BAR.newView;
     assert.deepEqual(fitTabs(VIEWS, "board", hundred, room), {
       shown: VIEWS.map((view) => view.id),
       more: [],
@@ -66,14 +66,14 @@ describe("fitTabs", () => {
   });
 
   it("puts the tabs that don't fit into more, in order", () => {
-    const room = 3 * (100 + BAR.gap) + BAR.more + BAR.gap + BAR.newView + BAR.spare;
+    const room = 3 * (100 + BAR.gap) + BAR.more + BAR.gap + BAR.newView;
     const fit = fitTabs(VIEWS, "dashboard", hundred, room);
     assert.deepEqual(fit.shown, ["dashboard", "board", "herds"]);
     assert.deepEqual(fit.more, ["r1", "t3m9", "v7k2"]);
   });
 
   it("keeps the open view in its place, even late in the list", () => {
-    const room = 2 * (100 + BAR.gap) + BAR.more + BAR.gap + BAR.plus + BAR.spare;
+    const room = 2 * (100 + BAR.gap) + BAR.more + BAR.gap + BAR.plus;
     const fit = fitTabs(VIEWS, "t3m9", hundred, room, { newWidth: BAR.plus });
     assert.deepEqual(fit.shown, ["dashboard", "t3m9"]);
     assert.deepEqual(fit.more, ["board", "herds", "r1", "v7k2"]);
@@ -90,17 +90,31 @@ describe("fitTabs", () => {
     assert.deepEqual(fit.shown, ["dashboard"]);
   });
 
+  it("reserves room for the ⋯ on the open tab only", () => {
+    const three = VIEWS.slice(0, 3);
+    /**
+     * A tab of an 80 px label, the ⋯ counted on the open one ("board").
+     * @param {string} id The view.
+     * @returns {number} Its width.
+     */
+    const widthOf = (id) => tabWidth(80, id === "board");
+    const room = 3 * (80 + 2 * BAR.pad + BAR.gap) + BAR.inner + BAR.menu + BAR.newView;
+    assert.deepEqual(fitTabs(three, "board", widthOf, room).more, []);
+    assert.ok(fitTabs(three, "board", widthOf, room - 1).more.length > 0);
+  });
+
   it("handles no views", () => {
     assert.deepEqual(fitTabs([], null, hundred, 500), { shown: [], more: [] });
   });
 });
 
 describe("tab widths", () => {
-  it("grows with the name, the dot and the caret", () => {
+  it("grows with the name, the dot and the open view's ⋯", () => {
     const plain = estimateLabel("Board");
     assert.ok(estimateLabel("Release week") > plain);
     assert.equal(estimateLabel("Board", true), plain + BAR.inner + BAR.dot);
-    assert.equal(tabWidth(plain, true) - tabWidth(plain, false), BAR.inner + BAR.caret);
+    assert.equal(tabWidth(plain, true) - tabWidth(plain, false), BAR.inner + BAR.menu);
+    assert.equal(tabWidth(plain, false), plain + 2 * BAR.pad);
   });
 });
 
