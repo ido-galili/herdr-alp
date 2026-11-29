@@ -230,7 +230,16 @@ the Overview starts on all your repositories, with a card that offers to add a w
     to. The header says it in words ("next milestone · v2.4"). Which statuses count as in
     flight is in its settings (by default the board's statuses between not started and done,
     guessed from their names); so is which statuses Your issues hides.
-  - **Each widget carries its own search** and Show options: a workspace is only its repository,
+  - **Filters:** what a list, count or statistics widget shows comes from a filter: one of Alp's
+    11 (Waiting for your review, Your open PRs, Your failing PRs, Waiting on CI, Open PRs in this
+    workspace, Your issues, To triage, Customer issues, Open bugs, Unassigned in the milestone,
+    Team in flight), one you saved, or a search kept on that widget alone. Editing a filter
+    changes every widget and Table view on it. They are kept in `~/.config/alp/settings.json`
+    under `filters`, only yours and Alp's you edited or removed; Settings › GitHub › Filters is
+    where you edit, duplicate, remove and restore them. A file from before filters has each
+    widget's and Table view's own search moved in once: one equal to Alp's points at Alp's, any
+    other becomes a filter of yours named after its widget ("To triage · Herdr core").
+  - **Each widget carries its own filter** and Show options: a workspace is only its repository,
     its board with the board's fields, and the issue field read as the priority. A file from an
     earlier Alp kept those searches in the settings (`account.queries`, a workspace's `queries`,
     `bugs`, `customer`, `nightly`, `inFlight`, `mineHidden`, `spotlight`, `boardView`): when Alp
@@ -344,7 +353,7 @@ across their top, drawn like the view bar; each page remembers its tab on this c
 | Views | Alp's views in their order, each with its layout's icon, and Restore default views: it adds back any of Overview, Board and Herds you deleted (with its default settings, at its old place) and leaves your other views alone. It is off while all three are there, and saves with the Save bar. Adding, renaming, reordering and deleting views happens in the header |
 | Workspace: *name* | its name, repository and the repository's local folder, project board with the board's Status and Iteration fields and its statuses (in board order: the Board's columns and the widgets' status groups follow them; "Use the board's statuses" when the board changed), and the Priority field (the issue field Open bugs counts by and tables sort by) |
 
-What a widget lists is in its own settings (Edit on the Overview, then its gear): its search,
+What a widget lists is in its own settings (Edit on the Overview, then its gear): its filter,
 and for Team in flight, Your issues and Milestone which statuses and labels it keeps. A Board
 view's filter is the view's. See `mods/alp/settings.example.json` for every key. A file in the
 earlier one-repo shape (top-level `repo` and `project`) still works: it reads as one workspace,

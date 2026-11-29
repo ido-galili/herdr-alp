@@ -21,6 +21,9 @@ import {
   sourceKey,
   waitsForNext,
 } from "../mods/alp/sources.js";
+import { DEFAULT_QUERIES } from "../mods/alp/defaults.js";
+import { saveFilter } from "../mods/alp/filters.js";
+import { defaultLayout } from "../mods/alp/widget-schema.js";
 
 /**
  * A workspace with every key the loader reads, as normalizeWorkspace() leaves it.
@@ -358,6 +361,93 @@ describe("sourceKey and collectSpecs", () => {
       [...specs.values()].map((spec) => spec.kind),
       ["search", "repos"],
     );
+  });
+});
+
+describe("a widget on a saved filter", () => {
+  /** One of your filters, kept to the shown workspace. */
+  const ESCALATIONS = {
+    id: "f3k9",
+    name: "Escalations",
+    returns: "issues",
+    query: "is:issue is:open label:customer-escalation",
+    where: "workspace",
+  };
+  /** A widget of a type on a filter. */
+  const onFilter = (type, filter) => ({ id: "f", type, source: { filter } });
+
+  it("resolves to the spec its search would, so equal searches share one key and one fetch", () => {
+    const config = { ...settings(), filters: [ESCALATIONS] };
+    for (const scope of ["*", CORE]) {
+      const where = scope === "*" ? "all" : "workspace";
+      const filtered = resolveSource(onFilter("prList", "reviews"), scope, config);
+      const inline = resolveSource(searchWidget("prList", DEFAULT_QUERIES.review, where), scope, config);
+      assert.deepEqual(filtered, inline);
+      assert.equal(sourceKey(filtered), sourceKey(inline));
+    }
+    // A Count card on Alp's filter and one with the same search of its own, on one layout: one fetch.
+    const specs = collectSpecs(
+      [
+        onFilter("count", "triage"),
+        searchWidget("count", "is:issue is:open label:triage", "workspace"),
+        onFilter("count", "f3k9"),
+        searchWidget("count", "is:issue is:open label:customer-escalation"),
+      ],
+      CORE,
+      config,
+    );
+    assert.equal(specs.size, 2);
+    // Customer issues keeps its label match.
+    assert.equal(resolveSource(onFilter("count", "customer"), CORE, config).labelMatch, "customer");
+  });
+
+  it("resolves a board filter to the board's spec, and a table's to the table flavour", () => {
+    const config = settings();
+    const board = resolveSource(onFilter("issueList", "inFlight"), WEB, config, { next: { Website: "v2.4" } });
+    assert.deepEqual(
+      board,
+      resolveSource({ type: "issueList", source: { kind: "board", filter: "milestone:@next" } }, WEB, config, {
+        next: { Website: "v2.4" },
+      }),
+    );
+    assert.equal(board.filter, "milestone:v2.4");
+    const table = resolveSource({ type: "table", source: { filter: "mine" } }, "*", config);
+    assert.equal(table.table, true);
+    assert.equal(table.query, DEFAULT_QUERIES.mine);
+  });
+
+  it("follows the filter's edits, and says when the filter was removed", () => {
+    const edited = saveFilter([], {
+      id: "reviews",
+      builtin: true,
+      name: "Reviews",
+      query: "is:pr review-requested:@me",
+    });
+    const config = { ...settings(), filters: edited };
+    assert.equal(resolveSource(onFilter("prList", "reviews"), "*", config).query, "is:pr review-requested:@me");
+    const gone = { missing: "filter", message: "Its filter was removed. Pick another in its settings." };
+    assert.deepEqual(resolveSource(onFilter("prList", "f3k9"), "*", config), gone);
+    const removed = { ...settings(), filters: [{ id: "reviews", builtin: true, removed: true }] };
+    assert.deepEqual(resolveSource(onFilter("prList", "reviews"), "*", removed), gone);
+    assert.equal(sourceKey(resolveSource(onFilter("prList", "reviews"), "*", removed)), null);
+    assert.equal(
+      resolveSource(onFilter("prList", "mine"), "*", config).missing,
+      "filter",
+      "a PR list can't draw issues",
+    );
+  });
+
+  it("keeps every default layout's specs as the presets' searches gave them", () => {
+    const config = settings();
+    for (const scope of ["*", CORE, WEB, BOARD_ONLY]) {
+      const known = { next: { "Herdr core": "v1", Website: "v2" }, repos: { Alphorn: ["acme/horn"] } };
+      /** The layout's spec keys, its widgets on filters or (inline) on their presets' searches. */
+      const keys = (inline) =>
+        defaultLayout(scope, config, { inline }).map((widget) =>
+          sourceKey(resolveSource(widget, scope, config, known)),
+        );
+      assert.deepEqual(keys(false), keys(true), typeof scope === "string" ? scope : scope.name);
+    }
   });
 });
 

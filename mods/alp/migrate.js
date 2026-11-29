@@ -1,5 +1,6 @@
 // Moves the settings a file kept before every widget and view carried its own into those widgets
-// and views, then drops them. No UI, no Herdr: it takes the parsed file and gives back a new one.
+// and views, then drops them; then moves the searches the widgets and Table views carry into the
+// filter library (filters.js). No UI, no Herdr: it takes the parsed file and gives back a new one.
 //
 // Until then the account kept your lists' searches (`queries`), and each workspace the searches
 // and choices its Overview cards and its Board read: `queries` (triage, an old Open PRs), `bugs`
@@ -22,8 +23,18 @@
 //   4. `bugs.priorityField` becomes the workspace's `priorityField`.
 //   5. The old keys go (and an older file's unused `notStarted`).
 //
-// A file without any of those keys comes back unchanged, so it runs on every load (config.js
-// `normalizeConfig`) and the file is written once, after the first (main.js `loadSettings`).
+// Then the searches move into filters (F2, `migrateFilters`), once: in a file with no `filters`
+// yet, every saved layout's list, count and statistics widget and every Table view whose source
+// is a search (or board filter) of its own points at a filter instead. A search equal to one of
+// Alp's built-in filters points at that one; any other becomes one of your filters, named after
+// its widget ("To triage · Herdr core") or its view, the same search shared by one filter. The
+// file then has `filters` (empty when every search was Alp's), which marks the move done, so a
+// search kept on a widget afterwards ("Use only here") stays there. Board views keep their filter
+// in `boardView`, as the Board reads it, and are left as they are.
+//
+// A file without any of those keys and searches comes back unchanged, so it runs on every load
+// (config.js `normalizeConfig`) and the file is written once, after the first (main.js
+// `loadSettings`), the old one kept as settings.json.bak.
 
 import {
   DEFAULT_BOARD_VIEW,
@@ -34,8 +45,9 @@ import {
   DEFAULT_STATUSES,
   guessRoles,
 } from "./defaults.js";
+import { BUILTIN_FILTERS, filterFromSource, normalizeFilters, returnsFor, uniqueFilterName } from "./filters.js";
 import { normalizeViews, uniqueName } from "./views.js";
-import { ALL_REPOS, OVERVIEW, defaultLayout } from "./widget-schema.js";
+import { ALL_REPOS, OVERVIEW, TYPES, defaultLayout, presetFilter, widgetName } from "./widget-schema.js";
 
 /** The keys a workspace no longer has, each moved into widgets or views first. */
 export const OLD_WORKSPACE_KEYS = Object.freeze([
@@ -440,14 +452,14 @@ function withBoardViews(views, workspaces) {
 }
 
 /**
- * The parsed file with the old settings moved into widgets and views and then dropped (see the
- * file's header for the steps). A file without them comes back as it is.
+ * The parsed file with the old settings moved into widgets and views and then dropped (steps 1
+ * to 5 of the file's header). A file without them comes back as it is.
  * @param {object} raw The parsed file, in the workspaces shape (config.js upgrades the one-repo
  *   shape first).
  * @returns {{ raw: object, changed: boolean }} `raw`: a new object when anything changed, else the
- *   one given; `changed`: whether it did, so the file is written once.
+ *   one given; `changed`: whether it did.
  */
-export function migrateSettings(raw) {
+export function migrateSearches(raw) {
   if (!needsMigration(raw)) return { raw, changed: false };
   const next = copy(raw);
   const rawWorkspaces = Array.isArray(next.workspaces) ? next.workspaces : [];
@@ -478,7 +490,9 @@ export function migrateSettings(raw) {
         accountTuned(queries) || (ws ? workspaceTuned(ws) : workspaces.some((each) => tunedHidden(each) !== null));
       if (!tuned) continue;
       const scope = ws ? fields(ws) : ALL_REPOS;
-      const widgets = defaultLayout(scope, config, { nightly: Boolean(ws?.nightly) });
+      // The presets' searches themselves: the old keys' go into them, and migrateFilters then
+      // points each at a filter.
+      const widgets = defaultLayout(scope, config, { nightly: Boolean(ws?.nightly), inline: true });
       layouts[key] = widgets.map((widget) => withOldSearch(widget, ws, queries));
     }
     if (Object.keys(layouts).length) dashboards[OVERVIEW] = layouts;
@@ -508,5 +522,247 @@ export function migrateSettings(raw) {
     for (const key of OLD_WORKSPACE_KEYS) delete ws[key];
   });
   if (plain(next.account)) for (const key of OLD_ACCOUNT_KEYS) delete next.account[key];
+  return { raw: next, changed: true };
+}
+
+/**
+ * The parsed file with everything an older Alp kept moved: the old settings into the widgets and
+ * views (`migrateSearches`), then the widgets' and Table views' searches into filters
+ * (`migrateFilters`). A file with nothing to move comes back as it is.
+ * @param {object} raw The parsed file, in the workspaces shape (config.js upgrades the one-repo
+ *   shape first).
+ * @returns {{ raw: object, changed: boolean }} `raw`: a new object when anything changed, else the
+ *   one given; `changed`: whether it did, so the file is written once.
+ */
+export function migrateSettings(raw) {
+  const searches = migrateSearches(raw);
+  const filters = migrateFilters(searches.raw);
+  return { raw: filters.raw, changed: searches.changed || filters.changed };
+}
+
+/**
+ * A search or filter in one normal spacing, to compare two.
+ * @param {unknown} text The search.
+ * @returns {string}
+ */
+const squash = (text) =>
+  String(text ?? "")
+    .trim()
+    .replace(/\s+/g, " ");
+
+/**
+ * Plain data written the same way whatever its keys' order, to compare two values.
+ * @param {unknown} value Any JSON data.
+ * @returns {string}
+ */
+function canonical(value) {
+  if (Array.isArray(value)) return `[${value.map(canonical).join(",")}]`;
+  if (plain(value)) {
+    const keys = Object.keys(value)
+      .filter((key) => value[key] !== undefined)
+      .sort();
+    return `{${keys.map((key) => `${JSON.stringify(key)}:${canonical(value[key])}`).join(",")}}`;
+  }
+  return JSON.stringify(value ?? null);
+}
+
+/**
+ * Whether a source is a search or board filter of its own that a widget of this type (or a Table
+ * view, "table") could take from a filter instead.
+ * @param {unknown} source The stored source.
+ * @param {string} type The widget's type, or "table".
+ * @returns {boolean}
+ */
+function inlineSearch(source, type) {
+  if (!plain(source) || !returnsFor(type).length) return false;
+  if (type !== "table" && !TYPES[type].sources.includes(source.kind)) return false;
+  if (source.kind === "search") return typeof source.query === "string" && squash(source.query) !== "";
+  if (source.kind === "board") return typeof source.filter === "string";
+  return false;
+}
+
+/**
+ * Every search of its own a file's saved layouts and Table views hold, in the file's order.
+ * @param {object} raw The parsed file.
+ * @returns {Array<{ type: string, source: object, key: string, label: string, preset: string | null,
+ *   set: (source: object) => void }>} Each one, with where it is and how to point it elsewhere.
+ */
+function inlineSearches(raw) {
+  const found = [];
+  const dashboards = plain(raw?.dashboards) ? raw.dashboards : {};
+  for (const scopes of Object.values(dashboards)) {
+    if (!plain(scopes)) continue;
+    for (const [key, widgets] of Object.entries(scopes)) {
+      if (!Array.isArray(widgets)) continue;
+      for (const widget of widgets) {
+        if (!plain(widget) || !Object.hasOwn(TYPES, widget.type) || !inlineSearch(widget.source, widget.type)) continue;
+        found.push({
+          type: widget.type,
+          source: widget.source,
+          key,
+          label: `${widgetName(widget)} · ${key === ALL_REPOS ? "All repos" : key}`,
+          preset: typeof widget.preset === "string" ? widget.preset : null,
+          set: (source) => (widget.source = source),
+        });
+      }
+    }
+  }
+  for (const view of Array.isArray(raw?.views) ? raw.views : []) {
+    if (!plain(view) || view.layout !== "table" || !inlineSearch(view.source, "table")) continue;
+    const name = typeof view.name === "string" && view.name.trim() ? view.name.trim() : "Table";
+    found.push({
+      type: "table",
+      source: view.source,
+      key: ALL_REPOS,
+      label: name,
+      preset: null,
+      set: (source) => (view.source = source),
+    });
+  }
+  return found;
+}
+
+/**
+ * Whether a file's saved layouts or Table views hold a search of their own (config.js marks
+ * such a file as moved when it writes one, so the search stays there).
+ * @param {object} raw The parsed file.
+ * @returns {boolean}
+ */
+export const hasInlineSearches = (raw) => inlineSearches(raw).length > 0;
+
+/**
+ * Where a search looks on a layout, as sources.js reads it: its Where, else the layout's
+ * ("all" on All repos, "workspace" on a workspace's); a workspace named that is the layout's own
+ * reads as "workspace".
+ * @param {unknown} where The source's or filter's Where.
+ * @param {string} key The layout's scope key.
+ * @returns {unknown}
+ */
+function whereOn(where, key) {
+  const given = where ?? (key === ALL_REPOS ? "all" : "workspace");
+  return plain(given) && key !== ALL_REPOS && given.workspace === key ? "workspace" : given;
+}
+
+/**
+ * The board a board filter reads on a layout: the workspace it names, else the layout's.
+ * @param {string | undefined} workspace The workspace it names.
+ * @param {string} key The layout's scope key.
+ * @returns {string | null}
+ */
+const boardOn = (workspace, key) => workspace ?? (key === ALL_REPOS ? null : key);
+
+/**
+ * A label match as sources.js compares it.
+ * @param {unknown} match The `labelMatch`.
+ * @returns {string | null}
+ */
+const labelOf = (match) => (typeof match === "string" ? match.trim().toLowerCase() : null);
+
+/**
+ * Whether an inline source finds what a filter finds on a layout.
+ * @param {object} source The inline source.
+ * @param {object} filter A filter.
+ * @param {string} key The layout's scope key.
+ * @returns {boolean}
+ */
+function sameAs(source, filter, key) {
+  if (filter.returns === "items") {
+    return (
+      source.kind === "board" &&
+      squash(source.filter) === squash(filter.board.filter) &&
+      boardOn(source.workspace, key) === boardOn(filter.board.workspace, key)
+    );
+  }
+  return (
+    source.kind === "search" &&
+    squash(source.query) === squash(filter.query) &&
+    labelOf(source.labelMatch) === labelOf(filter.labelMatch) &&
+    canonical(whereOn(source.where, key)) === canonical(whereOn(filter.where, key))
+  );
+}
+
+/**
+ * The built-in filter an inline search equals, if any: the one its preset searched first, then
+ * any other its widget can draw.
+ * @param {{ type: string, source: object, key: string, preset: string | null }} found The search.
+ * @returns {object | null} The built-in.
+ */
+function builtinFor(found) {
+  const takes = returnsFor(found.type);
+  const first = presetFilter(found.preset);
+  const ordered = [...BUILTIN_FILTERS].sort((a, b) => (b.id === first) - (a.id === first));
+  return ordered.find((filter) => takes.includes(filter.returns) && sameAs(found.source, filter, found.key)) ?? null;
+}
+
+/**
+ * One of your filters made from a tuned search. Where its preset's built-in follows the view (or
+ * keeps to the workspace) and the search looks where that would, the filter does the same, so
+ * the same search on All repos and on a workspace is one filter.
+ * @param {{ type: string, source: object, key: string, label: string, preset: string | null }} found The search.
+ * @returns {object} The filter, without an id.
+ */
+function ownFilter(found) {
+  const filter = filterFromSource(found.source, found.label, found.type);
+  const base = BUILTIN_FILTERS.find((each) => each.id === presetFilter(found.preset));
+  if (!base || base.returns !== filter.returns) return filter;
+  if (filter.returns === "items") {
+    if (boardOn(filter.board.workspace, found.key) === boardOn(base.board.workspace, found.key)) {
+      if (base.board.workspace === undefined) delete filter.board.workspace;
+      else filter.board.workspace = base.board.workspace;
+    }
+  } else if (canonical(whereOn(filter.where, found.key)) === canonical(whereOn(base.where, found.key))) {
+    if (base.where === undefined) delete filter.where;
+    else filter.where = copy(base.where);
+  }
+  return filter;
+}
+
+/**
+ * What makes two filters the same search, whatever they are called.
+ * @param {object} filter A filter.
+ * @returns {string}
+ */
+const searchKey = (filter) =>
+  canonical({
+    returns: filter.returns,
+    query: filter.query === undefined ? undefined : squash(filter.query),
+    where: filter.where,
+    labelMatch: filter.labelMatch === undefined ? undefined : labelOf(filter.labelMatch),
+    board: filter.board ? { filter: squash(filter.board.filter), workspace: filter.board.workspace } : undefined,
+  });
+
+/**
+ * F2: the parsed file with every saved layout's and Table view's search of its own pointing at a
+ * filter instead (see the file's header). Runs once: a file that has `filters` already, or holds
+ * no such search, comes back as it is.
+ * @param {object} raw The parsed file, in the workspaces shape, its old settings moved
+ *   (`migrateSearches`).
+ * @returns {{ raw: object, changed: boolean }} `raw`: a new object with `filters` when anything
+ *   moved, else the one given; `changed`: whether it did.
+ */
+export function migrateFilters(raw) {
+  if (!plain(raw) || Array.isArray(raw.filters) || !hasInlineSearches(raw)) return { raw, changed: false };
+  const next = copy(raw);
+  const filters = [];
+  const byKey = new Map();
+  let n = 1;
+  for (const found of inlineSearches(next)) {
+    const builtin = builtinFor(found);
+    if (builtin) {
+      found.set({ filter: builtin.id });
+      continue;
+    }
+    const filter = ownFilter(found);
+    const key = searchKey(filter);
+    let id = byKey.get(key);
+    if (!id) {
+      id = `f${n}`;
+      n += 1;
+      filters.push({ id, ...filter, name: uniqueFilterName(filters, filter.name) });
+      byKey.set(key, id);
+    }
+    found.set({ filter: id });
+  }
+  next.filters = normalizeFilters(filters);
   return { raw: next, changed: true };
 }

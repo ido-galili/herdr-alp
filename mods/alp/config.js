@@ -16,14 +16,20 @@
 //               (widget-schema.js draws those).
 //   views       the Alp tab's views, in order (views.js). Without the key Alp shows the three
 //               starting views, and nothing writes them until a view is changed.
+//   filters     the filter library as you changed it (filters.js): your own filters, and Alp's
+//               built-in ones you edited or removed, each with only what differs. Widgets and
+//               views point at a filter by id. Written once you have any, or once the move below
+//               put the widgets' searches into filters (it may be empty then: it marks the move done).
 //
 // A file in the earlier one-repo shape (top-level `repo` and `project`) reads as one workspace,
 // and a file from before the widgets carried their own searches has them moved into the widgets
-// and views as it loads (migrate.js); `loadConfig` says so, and the caller writes the file once.
+// and views, and then the widgets' searches into filters, as it loads (migrate.js); `loadConfig`
+// says so, and the caller writes the file once.
 
 import { home, readTextFile } from "herdr";
 import { DEFAULT_PRIORITY_FIELD, DEFAULT_STATUSES } from "./defaults.js";
-import { migrateSettings } from "./migrate.js";
+import { normalizeFilters } from "./filters.js";
+import { hasInlineSearches, migrateSettings } from "./migrate.js";
 import { normalizeViews } from "./views.js";
 
 export const DEFAULT_ISSUE_PROMPT = "Work on GitHub issue {repo}#{number}: read it, plan, then implement.";
@@ -160,7 +166,7 @@ export function normalizeFiles(raw) {
  * @returns {object} `{ account, workspaces }` as the file would hold them.
  */
 function upgradeOneRepo(raw) {
-  const { repo, project, launch = {}, queries = {}, files, dashboards, views, ...rest } = raw;
+  const { repo, project, launch = {}, queries = {}, files, dashboards, views, filters, ...rest } = raw;
   const { folder, ...prompts } = launch;
   const { triage, prs, review, mine, myPrs } = queries;
   const workspace = {
@@ -180,6 +186,7 @@ function upgradeOneRepo(raw) {
     ...(files === undefined ? {} : { files }),
     ...(dashboards === undefined ? {} : { dashboards }),
     ...(views === undefined ? {} : { views }),
+    ...(filters === undefined ? {} : { filters }),
   };
 }
 
@@ -192,27 +199,34 @@ const shapedOf = (raw) => (raw.repo || raw.project ? upgradeOneRepo(raw) : raw);
 
 /**
  * Writes settings as the file holds them, for `JSON.stringify`: the views only when they were
- * saved (`viewsSaved`), so a save of other settings doesn't write the starting views, and never
- * `viewsSaved` itself. It reads `this`, so a copy made with `{ ...settings }` writes the same way.
- * @this {{ views: object[], viewsSaved: boolean }}
- * @returns {object} The settings without `viewsSaved` (and without `views` when not saved).
+ * saved (`viewsSaved`), so a save of other settings doesn't write the starting views; the filters
+ * only when there are any or the file had them (`filtersSaved`: an empty list marks the
+ * searches' move done, migrate.js); and never `viewsSaved` and `filtersSaved` themselves. It
+ * reads `this`, so a copy made with `{ ...settings }` writes the same way.
+ * @this {{ views: object[], viewsSaved: boolean, filters?: object[], filtersSaved?: boolean }}
+ * @returns {object} The settings as the file holds them.
  */
 function settingsToJSON() {
-  const { toJSON: _toJSON, viewsSaved, views, ...rest } = this;
-  return viewsSaved ? { ...rest, views } : rest;
+  const { toJSON: _toJSON, viewsSaved, views, filtersSaved, filters, ...rest } = this;
+  const out = viewsSaved ? { ...rest, views } : rest;
+  return filtersSaved || (Array.isArray(filters) && filters.length) ? { ...out, filters } : out;
 }
 
 /**
  * The settings from parsed file contents, in the current shape with every default filled in: a
  * file in the one-repo shape is read as one workspace, and the settings an older file kept for
- * the widgets and the Board are moved into them (migrate.js). `views` is always there (the
- * starting views when the file has none); `viewsSaved` says whether the file has them (or the
- * move wrote them). The result writes itself without `viewsSaved`, and without `views` unless
- * saved (a `toJSON` method), so a draft copied through JSON and saved keeps a file with no
- * `views` that way: set the draft's `views` to save them.
+ * the widgets and the Board are moved into them, the widgets' searches into filters
+ * (migrate.js). `views` is always there (the starting views when the file has none);
+ * `viewsSaved` says whether the file has them (or the move wrote them). `filters` is the stored
+ * filter list (filters.js `normalizeFilters`; `[]` for none, filters.js `allFilters` gives the
+ * whole library); `filtersSaved` says whether the file has the key. The result writes itself
+ * without `viewsSaved` and `filtersSaved`, without `views` unless saved, and without `filters`
+ * unless there are any or the file had them (a `toJSON` method), so a draft copied through
+ * JSON and saved keeps a file with no `views` that way: set the draft's `views` to save them.
  * @param {object} raw The parsed file, in either shape.
  * @returns {{ account: object, workspaces: object[], files: object, dashboards: object,
- *   views: object[], viewsSaved: boolean }} The settings; `dashboards` is `{}` until a layout is edited.
+ *   views: object[], viewsSaved: boolean, filters: object[], filtersSaved: boolean }} The
+ *   settings; `dashboards` is `{}` until a layout is edited.
  */
 export function normalizeConfig(raw) {
   return normalizeShaped(migrateSettings(shapedOf(raw)).raw);
@@ -250,6 +264,8 @@ function normalizeShaped(raw) {
     dashboards: normalizeDashboards(raw.dashboards),
     views: normalizeViews(raw.views),
     viewsSaved: Array.isArray(raw.views),
+    filters: normalizeFilters(raw.filters),
+    filtersSaved: Array.isArray(raw.filters),
     toJSON: settingsToJSON,
   };
 }
@@ -346,6 +362,18 @@ export function withDashboardLayout(raw, viewId, scopeKey, widgets) {
   else delete dashboards[viewId];
   if (Object.keys(dashboards).length) next.dashboards = dashboards;
   else delete next.dashboards;
+  return markedMoved(next);
+}
+
+/**
+ * A file about to be written, with `filters` set (to `[]`) when it has none and its layouts or
+ * Table views hold a search of their own: such a search was kept there on purpose ("Use only
+ * here"), and the key tells migrate.js the move into filters is done, so it stays.
+ * @param {object} next The file to write; changed in place.
+ * @returns {object} `next`.
+ */
+function markedMoved(next) {
+  if (!Array.isArray(next.filters) && hasInlineSearches(next)) next.filters = [];
   return next;
 }
 
@@ -360,7 +388,43 @@ export function withViews(raw, views) {
   const next = copy(raw ?? {});
   if (views === null) delete next.views;
   else next.views = copy(views);
+  return markedMoved(next);
+}
+
+/**
+ * The settings file's contents with the filter list written (filters.js: your filters, and
+ * Alp's you edited or removed). An empty list is written as `[]`, not removed: the key marks
+ * the widgets' searches as moved into filters (migrate.js). Everything else stays as the file
+ * had it, in either shape.
+ * @param {object} raw The parsed file.
+ * @param {object[]} stored The stored filter list (filters.js `saveFilter`, `removeFilter`…).
+ * @returns {object} A new object to write; `raw` is not changed.
+ */
+export function withFilters(raw, stored) {
+  const next = copy(raw ?? {});
+  next.filters = normalizeFilters(stored);
   return next;
+}
+
+/**
+ * The settings file's contents with the filters, the dashboard layouts and the views written in
+ * one go, as removing a filter in use needs (filters.js `removeFilter` moves its widgets and
+ * views to another): each part given replaces the file's (`dashboards` the whole of it, an empty
+ * one removing the key), and each left out, null or undefined stays as the file has it.
+ * @param {object} raw The parsed file.
+ * @param {{ filters?: object[] | null, dashboards?: Record<string, object> | null,
+ *   views?: object[] | null }} parts The parts to write.
+ * @returns {object} A new object to write; `raw` is not changed.
+ */
+export function withFiltersDashboardsAndViews(raw, { filters = null, dashboards = null, views = null } = {}) {
+  let next = copy(raw ?? {});
+  if (views !== null && views !== undefined) next = withViews(next, views);
+  if (dashboards !== null && dashboards !== undefined) {
+    if (plain(dashboards) && Object.keys(dashboards).length) next.dashboards = copy(dashboards);
+    else delete next.dashboards;
+  }
+  if (filters !== null && filters !== undefined) next = withFilters(next, filters);
+  return markedMoved(next);
 }
 
 /**
@@ -378,7 +442,7 @@ export function withViewsAndDashboards(raw, views, dashboards) {
   if (dashboards === null) return next;
   if (plain(dashboards) && Object.keys(dashboards).length) next.dashboards = copy(dashboards);
   else delete next.dashboards;
-  return next;
+  return markedMoved(next);
 }
 
 /**
@@ -396,13 +460,15 @@ export function rememberWorkspaceNames(workspaces) {
 /**
  * The settings with each renamed workspace's dashboard layouts moved to its new name, in every
  * view (`dashboards.<view>.<old name>` becomes `<new name>`), and the saved views that name it
- * (a Board view's `workspace`, a Table view's board rows) naming it by its new name. A renamed
- * workspace's layout wins over one already stored under its new name (a workspace that was
- * removed, say); names swapped between two workspaces swap their layouts.
+ * (a Board view's `workspace`, a Table view's board rows) and the filters that name it (a
+ * search's Where, a board filter's workspace) naming it by its new name. A renamed workspace's
+ * layout wins over one already stored under its new name (a workspace that was removed, say);
+ * names swapped between two workspaces swap their layouts.
  * @param {object} settings The settings to save (normalizeConfig), its workspaces in the draft's order.
  * @param {object[]} draftWorkspaces The draft's workspaces, with `savedName` from
  *   `rememberWorkspaceNames` (a workspace added since has none).
- * @returns {object} The settings, a new object when a layout or a view changed, else `settings` itself.
+ * @returns {object} The settings, a new object when a layout, a view or a filter changed, else
+ *   `settings` itself.
  */
 export function withWorkspaceRenames(settings, draftWorkspaces) {
   const renames = new Map();
@@ -411,7 +477,7 @@ export function withWorkspaceRenames(settings, draftWorkspaces) {
     if (typeof ws?.savedName === "string" && now && ws.savedName !== now) renames.set(ws.savedName, now);
   });
   if (!renames.size) return settings;
-  const moved = withViewRenames(settings, renames);
+  const moved = withFilterRenames(withViewRenames(settings, renames), renames);
   if (!plain(moved.dashboards)) return moved;
   const targets = new Set(renames.values());
   const dashboards = {};
@@ -426,6 +492,30 @@ export function withWorkspaceRenames(settings, draftWorkspaces) {
     dashboards[viewId] = view;
   }
   return { ...moved, dashboards };
+}
+
+/**
+ * The settings with the stored filters that name a renamed workspace naming it by its new name:
+ * a search's Where (`{ workspace }`) and a board filter's `board.workspace`.
+ * @param {object} settings The settings (normalizeConfig).
+ * @param {Map<string, string>} renames Old name to new name.
+ * @returns {object} The settings, a new object when a filter changed, else `settings` itself.
+ */
+function withFilterRenames(settings, renames) {
+  if (!Array.isArray(settings.filters)) return settings;
+  let changed = false;
+  const filters = settings.filters.map((filter) => {
+    let next = filter;
+    if (plain(filter?.where) && renames.has(filter.where.workspace)) {
+      next = { ...next, where: { ...filter.where, workspace: renames.get(filter.where.workspace) } };
+    }
+    if (plain(filter?.board) && renames.has(filter.board.workspace)) {
+      next = { ...next, board: { ...filter.board, workspace: renames.get(filter.board.workspace) } };
+    }
+    changed ||= next !== filter;
+    return next;
+  });
+  return changed ? { ...settings, filters } : settings;
 }
 
 /**

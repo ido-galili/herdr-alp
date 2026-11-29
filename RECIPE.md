@@ -86,15 +86,20 @@ in `alp-view`, shown from the pinned tab; it also opens as a tab with
     `iterationField`, on a user or an organization), or both, the board's `statuses` in board
     order (read from the board; the Board's columns and the widgets' status groups follow
     them), and `priorityField` (the issue field read as the priority, default `Priority`).
-    Nothing else: what a widget lists is its own (`dashboards`), a Board view's filter its own
-    (`views`).
+    Nothing else: what a widget lists is its own (`dashboards`, usually a saved filter), a Board
+    view's filter its own (`views`).
   - `files`: the Files editor's auto save (`autoSave`: `off`, `afterDelay` or `onFocusChange`;
     `autoSaveDelay` in ms, 200–60000, default 1000).
   - `dashboards`: the edited dashboard layouts, by view id (`dashboard` is the Overview) and
     then by scope (`"*"` for All repos, else the workspace's name), each a list of widgets
-    `{ id, type, preset?, name?, source?, show?, x, y, w, h }` (cells on the 4-column grid).
-    Only edited layouts are written: a missing one is the default layout, its widgets with
-    their presets' built-in searches (`defaults.js`). A widget of a type Alp doesn't know is
+    `{ id, type, preset?, name?, source?, show?, x, y, w, h }` (cells on the 4-column grid). A
+    PR list's, Issue list's, Count card's or Statistics card's `source` is a saved filter,
+    `{ filter: "<id>" }` (`filters` below), or a search of its own (`{ kind: "search", query,
+    where?, labelMatch? }` or `{ kind: "board", workspace?, filter }`, kept "only here"); an
+    Action process, Milestone, Today and Repository list keep a source of their own (workflow
+    or branches, milestone, focus, repos). Show options stay on the widget. Only edited layouts
+    are written: a missing one is the default layout, its widgets on Alp's filters (the ones
+    their presets searched, `presetFilter`). A widget of a type Alp doesn't know is
     skipped and kept in the file. Edit
     mode's Done, Reset to default and a widget's filter write it, one layout at a time; renaming
     a workspace in Settings moves its layouts to the new name.
@@ -102,7 +107,7 @@ in `alp-view`, shown from the pinned tab; it also opens as a tab with
     own settings: a `dashboard` its `switch` (true: a layout per workspace and the workspace
     switch; false: one layout, `"*"`), a `board` its `workspace` (missing: the shown one) and
     `boardView` (`query`, `statuses`; a part left out is the default, `iteration:@current` and
-    every status), a `table` its `source` (a widget's
+    every status), a `table` its `source` (a widget's: a saved filter `{ filter: "<id>" }`, or
     `{ kind: "search", query }` or `{ kind: "board", workspace, filter }`), `columns` (ids, Title
     first) and `sort` (`{ by, dir }` or null), a `herds` its `herds` (`mode`: `map` or `cards`;
     `spaces`: `"all"` or space names). No key means the three starting views, Overview
@@ -110,6 +115,27 @@ in `alp-view`, shown from the pinned tab; it also opens as a tab with
     changes (a save of other settings leaves it out). Ids are stable (new ones short and random,
     `v7k2`); names are unique and never empty. Deleting a view removes `dashboards[<id>]` too;
     renaming a workspace in Settings renames it in the views that name it.
+  - `filters`: the filter library as you changed it (`filters.js`). Alp has 11 built-in
+    filters in code (`BUILTIN_FILTERS`, stable ids): PRs `reviews`, `myPrs`, `failingPrs`,
+    `waitingOnCi`, `openPrs`; issues `mine`, `triage`, `customer`, `openBugs`, `unassigned`;
+    board items `inFlight`, their searches `defaults.js`'s. The file holds only yours,
+    `{ id, name, returns, query, where?, labelMatch? }` (`returns` `prs` or `issues`) or
+    `{ id, name, returns: "items", board: { filter, workspace? } }`, and for a built-in you
+    edited or removed `{ id, builtin: true, …the fields that changed }` (null for one left out)
+    or `{ id, builtin: true, removed: true }`. `where` left out follows the view (every repo in
+    scope on All repos, the workspace on its layout). Which types take which `returns`: PRs a PR
+    list, Count card, Statistics card and Table; issues an Issue list, Count card, Statistics
+    card and Table; items an Issue list, Statistics card, Table and Board view (`filtersFor`).
+    sources.js resolves a `{ filter }` source to the search it holds before anything else
+    (`sourceOf`), so a widget on a filter and one with the same search share a fetch; a filter
+    that is gone says "Its filter was removed. Pick another in its settings." `usedBy` lists
+    every widget and view on a filter (the Overview's default layouts included), `removeFilter`
+    refuses one in use unless given a replacement, and `withFiltersDashboardsAndViews` writes
+    the filters, layouts and views it changed at once. No key means none of yours; the key is
+    written once you have any, or by the move below (then possibly empty: it marks the move done,
+    as does writing a layout or view with a search of its own to a file without it). Settings ›
+    GitHub › Filters and the widget's Filter field edit them (`filter-editor.js`,
+    `widget-panels.js`).
   - No file means `account.repos: "all"` and no workspaces. A file in the earlier one-repo
     shape (top-level `repo` and `project`) reads as one workspace, its `launch.folder` as that
     repository's folder.
@@ -126,8 +152,16 @@ in `alp-view`, shown from the pinned tab; it also opens as a tab with
     starting Board (and any Board view on the shown workspace) the first tuned workspace's; a
     second workspace tuned differently gets a Board view of its own after the starting Board
     ("<name> board", kept to it). `bugs.priorityField` becomes `priorityField`. Then the old keys
-    go, and `loadSettings` writes the file once through `saveSettings` (so `settings.json.bak`
-    keeps the old one); a copy that lost the race to write leaves it to the next load.
+    go. Then (F2, `migrateFilters`, once: only in a file with no `filters` key) every saved
+    layout's list, count and statistics widget and every Table view with a search of its own
+    points at a filter: Alp's when the search equals a built-in's where it runs (its preset's
+    first, then any it can draw), else one of yours named after the widget and its layout ("To
+    triage · Herdr core") or the view, ids `f1`, `f2`…, one filter per distinct search (a search
+    whose Where is what its preset's built-in would use follows the view the same way, so the
+    same tuned search on All repos and on each workspace is one filter). Board views keep their
+    `boardView`. `loadSettings` writes the file once through `saveSettings` (so
+    `settings.json.bak` keeps the old one); a copy that lost the race to write leaves it to the
+    next load.
 
 - **What you see**, top to bottom on the `canvas` background, 18px padding, cards with 10px
   radius and a 1px `border`:
