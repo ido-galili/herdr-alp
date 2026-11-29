@@ -70,9 +70,9 @@ export function filterChips(key, query) {
 export function checksChip(t, pr, prefix) {
   const id = `${prefix}-ck-${itemKey(pr)}`;
   if (pr.checks === "FAILURE" || pr.checks === "ERROR")
-    return NeedsYou("Checks Failing").id(id).tooltip("A check failed");
-  if (pr.checks === "PENDING" || pr.checks === "EXPECTED") return Chip("Checks Running", { color: t.working });
-  if (pr.checks === "SUCCESS") return Chip("Checks Pass", { color: t.done });
+    return NeedsYou("Checks failing").id(id).tooltip("A check failed on this PR");
+  if (pr.checks === "PENDING" || pr.checks === "EXPECTED") return Chip("Checks running", { color: t.working });
+  if (pr.checks === "SUCCESS") return Chip("Checks pass", { color: t.done });
   return null;
 }
 
@@ -131,10 +131,10 @@ export function reReviewChip(pr, now, prefix) {
 export function decisionChip(t, pr, prefix = "mp") {
   if (pr.reviewDecision === "APPROVED") return Chip("Approved", { color: t.done });
   if (pr.reviewDecision === "CHANGES_REQUESTED") {
-    return NeedsYou("Changes Requested")
+    return NeedsYou("Changes requested")
       .id(`${prefix}-rd-${itemKey(pr)}`)
       .tooltip("A reviewer asked for changes");
   }
-  if (pr.reviewDecision === "REVIEW_REQUIRED") return Chip("In Review", { color: t.muted });
+  if (pr.reviewDecision === "REVIEW_REQUIRED") return Chip("In review", { color: t.muted });
   return null;
 }

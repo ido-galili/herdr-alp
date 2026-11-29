@@ -101,14 +101,14 @@ const PR_STANDINGS = {
   CLOSED: { text: "Closed", color: "dim" },
   APPROVED: { text: "Approved", color: "done" },
   CHANGES_REQUESTED: { text: "Changes", color: "blocked" },
-  REVIEW_REQUIRED: { text: "In Review", color: "muted" },
+  REVIEW_REQUIRED: { text: "In review", color: "muted" },
 };
 
 /** A review decision's words, for a Statistics card broken down by review decision. */
 const DECISION_WORDS = {
   APPROVED: "Approved",
   CHANGES_REQUESTED: "Changes",
-  REVIEW_REQUIRED: "In Review",
+  REVIEW_REQUIRED: "In review",
   Unset: "No review",
 };
 
@@ -280,7 +280,7 @@ function ageChip(t, pr, now, oldAfterDays) {
  * @param {object} opts The widget's filled options.
  * @param {object} pr The PR row (data.js `prRow`).
  * @param {{ show: object, quietReview?: boolean, homeRepo?: string | null }} options `show`: the
- *   widget's Show options; `quietReview`: leave out "In Review"; `homeRepo`: the workspace's
+ *   widget's Show options; `quietReview`: leave out "In review"; `homeRepo`: the workspace's
  *   repository, whose name rows leave out.
  * @returns {object} The row.
  */
@@ -622,7 +622,7 @@ function stateFrame(widget, opts) {
 }
 
 /**
- * Whether a search is your review requests: its rows all wait on a review, so "In Review" says nothing.
+ * Whether a search is your review requests: its rows all wait on a review, so "In review" says nothing.
  * @param {string | undefined} query The search.
  * @returns {boolean}
  */
