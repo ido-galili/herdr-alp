@@ -30,7 +30,9 @@ import {
   GroupHeading,
   ICONS,
   IconButton,
+  LIST_ROW,
   Note,
+  Row,
   TextButton,
   Toggle,
   ago,
@@ -253,75 +255,6 @@ function rowButtons(opts, item, claude) {
   return [pin, go].filter(Boolean);
 }
 
-/** The number's width in a list row, and the gap after it, in pixels. */
-const NUMBER_W = 40;
-
-/** The gap between the parts of a list row, in pixels. */
-const ROW_GAP = 8;
-
-/**
- * One list row, a fixed 28 px high so the widget knows how many fit: the number, `lead` (a type
- * chip, faces), the title, then chips and buttons. With `below`, the row is `LINE.tallRow` high
- * and those chips go on a second line under the title, so the title keeps its room in a narrow
- * column. A click opens `url`, when it has one.
- * @param {string} id A unique element id.
- * @param {{ number?: number | null, lead?: object[], title: string, url?: string | null,
- *   chips?: object[], buttons?: object[], dim?: boolean, tooltip?: string, below?: object[],
- *   indent?: number }} row The row. `indent`: how far the second line starts in, to stand under
- *   the title (the number's width by default).
- * @returns {object} The row.
- */
-export function WidgetRow(
-  id,
-  { number = null, lead = [], title, url = null, chips = [], buttons = [], dim = false, tooltip, below = [], indent },
-) {
-  const t = theme();
-  const under = below.filter(Boolean);
-  const line = h_flex()
-    .w_full()
-    .min_w(0)
-    .gap(ROW_GAP)
-    .items_center()
-    .when(number != null, (el) => el.child(div().flex_none().w(NUMBER_W).text_color(t.dim).child(`#${number}`)))
-    .children(lead.filter(Boolean))
-    .child(
-      div()
-        .flex_1()
-        .min_w(0)
-        .truncate()
-        .text_color(dim ? t.dim : t.foreground)
-        .child(title ?? ""),
-    )
-    .children(chips.filter(Boolean))
-    .children(buttons.filter(Boolean));
-  const row = (under.length ? v_flex().h(LINE.tallRow).py(2) : h_flex().h(LINE.row).items_center())
-    .id(id)
-    .flex_none()
-    .w_full()
-    .min_w(0)
-    .px(6)
-    .rounded(6)
-    .text_size(12)
-    .when(Boolean(url), (el) =>
-      el
-        .cursor_pointer()
-        .hover((style) => style.bg(t.hover))
-        .on_click(() => openUrl(url)),
-    )
-    .when(Boolean(tooltip), (el) => el.tooltip(tooltip));
-  if (!under.length) return row.child(line);
-  return row.child(line.h(24)).child(
-    h_flex()
-      .h(20)
-      .min_w(0)
-      .gap(6)
-      .items_center()
-      .overflow_hidden()
-      .pl(indent ?? (number != null ? NUMBER_W + ROW_GAP : 0))
-      .children(under),
-  );
-}
-
 /**
  * A PR's age chip: orange once it is older than the widget's "old after".
  * @param {object} t The theme.
@@ -369,7 +302,7 @@ export function PrRow(opts, pr, { show, quietReview = false, homeRepo = null }) 
     const failing = pr.checks === "FAILURE" || pr.checks === "ERROR";
     chips.push(decision ?? (failing && columns.includes("checks") ? checksChip(t, pr, prefix) : null));
   }
-  return WidgetRow(`${prefix}-pr-${itemKey(pr)}`, {
+  return Row(`${prefix}-pr-${itemKey(pr)}`, {
     number: pr.number,
     title: pr.title,
     url: opts.editing ? null : pr.url,
@@ -446,14 +379,14 @@ export function IssueRow(opts, issue, fields) {
   const chips = draw(drawn.chips);
   const kind = issue.kind ?? "issue";
   const shownNumber = number ? issue.number : null;
-  return WidgetRow(id, {
+  return Row(id, {
     number: shownNumber,
     lead,
     title: issue.title,
     url: opts.editing ? null : issue.url,
     chips: drawn.below ? [] : chips,
     below: drawn.below ? chips : [],
-    indent: (shownNumber != null ? NUMBER_W + ROW_GAP : 0) + lead.length * (FACE + ROW_GAP),
+    indent: (shownNumber != null ? LIST_ROW.number + LIST_ROW.gap : 0) + lead.length * (FACE + LIST_ROW.gap),
     buttons: rowButtons(opts, { ...issue, kind }, claude),
   });
 }

@@ -1,5 +1,5 @@
-// Tests for the pure parts of mods/alp/ui.js: the colour sums behind chip contrast and
-// `unzoomed`. Run with `node --test test/`.
+// Tests for the pure parts of mods/alp/ui.js: the colour sums behind chip contrast, the type
+// scale and `unzoomed`. Run with `node --test test/`.
 //
 // ui.js draws with "gpui-kit", "gpui-base" and "herdr", which only exist inside Herdr: a resolve
 // hook answers each with a stub first. Nothing in ui.js draws while it loads, so stubs that
@@ -107,6 +107,52 @@ describe("colour sums", () => {
     const light = ui.readableOn("#999999", "#ffffff");
     assert.ok(ui.luminance(light) < ui.luminance("#999999"));
     assert.ok(ui.contrastRatio(light, "#ffffff") >= 4.5);
+  });
+});
+
+describe("type scale", () => {
+  it("runs from the 18 px title down to the 11.5 px floor", () => {
+    assert.deepEqual(ui.TYPE_SCALE, [18, 14, 13, 12.5, 12, 11.5]);
+    assert.equal(ui.TYPE_FLOOR, 11.5);
+    assert.equal(ui.TYPE.title, 18);
+    assert.equal(ui.TYPE.small, ui.TYPE_FLOOR);
+    assert.deepEqual(
+      Object.values(ui.TYPE).sort((a, b) => b - a),
+      ui.TYPE_SCALE,
+    );
+  });
+
+  it("snaps a size to the nearest step, never under the floor", () => {
+    assert.equal(ui.typeSize(9.5), 11.5);
+    assert.equal(ui.typeSize(10.5), 11.5);
+    assert.equal(ui.typeSize(11), 11.5);
+    assert.equal(ui.typeSize(12), 12);
+    assert.equal(ui.typeSize(12.25), 12.5);
+    assert.equal(ui.typeSize(13.5), 14);
+    assert.equal(ui.typeSize(15), 14);
+    assert.equal(ui.typeSize(20), 18);
+    assert.equal(ui.typeSize(Number.NaN), 11.5);
+  });
+});
+
+describe("spacing, heights and carets", () => {
+  it("pads a Card as a widget frame: 12, with 8 under the title row", () => {
+    assert.equal(ui.CARD.pad, 12);
+    assert.equal(ui.CARD.gap, 8);
+  });
+
+  it("keeps the controls' heights in one place", () => {
+    assert.deepEqual(
+      { chip: ui.CONTROL.chip, sm: ui.CONTROL.sm, pill: ui.CONTROL.pill, md: ui.CONTROL.md },
+      { chip: 20, sm: 24, pill: 24, md: 26 },
+    );
+    assert.equal(ui.CONTROL.segmented, 26);
+    assert.equal(ui.CONTROL.row, 28);
+  });
+
+  it("has one caret per meaning, and no ▼, ▲ or ⌄", () => {
+    assert.deepEqual(ui.CARET, { menu: "▾", closed: "▸", open: "▾", asc: "↑", desc: "↓" });
+    for (const glyph of Object.values(ui.CARET)) assert.ok(!["▼", "▲", "⌄"].includes(glyph));
   });
 });
 

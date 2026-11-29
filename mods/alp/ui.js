@@ -1,12 +1,77 @@
-// The pieces every Alp tab widget draws with, in Alp's look: the pane header's chips,
-// the alp-usage-limits bar with its time tick, and the agents list's status colors.
+// The pieces every Alp tab widget draws with, in Alp's look: the tokens (the type scale, the
+// controls' heights, the carets, the colour sums that keep chip text readable) and one of each
+// primitive: Button, Chip, Segmented, Pill, Dropdown (with its Menu), Row and Card. Also the
+// pane header's chips, the alp-usage-limits bar with its time tick, and the agents list's
+// status colors. Mods name theme colours (`t.accent`), never a hex.
 
 import { div, image, svg } from "gpui-kit";
-import { h_flex, v_flex } from "gpui-base";
+import { h_flex, v_flex, Popup } from "gpui-base";
 import { exec, notify, run, settings, spaces, theme } from "herdr";
+import { FRAME, LINE } from "./widget-layout.js";
 
 const DAY = 86400000;
 const SESSION_STATUS_LABELS = { working: "working", blocked: "needs you", done: "done", idle: "idle" };
+
+// ─── Tokens ──────────────────────────────────────────────────────────────────────────────────
+
+/**
+ * The type scale, in px at zoom 1: every word Alp draws is one of these sizes.
+ * - `title` 18: the page's title ("Alp", "Alp settings").
+ * - `heading` 14: a page's or a pane's heading (Settings' page titles, the edit pane's title).
+ * - `subheading` 13: a heading inside a pane or a dialog.
+ * - `cardTitle` 12.5: a card's and a widget's title, a view tab, Back.
+ * - `body` 12: rows, menus, fields, buttons (md).
+ * - `small` 11.5, the floor: chips, notes, hints, labels, buttons (sm), section labels in upper
+ *   case, the size badge, the NEW tag.
+ * Nothing smaller for words. A single glyph that isn't a word (×, ▾, ✓, ◢) may be smaller.
+ * gpui-kit has no letter-spacing, so an upper-case label is 11.5 semibold dim and nothing more.
+ */
+export const TYPE = Object.freeze({ title: 18, heading: 14, subheading: 13, cardTitle: 12.5, body: 12, small: 11.5 });
+
+/** The smallest size for words, in px. */
+export const TYPE_FLOOR = 11.5;
+
+/** The type scale's sizes, largest first. */
+export const TYPE_SCALE = Object.freeze([18, 14, 13, 12.5, 12, 11.5]);
+
+/**
+ * A size on the type scale: the step nearest to `px` (the larger on a tie), never under the
+ * floor. For moving an old literal onto the scale: 11 → 11.5, 13.5 → 14, 15 → 14.
+ * @param {number} px A text size, in px.
+ * @returns {number} A size from `TYPE_SCALE`.
+ */
+export function typeSize(px) {
+  const value = Number(px);
+  if (!(value > TYPE_FLOOR)) return TYPE_FLOOR;
+  let best = TYPE_SCALE[0];
+  for (const step of TYPE_SCALE) {
+    const nearer = Math.abs(step - value) - Math.abs(best - value);
+    if (nearer < 0 || (nearer === 0 && step > best)) best = step;
+  }
+  return best;
+}
+
+/**
+ * A Card's and a widget frame's padding and the gap under their title row, in px: the same
+ * numbers as widget-layout.js `FRAME` (which the grid's sums read), so the two frames match.
+ */
+export const CARD = Object.freeze({ pad: FRAME.pad, gap: FRAME.headerGap, radius: 10 });
+
+/**
+ * The controls' heights, in px: a chip 20; a small button and a pill 24; a button (md) and a
+ * segmented control 26; a field, a dropdown's trigger and a list row 28.
+ */
+export const CONTROL = Object.freeze({ chip: 20, sm: 24, pill: 24, md: 26, segmented: 26, field: 28, row: LINE.row });
+
+/**
+ * The carets, one per meaning: `menu` (▾) on anything that opens a menu or a dropdown, and on
+ * "▾ N more"; `closed` (▸) and `open` (▾) on a section that folds; `asc` (↑) and `desc` (↓) on a
+ * sorted column. Nothing else: no ▼/▲, no ⌄.
+ */
+export const CARET = Object.freeze({ menu: "▾", closed: "▸", open: "▾", asc: "↑", desc: "↓" });
+
+/** A list row's parts, in px: the number's width, and the gap between the parts (`Row`). */
+export const LIST_ROW = Object.freeze({ number: 40, gap: 8 });
 
 /**
  * A size measured in window pixels (`on_size_change`, an event's position), in the unzoomed
@@ -278,26 +343,53 @@ export const dimOnChip = (t) => chipText(t, t.dim);
 export const blockedOnChip = (t, fill) => chipText(t, t.blocked, fill);
 
 /**
- * A chip as the pane header draws them: 20px, rounded, `hover` fill. Its words are lifted to
- * 4.5:1 on the fill when their colour would fall under it (`chipText`).
+ * Alp's one chip: 20 px high, 6 side padding, radius 5, the `hover` fill, 11.5 px words in muted
+ * by default. Its words are lifted to 4.5:1 on the fill when their colour would fall under it
+ * (`chipText`). Words in sentence case ("Checks failing", "In review"). The Table's priority and
+ * label chips, and Settings' removable ones, are this chip too.
  * @param {string | object} text The chip's label, or an element.
- * @param {{ color?: string, fill?: string, tooltip?: string, id?: string }} [options] Its text color,
- *   fill, and a tooltip (shown only with an id).
+ * @param {{ color?: string, fill?: string, tooltip?: string, id?: string,
+ *   onRemove?: (cx: object) => void }} [options] Its words' colour, its fill (a tint such as
+ *   `${t.blocked}26` for Needs you), a tooltip (shown only with an id), and `onRemove`, which
+ *   adds a × that calls it (needs an id; the ×'s is `${id}-x`).
  * @returns {object} The chip.
  */
-export function Chip(text, { color, fill, tooltip, id } = {}) {
+export function Chip(text, { color, fill, tooltip, id, onRemove } = {}) {
   const t = theme();
   const under = fill ?? t.hover;
   const chip = h_flex()
     .flex_none()
     .px(6)
-    .h(20)
+    .h(CONTROL.chip)
     .items_center()
     .rounded(5)
     .bg(under)
-    .text_size(11.5)
+    .text_size(TYPE.small)
     .text_color(chipText(t, color ?? t.muted, under))
-    .child(text);
+    .child(text)
+    .when(Boolean(onRemove && id), (el) =>
+      el
+        .pr(2)
+        .gap(2)
+        .child(
+          h_flex()
+            .id(`${id}-x`)
+            .flex_none()
+            .size(16)
+            .items_center()
+            .justify_center()
+            .rounded(4)
+            .text_color(chipText(t, t.dim, under))
+            .cursor_pointer()
+            .hover((style) => style.bg(t.selected).text_color(t.foreground))
+            .tooltip("Remove")
+            .on_click((_event, cx) => {
+              cx.stop_propagation();
+              onRemove(cx);
+            })
+            .child("×"),
+        ),
+    );
   return tooltip && id ? chip.id(id).tooltip(tooltip) : chip;
 }
 
@@ -379,7 +471,8 @@ export function Bar(fraction, color, tick = null, height = 8) {
 }
 
 /**
- * A card holding one widget: a title row with optional extras, then the body.
+ * A card holding one widget: a title row with optional extras, then the body. It pads 12 with an
+ * 8 gap under the title row (`CARD`), as a dashboard widget's frame does.
  * @param {string} id The card's element id.
  * @param {string} title The card's title.
  * @param {object[] | null} extras Chips and buttons on the right of the title row.
@@ -392,9 +485,9 @@ export function Card(id, title, extras, body, note) {
   return v_flex()
     .id(id)
     .min_w(0)
-    .p(14)
-    .gap(10)
-    .rounded(10)
+    .p(CARD.pad)
+    .gap(CARD.gap)
+    .rounded(CARD.radius)
     .bg(t.background)
     .border_1()
     .border_color(t.border)
@@ -410,8 +503,183 @@ export function Card(id, title, extras, body, note) {
     .child(body);
 }
 
+// ─── Button ──────────────────────────────────────────────────────────────────────────────────
+
+/**
+ * A size's numbers, in px: the height (an icon button's side), the side padding, the gap between
+ * the icon and the words, the words' size, the icon's size before the words and an icon button's
+ * glyph, the radius, whether it is a Tab stop, and whether a picture is faded until hovered.
+ */
+const BUTTON_SIZES = {
+  sm: { h: 24, px: 8, gap: 5, text: 11.5, icon: 11, glyph: 13, radius: 7, focusable: true, fade: true },
+  md: { h: 26, px: 10, gap: 6, text: 12, icon: 12, glyph: 13, radius: 7, focusable: true, fade: true },
+};
+
+/** The kinds of button. */
+const BUTTON_VARIANTS = new Set(["primary", "plain", "quiet", "text", "icon"]);
+
+/**
+ * @typedef {object} ButtonProps
+ * @property {(cx: object) => void} onPress Called on a click, Enter or Space, with the window
+ *   context. Not called while `disabled`.
+ * @property {"primary" | "plain" | "quiet" | "text" | "icon"} [variant] How it looks; "plain" by
+ *   default.
+ *   - `primary`: accent fill, `accent_foreground` words, semibold. One per bar (Done, Save,
+ *     Create view). Disabled: a hover fill with dim words.
+ *   - `plain`: a 1 px border frame on background, foreground words, medium. Hover fills.
+ *   - `quiet`: no frame, muted words (never the accent); hover fills and turns foreground.
+ *   - `text`: no frame, dim words at regular weight, for an action inside a line (Edit, Revert,
+ *     Refresh); `color` picks another colour, such as the accent.
+ *   - `icon`: a square, `icon` (or `mark`) alone in dim or `color`; always give it a `tooltip`.
+ * @property {"sm" | "md"} [size] "md" (26 px high, 10 side padding, 12 px words) by default; "sm"
+ *   is 24 high, 8 side padding, 11.5 px words. An icon button is a square of that side.
+ * @property {string} [label] The words. On an icon button they go into the tooltip ("Review: Open
+ *   a Claude tab…") unless the tooltip already starts with them.
+ * @property {string} [icon] An svg path (`ICONS.x`): before the words, or the icon button's glyph.
+ * @property {boolean} [picture] Icon buttons: draw `icon` as a full-colour picture (`image`),
+ *   faded a little until hovered or focused.
+ * @property {object} [mark] Icon buttons: an element drawn in place of the icon.
+ * @property {string} [color] `text` and `icon`: the colour at rest and on hover, instead of dim
+ *   and foreground.
+ * @property {string} [iconColor] The colour of the icon before the words.
+ * @property {string} [outline] `plain`: the frame's colour, instead of the border (an orange frame
+ *   while Settings holds unsaved edits).
+ * @property {boolean} [lit] Drawn as while its menu is open: `plain` gets an accent frame, the
+ *   others accent words.
+ * @property {boolean} [disabled] Dims it and ignores presses; it leaves the Tab order.
+ * @property {string} [tooltip] Words shown on hover.
+ * @property {object[]} [children] Elements after the words, such as "· 2 unsaved" or a caret.
+ * @property {boolean} [keepPress] Keeps a mouse-down from reaching what is under the button, so a
+ *   button on a draggable widget doesn't start a drag.
+ * @property {(cx: object) => void} [onMiddleClick] Called on a middle-button release over it.
+ */
+
+/**
+ * Alp's one button. Every hand-built button uses this. The result is an element: chain more
+ * styles on it (`.w(…)`, `.ml(…)`) where a place needs them.
+ *
+ * Examples: `Button("done", { label: "Done", variant: "primary", onPress })`,
+ * `Button("cancel", { label: "Cancel", variant: "quiet", onPress })`,
+ * `Button("edit", { label: "Edit", variant: "text", size: "sm", icon: ICONS.edit, onPress })`,
+ * `Button("full", { variant: "icon", icon: ICONS.fullTab, tooltip: "Full tab", onPress })`.
+ * @param {string} id A unique element id.
+ * @param {ButtonProps} props What it shows and does.
+ * @returns {object} The button.
+ */
+export function Button(id, props) {
+  return buttonElement(id, props, BUTTON_SIZES[props?.size] ?? BUTTON_SIZES.md);
+}
+
+/**
+ * Draws a button with a size's numbers: `Button`'s, or the old sizes the deprecated wrappers keep
+ * until their callers move to `Button`.
+ * @param {string} id A unique element id.
+ * @param {ButtonProps} props What it shows and does.
+ * @param {{ h: number, px: number, gap: number, text: number, icon: number, glyph: number,
+ *   radius: number, focusable: boolean, fade: boolean }} size The numbers (`BUTTON_SIZES`).
+ * @returns {object} The button.
+ */
+function buttonElement(id, props, size) {
+  const t = theme();
+  const {
+    label,
+    icon,
+    picture = false,
+    mark,
+    color,
+    iconColor,
+    outline,
+    lit = false,
+    disabled = false,
+    tooltip,
+    children = [],
+    keepPress = false,
+    onPress,
+    onMiddleClick,
+  } = props ?? {};
+  const variant = BUTTON_VARIANTS.has(props?.variant) ? props.variant : "plain";
+  const press = (cx) => {
+    if (!disabled) onPress?.(cx);
+  };
+  const square = variant === "icon";
+  const tip =
+    square && label && !(tooltip ?? "").startsWith(label) ? (tooltip ? `${label}: ${tooltip}` : label) : tooltip;
+  const rest = disabled
+    ? t.dim
+    : {
+        primary: t.accent_foreground ?? t.background,
+        plain: t.foreground,
+        quiet: lit ? t.accent : t.muted,
+        text: lit ? t.accent : (color ?? t.dim),
+        icon: lit ? t.accent : (color ?? t.dim),
+      }[variant];
+  const lifted = color ?? (lit ? t.accent : t.foreground);
+  // How it looks hovered (and focused, but for plain's accent frame).
+  const lift = (style) => {
+    if (variant === "primary") return style.opacity(0.85);
+    if (variant === "plain") return style.bg(t.hover);
+    return style.bg(t.hover).text_color(lifted).opacity(1);
+  };
+  const focusLook = (style) => (variant === "plain" ? style.border_color(t.accent) : lift(style));
+  const fade = square && picture && !color && size.fade;
+  const glyph = square
+    ? (mark ?? (picture ? image(icon).w(size.glyph).h(size.glyph) : svg(icon).size(size.glyph)))
+    : null;
+  return h_flex()
+    .id(id)
+    .flex_none()
+    .items_center()
+    .rounded(size.radius)
+    .when(square, (el) => el.size(size.h).justify_center())
+    .when(!square, (el) => el.h(size.h).px(size.px).gap(size.gap).text_size(size.text))
+    .when(variant !== "text" && !square, (el) => el.font_medium())
+    .when(variant === "primary", (el) => el.font_semibold().bg(disabled ? t.hover : t.accent))
+    .when(variant === "plain", (el) =>
+      el
+        .border_1()
+        .border_color(lit ? t.accent : (outline ?? t.border))
+        .bg(t.background),
+    )
+    .text_color(rest)
+    .when(fade, (el) => el.opacity(0.65))
+    .when(!disabled, (el) =>
+      el
+        .cursor_pointer()
+        .hover(lift)
+        .when(size.focusable, (on) => on.tab_index(0).focus(focusLook).on_key_down(pressOnKey(press))),
+    )
+    .when(keepPress, (el) => el.on_mouse_down("left", (_event, cx) => cx.stop_propagation()))
+    .on_click((_event, cx) => {
+      cx.stop_propagation();
+      press(cx);
+    })
+    .when(Boolean(onMiddleClick) && !disabled, (el) =>
+      el.on_mouse_up("middle", (_event, cx) => {
+        cx.stop_propagation();
+        onMiddleClick(cx);
+      }),
+    )
+    .when(Boolean(tip), (el) => el.tooltip(tip))
+    .when(square, (el) => el.child(glyph))
+    .when(!square && Boolean(icon), (el) =>
+      el.child(
+        svg(icon)
+          .size(size.icon)
+          .flex_none()
+          .when(Boolean(iconColor), (mark) => mark.text_color(iconColor)),
+      ),
+    )
+    .when(!square && label != null, (el) => el.child(label))
+    .children(children.filter(Boolean));
+}
+
+/** The old TextButton's numbers: 20 high, 6 side padding, radius 5, not a Tab stop. */
+const LEGACY_TEXT = { h: 20, px: 6, gap: 4, text: 11.5, icon: 11, glyph: 13, radius: 5, focusable: false, fade: false };
+
 /**
  * A small text button in the agents list's style.
+ * @deprecated Use `Button(id, { label, variant: "text", size: "sm", icon, tooltip, onPress })`.
+ *   This keeps the old 20 px size until its callers move.
  * @param {string} id A unique element id.
  * @param {string} label The label.
  * @param {Function} onClick Called with the window context.
@@ -419,26 +687,7 @@ export function Card(id, title, extras, body, note) {
  * @returns {object} The button.
  */
 export function TextButton(id, label, onClick, { icon, tooltip } = {}) {
-  const t = theme();
-  const button = h_flex()
-    .id(id)
-    .flex_none()
-    .gap(4)
-    .px(6)
-    .h(20)
-    .items_center()
-    .rounded(5)
-    .text_size(11.5)
-    .text_color(t.dim)
-    .cursor_pointer()
-    .hover((style) => style.bg(t.hover).text_color(t.foreground))
-    .on_click((_event, cx) => {
-      cx.stop_propagation();
-      onClick(cx);
-    })
-    .when(Boolean(icon), (el) => el.child(svg(icon).size(11).flex_none()))
-    .child(label);
-  return tooltip ? button.tooltip(tooltip) : button;
+  return buttonElement(id, { variant: "text", label, icon, tooltip, onPress: onClick }, LEGACY_TEXT);
 }
 
 /**
@@ -507,6 +756,9 @@ export function DashedMark(t) {
  * With a `label`, the button is a Tab stop (Enter or Space presses it). It stays an icon on hover
  * and focus: the label goes into the tooltip ("Review: Open a Claude tab…"), unless the tooltip
  * already starts with it ("Pin to Today").
+ * @deprecated Use `Button(id, { variant: "icon", size: "sm", icon, tooltip, color, picture, mark,
+ *   label, onPress, onMiddleClick })`. This keeps the old 22 px square (a Tab stop only with a
+ *   label) until its callers move.
  * @param {string} id A unique element id.
  * @param {string | null} icon The icon's path, or null with `mark`.
  * @param {(cx: object) => void} onClick Called with the window context.
@@ -515,46 +767,12 @@ export function DashedMark(t) {
  * @returns {object} The button.
  */
 export function IconButton(id, icon, onClick, { tooltip, color, picture = false, mark, label, onMiddleClick } = {}) {
-  const t = theme();
-  const glyph = mark ?? (picture ? image(icon).w(13).h(13) : svg(icon).size(13));
-  const press = (cx) => {
-    cx.stop_propagation();
-    onClick(cx);
-  };
-  const tip = label && !(tooltip ?? "").startsWith(label) ? (tooltip ? `${label}: ${tooltip}` : label) : tooltip;
-  const lit = (style) =>
-    style
-      .bg(t.hover)
-      .text_color(color ?? t.foreground)
-      .opacity(1);
-  return h_flex()
-    .id(id)
-    .flex_none()
-    .size(22)
-    .items_center()
-    .justify_center()
-    .rounded(5)
-    .text_color(color ?? t.dim)
-    .cursor_pointer()
-    .on_click((_event, cx) => press(cx))
-    .when(Boolean(onMiddleClick), (el) =>
-      el.on_mouse_up("middle", (_event, cx) => {
-        cx.stop_propagation();
-        onMiddleClick(cx);
-      }),
-    )
-    .when(Boolean(tip), (el) => el.tooltip(tip))
-    .when(Boolean(label), (el) =>
-      el
-        .when(picture && !color, (el) => el.opacity(0.65))
-        .tab_index(0)
-        .focus(lit)
-        .on_key_down((event, cx) => {
-          if (event.key === "enter" || event.key === "space") press(cx);
-        }),
-    )
-    .hover(lit)
-    .child(glyph);
+  const focusable = Boolean(label);
+  return buttonElement(
+    id,
+    { variant: "icon", icon, tooltip, color, picture, mark, label, onMiddleClick, onPress: onClick },
+    { h: 22, px: 0, gap: 0, text: 11.5, icon: 13, glyph: 13, radius: 5, focusable, fade: focusable },
+  );
 }
 
 /** The name a Claude tab opened on an issue or PR carries: `repo#12`, or `PR repo#12`. */
@@ -639,20 +857,37 @@ export function SessionButton(id, { space, tab }) {
     .child(svg(ICONS.terminal).size(13));
 }
 
+// ─── Segmented, Pill ─────────────────────────────────────────────────────────────────────────
+
 /**
- * A small switch of options side by side, the picked one highlighted, as the tab switch draws
- * its pills. An option shows its icon, its label, or both, and its tooltip on hover.
- * @param {string} id A unique element id.
- * @param {{ value: string, label?: string, icon?: string, tooltip?: string }[]} options
- * @param {string} value The picked option's value.
- * @param {(value: string, cx: object) => void} onPick
- * @returns {object}
+ * @typedef {object} SegmentOption
+ * @property {string} value What picking it gives `onPick`.
+ * @property {string} [label] Its words.
+ * @property {string} [icon] An svg path drawn before the words (or alone).
+ * @property {string} [tooltip] Words shown on hover.
+ * @property {boolean} [dim] Drawn as unavailable (dim words); it can still be picked.
  */
-export function Segmented(id, options, value, onPick) {
+
+/**
+ * Alp's one segmented control: a few options side by side in a canvas frame, the picked one
+ * raised on `selected` in foreground, the rest muted. 26 px high in all (20 px parts in a 1 px
+ * border and 2 px padding), radius 7, parts radius 5, 11.5 px words. Each part is a Tab stop;
+ * Enter or Space picks it.
+ * @param {string} id A unique element id; a part's is `${id}-${value}`.
+ * @param {SegmentOption[]} options The options.
+ * @param {string} value The picked option's value.
+ * @param {(value: string, cx: object) => void} onPick Called with a newly picked value.
+ * @param {{ fill?: boolean }} [layout] `fill`: the control takes its row's width and the parts
+ *   share it, their words cut with "…" (as in the view panel).
+ * @returns {object} The control.
+ */
+export function Segmented(id, options, value, onPick, { fill = false } = {}) {
   const t = theme();
   return h_flex()
     .id(id)
-    .flex_none()
+    .when(fill, (el) => el.w_full())
+    .when(!fill, (el) => el.flex_none())
+    .h(CONTROL.segmented)
     .gap(2)
     .p(2)
     .rounded(7)
@@ -660,28 +895,428 @@ export function Segmented(id, options, value, onPick) {
     .border_1()
     .border_color(t.border)
     .children(
-      options.map((option) =>
-        h_flex()
+      options.map((option) => {
+        const on = option.value === value;
+        const pick = (cx) => {
+          if (!on) onPick(option.value, cx);
+        };
+        return h_flex()
           .id(`${id}-${option.value}`)
+          .when(fill, (el) => el.flex_1().min_w(0).justify_center())
+          .when(!fill, (el) => el.flex_none())
           .h(20)
           .px(option.label ? 8 : 5)
           .gap(5)
           .items_center()
           .rounded(5)
-          .text_size(11.5)
+          .text_size(TYPE.small)
+          .bg(on ? t.selected : t.canvas)
+          .text_color(on ? t.foreground : option.dim ? t.dim : t.muted)
+          .when(on, (el) => el.font_medium())
           .cursor_pointer()
-          .bg(option.value === value ? t.selected : t.canvas)
-          .text_color(option.value === value ? t.foreground : t.dim)
+          .tab_index(0)
           .hover((style) => style.text_color(t.foreground))
+          .focus((style) => style.text_color(t.foreground).bg(on ? t.selected : t.hover))
+          .on_key_down(pressOnKey(pick))
           .on_click((_event, cx) => {
             cx.stop_propagation();
-            if (option.value !== value) onPick(option.value, cx);
+            pick(cx);
           })
           .when(Boolean(option.tooltip), (el) => el.tooltip(option.tooltip))
           .when(Boolean(option.icon), (el) => el.child(svg(option.icon).size(13).flex_none()))
-          .when(Boolean(option.label), (el) => el.child(option.label)),
+          .when(Boolean(option.label), (el) => el.child(div().min_w(0).truncate().child(option.label)));
+      }),
+    );
+}
+
+/**
+ * Whether two values are the same, compared as JSON (so `{ days: 7 }` matches a copy of itself).
+ * @param {any} a
+ * @param {any} b
+ * @returns {boolean}
+ */
+const sameValue = (a, b) => JSON.stringify(a ?? null) === JSON.stringify(b ?? null);
+
+/**
+ * Alp's one pill: one of a few choices that wrap onto more lines. 24 px high, 9 side padding,
+ * radius 6, a 1 px frame, 11.5 px words. Picked: an accent frame on `selected`, foreground words;
+ * the rest dim on background, foreground on hover. A Tab stop; Enter or Space presses it.
+ * @param {string} id A unique element id.
+ * @param {{ label: string, on?: boolean, onPress: (cx: object) => void, tooltip?: string,
+ *   disabled?: boolean }} props `on`: it is the picked one.
+ * @returns {object} The pill.
+ */
+export function Pill(id, { label, on = false, onPress, tooltip, disabled = false }) {
+  const t = theme();
+  const press = (cx) => {
+    if (!disabled) onPress(cx);
+  };
+  return h_flex()
+    .id(id)
+    .flex_none()
+    .h(CONTROL.pill)
+    .px(9)
+    .items_center()
+    .rounded(6)
+    .border_1()
+    .border_color(on ? t.accent : t.border)
+    .bg(on ? t.selected : t.background)
+    .text_size(TYPE.small)
+    .text_color(on ? t.foreground : t.dim)
+    .when(!disabled, (el) =>
+      el
+        .cursor_pointer()
+        .tab_index(0)
+        .hover((style) => style.text_color(t.foreground))
+        .focus((style) => style.text_color(t.foreground).border_color(t.accent))
+        .on_key_down(pressOnKey(press)),
+    )
+    .on_click((_event, cx) => {
+      cx.stop_propagation();
+      press(cx);
+    })
+    .when(Boolean(tooltip), (el) => el.tooltip(tooltip))
+    .child(label);
+}
+
+/**
+ * A row of pills, one of them picked, wrapping onto more lines when it must.
+ * @param {string} id A unique element id prefix; a pill's is `${id}-${index}`.
+ * @param {{ value: any, label: string, tooltip?: string }[]} options The pills.
+ * @param {any} value The picked value, compared as JSON.
+ * @param {(value: any, cx: object) => void} onPick Called with the pressed pill's value.
+ * @param {{ highlight?: boolean }} [options] `highlight` frames the row in the accent (the field
+ *   that needs filling first).
+ * @returns {object} The row.
+ */
+export function Pills(id, options, value, onPick, { highlight = false } = {}) {
+  const t = theme();
+  return h_flex()
+    .flex_wrap()
+    .gap(4)
+    .when(highlight, (el) => el.p(3).rounded(7).border_1().border_color(t.accent))
+    .children(
+      options.map((option, index) =>
+        Pill(`${id}-${index}`, {
+          label: option.label,
+          on: sameValue(option.value, value),
+          tooltip: option.tooltip,
+          onPress: (cx) => onPick(option.value, cx),
+        }),
       ),
     );
+}
+
+// ─── Dropdown, Menu ──────────────────────────────────────────────────────────────────────────
+
+/** When each dropdown's list last closed by a press outside it, by the dropdown's id. */
+const dropdownClosedAt = new Map();
+
+/**
+ * @typedef {object} MenuItemProps
+ * @property {string} label Its words, 12 px.
+ * @property {string} [note] A dim 11.5 px line under the words (what a workspace covers).
+ * @property {string} [hint] Dim 11.5 px words on the right (a shortcut, "double-click").
+ * @property {string} [icon] An svg path before the words, in muted.
+ * @property {boolean} [picked] The shown or chosen one: on `selected`, its words in the accent.
+ * @property {boolean} [checked] A checkbox leads the row, ticked or not (a pick of several).
+ * @property {"danger"} [tone] `danger`: its words in `blocked` (Delete view).
+ * @property {boolean} [disabled] Dim words; it can't be pressed.
+ * @property {string} [tooltip] Words shown on hover.
+ * @property {object[]} [children] Elements at the row's right end, such as the unsaved dot.
+ * @property {(cx: object) => void} [onPress] Called on a click, Enter or Space.
+ */
+
+/**
+ * One row of a menu or a dropdown's list: at least 28 px high, 8 side and 5 top and bottom
+ * padding, radius 5; hover fills. A Tab stop while it can be pressed.
+ * @param {string} id A unique element id.
+ * @param {MenuItemProps} props What it shows and does.
+ * @returns {object} The row.
+ */
+export function MenuItem(id, props) {
+  const t = theme();
+  const { label, note, hint, icon, picked = false, checked, tone, disabled = false, tooltip, children = [] } = props;
+  const press = (cx) => {
+    if (!disabled) props.onPress?.(cx);
+  };
+  const words = disabled ? t.dim : tone === "danger" ? t.blocked : picked ? t.accent : t.foreground;
+  return h_flex()
+    .id(id)
+    .w_full()
+    .flex_none()
+    .min_h(CONTROL.field)
+    .px(8)
+    .py(5)
+    .gap(8)
+    .items_center()
+    .rounded(5)
+    .when(picked && checked == null, (el) => el.bg(t.selected))
+    .when(!disabled, (el) =>
+      el
+        .cursor_pointer()
+        .tab_index(0)
+        .hover((style) => style.bg(t.hover))
+        .focus((style) => style.bg(t.hover))
+        .on_key_down(pressOnKey(press)),
+    )
+    .on_click((_event, cx) => {
+      cx.stop_propagation();
+      press(cx);
+    })
+    .when(Boolean(tooltip), (el) => el.tooltip(tooltip))
+    .when(checked != null, (el) => el.child(CheckMark(t, Boolean(checked))))
+    .when(Boolean(icon), (el) => el.child(svg(icon).size(13).flex_none().text_color(t.muted)))
+    .child(
+      v_flex()
+        .flex_1()
+        .min_w(0)
+        .child(div().min_w(0).truncate().text_size(TYPE.body).text_color(words).child(label))
+        .when(Boolean(note), (el) =>
+          el.child(div().min_w(0).truncate().text_size(TYPE.small).text_color(t.dim).child(note)),
+        ),
+    )
+    .when(Boolean(hint), (el) => el.child(div().flex_none().text_size(TYPE.small).text_color(t.dim).child(hint)))
+    .children(children.filter(Boolean));
+}
+
+/**
+ * A 14 px checkbox's look, ticked or not: an input-coloured frame, or the accent with a ✓.
+ * @param {Record<string, string>} t The theme.
+ * @param {boolean} on Whether it is ticked.
+ * @returns {object} The box; it does nothing when pressed (its row does).
+ */
+function CheckMark(t, on) {
+  return h_flex()
+    .flex_none()
+    .size(14)
+    .items_center()
+    .justify_center()
+    .rounded(4)
+    .border_1()
+    .border_color(on ? t.accent : t.input)
+    .bg(on ? t.accent : t.background)
+    .when(on, (el) =>
+      el.child(
+        div()
+          .text_size(10)
+          .text_color(t.accent_foreground ?? t.background)
+          .child("✓"),
+      ),
+    );
+}
+
+/**
+ * A heading inside a menu, 11.5 px semibold dim (written in upper case by the caller where the
+ * design has it, such as "OVERVIEW · DASHBOARD").
+ * @param {string} text The heading.
+ * @returns {object} The heading.
+ */
+export function MenuHeading(text) {
+  const t = theme();
+  return div().px(8).pt(4).pb(2).text_size(TYPE.small).font_semibold().text_color(t.dim).child(text);
+}
+
+/**
+ * A 1 px line between a menu's groups of rows.
+ * @returns {object} The line.
+ */
+export function MenuSeparator() {
+  return div().h(1).mx(4).my(2).bg(theme().border);
+}
+
+/**
+ * A menu's frame, as the Workspace dropdown draws its list: 4 padding, 2 between rows, radius 8,
+ * a border on background, and `shadow_lg` while it floats. Fill it with `MenuItem`s, and
+ * `MenuHeading` and `MenuSeparator` where it needs them.
+ * @param {string} id A unique element id.
+ * @param {Array<object | null>} items Its rows; nulls are left out.
+ * @param {{ minWidth?: number, width?: number, fill?: boolean, floating?: boolean }} [options]
+ *   `minWidth` 240 by default; `width` fixes it; `fill` takes the parent's width; `floating`
+ *   (true by default) adds the shadow, for a popup.
+ * @returns {object} The menu.
+ */
+export function Menu(id, items, { minWidth = 240, width, fill = false, floating = true } = {}) {
+  const t = theme();
+  return v_flex()
+    .id(id)
+    .when(Boolean(minWidth) && !width && !fill, (el) => el.min_w(minWidth))
+    .when(Boolean(width), (el) => el.w(width))
+    .when(fill, (el) => el.w_full())
+    .p(4)
+    .gap(2)
+    .rounded(8)
+    .border_1()
+    .border_color(t.border)
+    .bg(t.background)
+    .when(floating, (el) => el.shadow_lg())
+    .children(items.filter(Boolean));
+}
+
+/**
+ * @typedef {object} DropdownOption
+ * @property {any} value What picking it gives `onPick`, compared as JSON.
+ * @property {string} label Its words in the list, and on the trigger once picked.
+ * @property {string} [note] A dim line under the words (what it covers).
+ * @property {string} [hint] Dim words on the right of its row.
+ * @property {string} [tooltip] Words shown on hover.
+ * @property {boolean} [disabled] Drawn dim; it cannot be picked.
+ */
+
+/**
+ * @typedef {object} DropdownProps
+ * @property {DropdownOption[]} options The choices.
+ * @property {any} [value] The picked value; with `multiple`, the array of ticked values.
+ * @property {(value: any, cx: object) => void} onPick Called with a pressed option's value. One
+ *   pick closes the list (through `onOpenChange`); with `multiple` it stays open and `onPick`
+ *   toggles that value.
+ * @property {boolean} open Whether the list is open. The caller keeps it.
+ * @property {(open: boolean, cx: object) => void} onOpenChange Called to open or close it: a press
+ *   on the trigger, a pick, or (in a popup) a press outside the list. Store it; the dropdown
+ *   calls `cx.notify()` after.
+ * @property {string} [label] The trigger's words; the picked option's label by default.
+ * @property {string} [placeholder] The trigger's words with nothing picked, in dim ("Choose…").
+ * @property {string} [prefix] Dim words before the trigger, as "Workspace" before its dropdown.
+ * @property {boolean} [multiple] Several can be ticked: each row leads with a checkbox.
+ * @property {boolean} [inline] The list opens in place under the trigger, pushing what follows
+ *   down (Settings' pickers), instead of floating over the page.
+ * @property {number} [width] The trigger's width, in px; by default it fits its words.
+ * @property {boolean} [fill] The trigger (and an inline list) take the row's width.
+ * @property {number} [minWidth] The floating list's least width: 240 by default.
+ * @property {object[]} [header] Elements over the rows (a find field).
+ * @property {object[]} [footer] Elements under the rows ("4 more: type to narrow the list.", Done).
+ * @property {string} [tooltip] The trigger's tooltip.
+ */
+
+/**
+ * Alp's one dropdown, in the Workspace switch's look: a 28 px trigger (10 side padding, radius 7,
+ * a border that turns `input` on hover and the accent while open, 12 px words, a dim ▾), and a
+ * `Menu` of `MenuItem`s that floats under it, or opens in place with `inline`. The trigger is a
+ * Tab stop; Enter or Space opens and closes it, Escape closes it.
+ * @param {string} id A unique element id; the trigger's is `${id}-trigger`, the list's
+ *   `${id}-list`, a row's `${id}-${index}`.
+ * @param {DropdownProps} props What it shows and does.
+ * @returns {object} The dropdown.
+ */
+export function Dropdown(id, props) {
+  const t = theme();
+  const {
+    options = [],
+    value,
+    open = false,
+    onOpenChange,
+    onPick,
+    label,
+    placeholder = "Choose…",
+    prefix,
+    multiple = false,
+    inline = false,
+    width,
+    fill = false,
+    minWidth = 240,
+    header = [],
+    footer = [],
+    tooltip,
+  } = props;
+  const isPicked = (option) =>
+    multiple
+      ? (Array.isArray(value) ? value : []).some((v) => sameValue(v, option.value))
+      : sameValue(value, option.value);
+  const picked = multiple ? null : options.find(isPicked);
+  const words = label ?? picked?.label ?? placeholder;
+  const unset = label == null && !picked;
+  const setOpen = (next, cx) => {
+    onOpenChange?.(next, cx);
+    cx.notify?.();
+  };
+  const toggle = (cx) => {
+    // A press here while open already closed the list (it was outside it): don't open it again.
+    const justClosed = Date.now() - (dropdownClosedAt.get(id) ?? 0) < 400;
+    setOpen(!(open || justClosed), cx);
+  };
+  const trigger = h_flex()
+    .id(`${id}-trigger`)
+    .when(fill, (el) => el.w_full())
+    .when(Boolean(width), (el) => el.w(width))
+    .when(!fill && !width, (el) => el.flex_none())
+    .h(CONTROL.field)
+    .px(10)
+    .gap(8)
+    .items_center()
+    .rounded(7)
+    .border_1()
+    .border_color(open ? t.accent : t.border)
+    .bg(t.background)
+    .text_size(TYPE.body)
+    .cursor_pointer()
+    .tab_index(0)
+    .hover((style) => style.border_color(open ? t.accent : t.input))
+    .focus((style) => style.border_color(t.accent))
+    .on_click((_event, cx) => {
+      cx.stop_propagation();
+      toggle(cx);
+    })
+    .on_key_down((event, cx) => {
+      if (event.key === "escape" && open) {
+        cx.stop_propagation();
+        setOpen(false, cx);
+      } else pressOnKey(toggle)(event, cx);
+    })
+    .when(Boolean(tooltip), (el) => el.tooltip(tooltip))
+    .child(
+      div()
+        .min_w(0)
+        .truncate()
+        .when(fill || Boolean(width), (el) => el.flex_1())
+        .text_color(unset ? t.dim : t.foreground)
+        .child(words),
+    )
+    .child(div().flex_none().text_size(TYPE.small).text_color(t.dim).child(CARET.menu));
+  const rows = options.map((option, index) =>
+    MenuItem(`${id}-${index}`, {
+      label: option.label,
+      note: option.note,
+      hint: option.hint,
+      tooltip: option.tooltip,
+      disabled: option.disabled,
+      picked: isPicked(option),
+      checked: multiple ? isPicked(option) : undefined,
+      onPress: (cx) => {
+        if (!multiple) setOpen(false, cx);
+        onPick(option.value, cx);
+        cx.notify?.();
+      },
+    }),
+  );
+  const list = Menu(`${id}-list`, [...header, ...rows, ...footer], {
+    minWidth,
+    fill: inline,
+    floating: !inline,
+  });
+  const control = inline
+    ? v_flex()
+        .when(fill, (el) => el.w_full())
+        .gap(4)
+        .child(trigger)
+        .when(open, (el) => el.child(list))
+    : Popup.new(`${id}-popup`, trigger)
+        .anchor("top_left")
+        .when(fill, (el) => el.w_full())
+        .when(open, (el) =>
+          el.content(
+            list.mt(4).on_mouse_down_out((_event, cx) => {
+              dropdownClosedAt.set(id, Date.now());
+              setOpen(false, cx);
+            }),
+          ),
+        );
+  if (!prefix) return control;
+  return h_flex()
+    .gap(10)
+    .items_center()
+    .when(fill, (el) => el.w_full())
+    .child(div().flex_none().text_size(TYPE.body).text_color(t.dim).child(prefix))
+    .child(control);
 }
 
 /**
@@ -723,38 +1358,101 @@ export function Toggle(id, label, on, onToggle, tooltip) {
     .child(label);
 }
 
+// ─── Row ─────────────────────────────────────────────────────────────────────────────────────
+
 /**
- * A clickable list row: the number, `lead` chips, the title, then chips and buttons on the right.
- * `repo` adds the repository's name before the title, for lists that span repositories.
+ * @typedef {object} RowProps
+ * @property {string} title The title, cut with "…" to the room left.
+ * @property {number | null} [number] The issue's or PR's number, drawn "#12" in dim, 40 px wide.
+ * @property {string | null} [repo] `owner/name`: a dim chip with the repository's name after the
+ *   number, for lists that span repositories.
+ * @property {Array<object | null>} [lead] Elements before the title (a type chip, faces).
+ * @property {Array<object | null>} [chips] Chips after the title.
+ * @property {Array<object | null>} [buttons] Buttons at the right end (Pin, Claude).
+ * @property {Array<object | null>} [below] Chips for a second line under the title: the row is
+ *   then 48 px high (widget-layout.js `LINE.tallRow`), so the title keeps its room in a narrow
+ *   column.
+ * @property {number} [indent] How far the second line starts in, to stand under the title: the
+ *   number's width and gap by default.
+ * @property {string | null} [url] Opened in the browser on a click.
+ * @property {(cx: object) => void} [onPress] Called on a click instead of opening `url`.
+ * @property {boolean} [dim] The title in dim (a draft).
+ * @property {string} [tooltip] Words shown on hover.
  */
-export function Row(id, { number, repo, lead = [], title, url, chips = [], buttons = [], dim = false }) {
+
+/**
+ * Alp's one list row, a fixed 28 px high (widget-layout.js `LINE.row`) so a widget knows how many
+ * fit: the number, `repo`, `lead`, the title, then `chips` and `buttons`, 8 apart, 6 side
+ * padding, radius 6, 12 px words. With `below`, it is 48 px high with those chips on a second
+ * line. It fills on hover when it opens something.
+ * @param {string} id A unique element id; the repository chip's is `${id}-repo`.
+ * @param {RowProps} row What it shows and does.
+ * @returns {object} The row.
+ */
+export function Row(
+  id,
+  {
+    number = null,
+    repo = null,
+    lead = [],
+    title,
+    url = null,
+    onPress,
+    chips = [],
+    buttons = [],
+    dim = false,
+    tooltip,
+    below = [],
+    indent,
+  },
+) {
   const t = theme();
-  return h_flex()
-    .id(id)
+  const under = below.filter(Boolean);
+  const press = onPress ?? (url ? () => openUrl(url) : null);
+  const line = h_flex()
     .w_full()
     .min_w(0)
-    .gap(8)
-    .px(6)
-    .py(4)
+    .gap(LIST_ROW.gap)
     .items_center()
-    .rounded(6)
-    .text_size(12)
-    .cursor_pointer()
-    .hover((style) => style.bg(t.hover))
-    .on_click(() => url && openUrl(url))
-    .when(number != null, (el) => el.child(div().flex_none().w(44).text_color(t.dim).child(`#${number}`)))
+    .when(number != null, (el) => el.child(div().flex_none().w(LIST_ROW.number).text_color(t.dim).child(`#${number}`)))
     .when(Boolean(repo), (el) => el.child(Chip(shortRepo(repo), { color: t.dim, id: `${id}-repo`, tooltip: repo })))
-    .children(lead)
+    .children(lead.filter(Boolean))
     .child(
       div()
         .flex_1()
         .min_w(0)
         .truncate()
         .text_color(dim ? t.dim : t.foreground)
-        .child(title),
+        .child(title ?? ""),
     )
-    .children(chips)
-    .children(buttons);
+    .children(chips.filter(Boolean))
+    .children(buttons.filter(Boolean));
+  const row = (under.length ? v_flex().h(LINE.tallRow).py(2) : h_flex().h(LINE.row).items_center())
+    .id(id)
+    .flex_none()
+    .w_full()
+    .min_w(0)
+    .px(6)
+    .rounded(6)
+    .text_size(TYPE.body)
+    .when(Boolean(press), (el) =>
+      el
+        .cursor_pointer()
+        .hover((style) => style.bg(t.hover))
+        .on_click((_event, cx) => press(cx)),
+    )
+    .when(Boolean(tooltip), (el) => el.tooltip(tooltip));
+  if (!under.length) return row.child(line);
+  return row.child(line.h(24)).child(
+    h_flex()
+      .h(20)
+      .min_w(0)
+      .gap(6)
+      .items_center()
+      .overflow_hidden()
+      .pl(indent ?? (number != null ? LIST_ROW.number + LIST_ROW.gap : 0))
+      .children(under),
+  );
 }
 
 /** A muted line for empty lists and errors. */
