@@ -55,8 +55,9 @@ const DOCK_FIRST = "basecamp-daypack";
 // The changed-file count, shared with the dock's Changes tab.
 const CHANGED_KEY = "alp.changedFiles";
 const FOCUS_STAMP = "alp.focusStamp";
-const ZOOMED_ICON = "mods/alp-tabs/zoomed.svg";
-const UNZOOM_ICON = "mods/alp-tabs/unzoom.svg";
+// Alp's full-tab and exit-full-tab drawings (mods/alp): one file per drawing.
+const ZOOMED_ICON = "mods/alp/full-tab.svg";
+const UNZOOM_ICON = "mods/alp/exit-full-tab.svg";
 const DONE_ICON = "mods/alp-tabs/done.svg";
 const MORE_ICON = "mods/alp-tabs/more.svg";
 const ZOOMED_TIP = "Zoomed: one pane fills this tab. Click to show all panes.";
@@ -581,7 +582,7 @@ export default class Tabs extends View {
         .rounded(7)
         .items_center()
         .flex_none()
-        .text_size(12.8)
+        .text_size(13)
         .border(1)
         .border_color(on ? t.border : t.chrome)
         .bg(on ? t.raised : t.chrome)
@@ -677,7 +678,7 @@ export default class Tabs extends View {
       .rounded(7)
       .items_center()
       .flex_none()
-      .text_size(12.8)
+      .text_size(13)
       .text_color(t.muted)
       .child(measure ? "+99" : `+${hidden.length}`)
       // The hidden copy always has the "!", so there's room for it.
@@ -734,7 +735,7 @@ export default class Tabs extends View {
         .min_h(0)
         .p(5)
         .bg(t.popover)
-        .text_size(12.8)
+        .text_size(13)
         .on_key_down((e, cx) => {
           if (!list.length && e.key !== "escape") return;
           if (e.key === "down") this.at = (this.at + 1) % list.length;
@@ -1008,7 +1009,7 @@ export default class Tabs extends View {
       .rounded(7)
       .items_center()
       .flex_none()
-      .text_size(12.8)
+      .text_size(13)
       .border(1)
       .border_color(on ? t.border : t.chrome)
       .bg(on ? t.raised : t.chrome)

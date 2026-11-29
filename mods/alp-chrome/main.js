@@ -123,7 +123,7 @@ export default class WorkspaceChrome extends View {
       .pr(10)
       .gap(4)
       .items_center()
-      .text_size(13.5)
+      .text_size(14)
       .when(lights(), (el) => el.pl(76))
       .child(
         h_flex()

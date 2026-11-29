@@ -1,10 +1,10 @@
 // The view bar (DashViews, task 17.2): Alp's views as underlined tabs in the header, between the
 // "Alp" title and "Updated · Refresh" and Settings (which stay main.js's). Each tab shows its
-// layout's icon and its name, the open one underlined. The ▾ on the open tab, and on a hovered
-// one, opens the view's menu: Rename, Edit layout (Dashboard) or Save and Discard (Board, Table),
-// View settings…, Duplicate view, Move left and right, Delete view. A Board or Table view whose
+// layout's icon and its name, the open one underlined. The ⋯ on the open tab, or a right-click on
+// any tab, opens the view's menu: Rename, Edit layout (Dashboard) or Save and Discard (Board,
+// Table), View settings…, Duplicate view, Move left and right, Delete view. A Board or Table view whose
 // filter, columns or sort differ from what is saved shows an orange dot. New view sits after the
-// last tab, only its + on a narrow tab. Tabs that don't fit go into "⌄ N more", in order; the
+// last tab, only its + on a narrow tab. Tabs that don't fit go into "▾ N more", in order; the
 // open one always stays in the bar.
 //
 // A tab is dragged to reorder: it lifts after 4 px (the widgets' rule) and a purple line shows
@@ -17,9 +17,20 @@
 // goes out through the callbacks, and the next render's props show it.
 
 import { div, svg } from "gpui-kit";
-import { h_flex, v_flex, Popup } from "gpui-base";
+import { h_flex, Popup } from "gpui-base";
 import { settings, theme } from "herdr";
-import { pressOnKey, warningColor } from "./ui.js";
+import {
+  CARET,
+  ICONS,
+  Menu,
+  MenuHeading,
+  MenuItem,
+  MenuSeparator,
+  TYPE,
+  pressOnKey,
+  unzoomed,
+  warningColor,
+} from "./ui.js";
 import { RenameField } from "./widget-panels.js";
 import {
   BAR,
@@ -46,7 +57,8 @@ const MENU_W = 230;
 const REOPEN_PAUSE = 400;
 
 /**
- * The app's zoom, which pointer positions and measured sizes carry and style lengths don't.
+ * The app's zoom, which pointer positions carry and style lengths don't: a drag's slop is
+ * measured with it (`lifts`). Widths and positions go through `unzoomed`.
  * @returns {number}
  */
 const zoom = () => Number(settings()?.zoom) || 1;
@@ -66,9 +78,9 @@ const keep = (_event, cx) => cx.stop_propagation();
 export class ViewBar {
   /** Starts with no menu open, nothing renamed or dragged, and nothing measured. */
   constructor() {
-    /** The view whose ▾ menu is open, or null. */
+    /** The view whose menu is open, or null. */
     this.menu = null;
-    /** Whether "⌄ N more" is open. */
+    /** Whether "▾ N more" is open. */
     this.more = false;
     /** When a press outside closed a menu (see REOPEN_PAUSE). */
     this.closedAt = 0;
@@ -76,8 +88,6 @@ export class ViewBar {
     this.renaming = null;
     /** The press or drag on a tab: `{ id, start, grab, x, moved }`, in unzoomed pixels but `start`. */
     this.drag = null;
-    /** The view the pointer is over, which shows its ▾. */
-    this.hovered = null;
     /** Each tab's label width, measured, by view id (unzoomed pixels). */
     this.labels = new Map();
     /** The bar's width, measured (unzoomed pixels), or null before it is drawn. */
@@ -105,7 +115,7 @@ export class ViewBar {
   }
 
   /**
-   * Closes the ▾ menu and "⌄ N more".
+   * Closes the view menu and "▾ N more".
    * @param {object} cx The context.
    * @param {boolean} [outside] Whether a press outside closed it (so it doesn't reopen at once).
    * @returns {void}
@@ -119,7 +129,7 @@ export class ViewBar {
   }
 
   /**
-   * Opens or closes a view's ▾ menu.
+   * Opens or closes a view's menu (the open tab's ⋯).
    * @param {string} id The view.
    * @param {object} cx The context.
    * @returns {void}
@@ -132,7 +142,21 @@ export class ViewBar {
   }
 
   /**
-   * Opens or closes "⌄ N more".
+   * Opens a view's menu at its tab, on a right-click: a press outside has just closed any menu
+   * open, so it opens even right after one closed. Not on a tab being renamed or during a drag.
+   * @param {string} id The view.
+   * @param {object} cx The context.
+   * @returns {void}
+   */
+  openMenu(id, cx) {
+    if (this.renaming === id || this.drag) return;
+    this.menu = id;
+    this.more = false;
+    cx.notify();
+  }
+
+  /**
+   * Opens or closes "▾ N more".
    * @param {object} cx The context.
    * @returns {void}
    */
@@ -152,7 +176,7 @@ export class ViewBar {
    */
   measured(id, width, cx) {
     if (this.renaming === id) return;
-    const next = width / zoom();
+    const next = unzoomed(width);
     if (Math.abs((this.labels.get(id) ?? -1) - next) < 0.5) return;
     this.labels.set(id, next);
     cx.notify();
@@ -186,7 +210,7 @@ export class ViewBar {
     }
     this.menu = null;
     this.more = false;
-    this.drag = { id, start: event.position, grab: (event.local_position?.x ?? 0) / zoom(), x: 0, moved: false };
+    this.drag = { id, start: event.position, grab: unzoomed(event.local_position?.x ?? 0), x: 0, moved: false };
     cx.notify();
   }
 
@@ -201,7 +225,7 @@ export class ViewBar {
     if (!drag) return;
     if (!drag.moved && !lifts(drag.start, event.position, zoom())) return;
     drag.moved = true;
-    drag.x = (event.local_position?.x ?? 0) / zoom();
+    drag.x = unzoomed(event.local_position?.x ?? 0);
     cx.notify();
   }
 
@@ -277,7 +301,7 @@ export class ViewBar {
   }
 
   /**
-   * The bar: the tabs that fit, "⌄ N more" for the rest, New view; during a drag, the purple
+   * The bar: the tabs that fit, "▾ N more" for the rest, New view; during a drag, the purple
    * line and the lifted tab.
    * @param {{ id: string, t?: object, views: object[], activeId: string | null,
    *   unsaved?: Set<string>, narrow?: boolean, width?: number,
@@ -298,8 +322,7 @@ export class ViewBar {
     if (this.renaming && !views.some((view) => view.id === this.renaming)) this.renaming = null;
     if (this.menu && !views.some((view) => view.id === this.menu)) this.menu = null;
     const byId = new Map(views.map((view) => [view.id, view]));
-    const caret = (viewId) => !this.drag?.moved && (viewId === activeId || viewId === this.menu);
-    const widthOf = (viewId) => tabWidth(this.labelOf(byId.get(viewId), unsaved.has(viewId)), caret(viewId));
+    const widthOf = (viewId) => tabWidth(this.labelOf(byId.get(viewId), unsaved.has(viewId)), viewId === activeId);
     const room = this.room ?? props.width ?? Number.POSITIVE_INFINITY;
     const fit = fitTabs(views, activeId, widthOf, room, { newWidth: narrow ? BAR.plus : BAR.newView });
     this.shown = fit.shown;
@@ -319,7 +342,7 @@ export class ViewBar {
         .items_center()
         .overflow_x_hidden()
         .on_size_change((size, cx) => {
-          const next = size.width / zoom();
+          const next = unzoomed(size.width);
           if (Math.abs((this.room ?? -1) - next) > 1) {
             this.room = next;
             cx.notify();
@@ -336,7 +359,6 @@ export class ViewBar {
             this.tab(t, id, byId.get(viewId), {
               active: viewId === activeId,
               unsaved: unsaved.has(viewId),
-              caret: caret(viewId) || (!this.drag && viewId === this.hovered),
               index: indexOf.get(viewId),
               count,
               lifted: drag?.id === viewId,
@@ -372,17 +394,17 @@ export class ViewBar {
   }
 
   /**
-   * A view's tab: its layout's icon, its name (or the rename field), the unsaved dot and the ▾,
-   * which opens its menu below it.
+   * A view's tab: its layout's icon, its name (or the rename field), the unsaved dot and, on the
+   * open view, the ⋯, which opens its menu below it. A right-click on any tab opens it too.
    * @param {object} t The theme.
    * @param {string} id The ids' prefix.
    * @param {object} view The view.
-   * @param {{ active: boolean, unsaved: boolean, caret: boolean, index: number, count: number,
-   *   lifted: boolean }} state Whether it is open, unsaved, shows its ▾ and is being dragged
-   *   (dimmed in its place), and its place among `count` views.
+   * @param {{ active: boolean, unsaved: boolean, index: number, count: number, lifted: boolean }}
+   *   state Whether it is open (and shows the ⋯), unsaved and being dragged (dimmed in its
+   *   place), and its place among `count` views.
    * @returns {object} The tab, inside the popup that holds its menu.
    */
-  tab(t, id, view, { active, unsaved, caret, index, count, lifted }) {
+  tab(t, id, view, { active, unsaved, index, count, lifted }) {
     const renaming = this.renaming === view.id;
     const menuOpen = this.menu === view.id;
     const props = this.props;
@@ -395,42 +417,40 @@ export class ViewBar {
       .items_center()
       .border_b_2()
       .border_color(active ? t.accent : "#00000000")
-      .text_size(12.5)
+      .text_size(TYPE.cardTitle)
       .font_medium()
       .cursor_pointer()
       .text_color(active ? t.foreground : t.muted)
       .hover((style) => style.text_color(t.foreground))
       // Not while renamed: the field takes the keys (a Space here would select the tab).
       .when(!renaming, (el) => el.tab_index(0).on_key_down(pressOnKey((cx) => props?.onSelect?.(view.id, cx))))
-      .on_hover((hovered, cx) => {
-        const next = hovered ? view.id : this.hovered === view.id ? null : this.hovered;
-        if (next === this.hovered) return;
-        this.hovered = next;
-        cx.notify();
-      })
       .on_mouse_down("left", (event, cx) => this.press(view.id, event, cx))
+      .on_mouse_down("right", (_event, cx) => {
+        cx.stop_propagation();
+        this.openMenu(view.id, cx);
+      })
       .when(lifted, (el) => el.opacity(0.35))
       .child(this.label(t, id, view, { unsaved, renaming }))
-      .when(caret && !renaming, (el) =>
+      // The ⋯, as Herdr's tab bar draws it on the selected tab: 14px, muted.
+      .when(active && !renaming, (el) =>
         el.child(
           h_flex()
-            .id(`${id}-caret-${view.id}`)
+            .id(`${id}-menu-button-${view.id}`)
             .flex_none()
-            .size(BAR.caret)
+            .size(BAR.menu)
             .items_center()
             .justify_center()
             .rounded(4)
-            .bg(menuOpen ? t.selected : t.hover)
-            .text_size(10)
+            .when(menuOpen, (button) => button.bg(t.selected))
             .text_color(menuOpen ? t.foreground : t.muted)
-            .hover((style) => style.text_color(t.foreground))
+            .hover((style) => style.bg(t.hover).text_color(t.foreground))
             .on_mouse_down("left", keep)
             .on_click((_event, cx) => {
               cx.stop_propagation();
               this.toggleMenu(view.id, cx);
             })
             .tooltip("View menu")
-            .child("▾"),
+            .child(svg(ICONS.more).size(14).flex_none()),
         ),
       );
     return Popup.new(`${id}-tab-popup-${view.id}`, tab)
@@ -494,7 +514,7 @@ export class ViewBar {
   }
 
   /**
-   * The ▾ menu: the view's name and layout, then its rows (`menuItems`).
+   * The view menu: the view's name and layout, then its rows (`menuItems`).
    * @param {object} t The theme.
    * @param {string} id The ids' prefix.
    * @param {object} view The view.
@@ -503,62 +523,30 @@ export class ViewBar {
    */
   menuPanel(t, id, view, { index, count, unsaved }) {
     const rows = menuItems(view, { index, count, unsaved }).map((item, row) => {
-      if (item.separator) return div().flex_none().h(1).mx(2).my(5).bg(t.border);
-      const color = item.disabled ? t.dim : item.danger ? t.blocked : t.foreground;
-      const press = (cx) => {
-        if (!item.disabled) this.run(view, item.id, index, cx);
-      };
-      return h_flex()
-        .id(`${id}-menu-${view.id}-${item.id ?? row}`)
-        .flex_none()
-        .h(28)
-        .px(9)
-        .gap(9)
-        .items_center()
-        .rounded(6)
-        .text_size(12)
-        .text_color(color)
-        .when(!item.disabled, (el) =>
-          el
-            .cursor_pointer()
-            .hover((style) => style.bg(t.hover))
-            .focus((style) => style.bg(t.hover)),
-        )
-        .tab_index(0)
-        .on_key_down(pressOnKey(press))
-        .on_mouse_down("left", keep)
-        .on_click((_event, cx) => {
-          cx.stop_propagation();
-          press(cx);
-        })
-        .when(Boolean(item.tooltip), (el) => el.tooltip(item.tooltip))
-        .child(div().flex_1().min_w(0).truncate().child(item.label))
-        .when(Boolean(item.note), (el) => el.child(div().flex_none().text_size(11).text_color(t.dim).child(item.note)));
+      if (item.separator) return MenuSeparator();
+      return MenuItem(`${id}-menu-${view.id}-${item.id ?? row}`, {
+        label: item.label,
+        hint: item.note,
+        tone: item.danger ? "danger" : undefined,
+        disabled: item.disabled,
+        tooltip: item.tooltip,
+        onPress: (cx) => this.run(view, item.id, index, cx),
+      }).on_mouse_down("left", keep);
     });
-    return this.menuFrame(t, `${id}-menu-${view.id}`)
-      .w(MENU_W)
-      .child(
-        div().px(9).pt(6).pb(3).text_size(10.5).font_semibold().text_color(t.dim).truncate().child(menuHeading(view)),
-      )
-      .children(rows);
+    const heading = MenuHeading(menuHeading(view)).truncate();
+    return this.menuFrame(`${id}-menu-${view.id}`, [heading, ...rows], { width: MENU_W });
   }
 
   /**
-   * A menu's frame below its trigger, closed by a press outside it or Esc.
-   * @param {object} t The theme.
+   * A menu below its trigger (ui.js `Menu`), closed by a press outside it or Esc.
    * @param {string} id The element id.
-   * @returns {object} The frame.
+   * @param {object[]} items Its rows.
+   * @param {{ width?: number, minWidth?: number }} [size] Its width, or its least width.
+   * @returns {object} The menu.
    */
-  menuFrame(t, id) {
-    return v_flex()
-      .id(id)
+  menuFrame(id, items, size = {}) {
+    return Menu(id, items, size)
       .mt(2)
-      .p(6)
-      .rounded(10)
-      .border_1()
-      .border_color(t.border)
-      .bg(t.background)
-      .shadow_lg()
       .on_mouse_down_out((_event, cx) => this.closeMenus(cx, true))
       .on_key_down((event, cx) => {
         if (event.key !== "escape") return;
@@ -568,7 +556,7 @@ export class ViewBar {
   }
 
   /**
-   * "⌄ N more": the views out of sight, in order, as a menu; a click opens one.
+   * "▾ N more": the views out of sight, in order, as a menu; a click opens one.
    * @param {object} t The theme.
    * @param {string} id The ids' prefix.
    * @param {object[]} hidden The views in it.
@@ -583,7 +571,7 @@ export class ViewBar {
       .px(BAR.pad)
       .gap(4)
       .items_center()
-      .text_size(12.5)
+      .text_size(TYPE.cardTitle)
       .font_medium()
       .text_color(this.more ? t.foreground : t.dim)
       .cursor_pointer()
@@ -592,46 +580,20 @@ export class ViewBar {
       .on_key_down(pressOnKey((cx) => this.toggleMore(cx)))
       .on_click((_event, cx) => this.toggleMore(cx))
       .tooltip(hidden.map((view) => view.name).join(" · "))
-      .child(`⌄ ${hidden.length} more`);
-    const list = this.menuFrame(t, `${id}-more-list`)
-      .min_w(200)
-      .max_w(280)
-      .children(
-        hidden.map((view) =>
-          h_flex()
-            .id(`${id}-more-${view.id}`)
-            .flex_none()
-            .h(28)
-            .px(9)
-            .gap(8)
-            .items_center()
-            .rounded(6)
-            .text_size(12)
-            .text_color(t.foreground)
-            .cursor_pointer()
-            .hover((style) => style.bg(t.hover))
-            .focus((style) => style.bg(t.hover))
-            .tab_index(0)
-            .on_mouse_down("left", keep)
-            .on_key_down(
-              pressOnKey((cx) => {
-                this.more = false;
-                this.props?.onSelect?.(view.id, cx);
-              }),
-            )
-            .on_click((_event, cx) => {
-              cx.stop_propagation();
-              this.more = false;
-              this.props?.onSelect?.(view.id, cx);
-              cx.notify();
-            })
-            .child(svg(layoutIcon(view.layout)).size(BAR.icon).flex_none().text_color(t.muted))
-            .child(div().flex_1().min_w(0).truncate().child(view.name))
-            .when(unsaved.has(view.id), (el) =>
-              el.child(div().flex_none().size(BAR.dot).rounded_full().bg(warningColor(t))),
-            ),
-        ),
-      );
+      .child(`${CARET.menu} ${hidden.length} more`);
+    const rows = hidden.map((view) =>
+      MenuItem(`${id}-more-${view.id}`, {
+        label: view.name,
+        icon: layoutIcon(view.layout),
+        children: [unsaved.has(view.id) ? div().flex_none().size(BAR.dot).rounded_full().bg(warningColor(t)) : null],
+        onPress: (cx) => {
+          this.more = false;
+          this.props?.onSelect?.(view.id, cx);
+          cx.notify();
+        },
+      }).on_mouse_down("left", keep),
+    );
+    const list = this.menuFrame(`${id}-more-list`, rows, { minWidth: 200 }).max_w(280);
     return Popup.new(`${id}-more-popup`, button)
       .flex_none()
       .anchor("top_left")
@@ -657,7 +619,7 @@ export class ViewBar {
       .px(BAR.pad)
       .gap(5)
       .items_center()
-      .text_size(12.5)
+      .text_size(TYPE.cardTitle)
       .font_medium()
       .text_color(t.dim)
       .cursor_pointer()
@@ -666,7 +628,7 @@ export class ViewBar {
       .on_key_down(pressOnKey(open))
       .on_click((_event, cx) => open(cx))
       .tooltip("New view: a dashboard, board, table or herds")
-      .child(div().text_size(15).child("+"))
+      .child(div().text_size(TYPE.heading).child("+"))
       .when(!narrow, (el) => el.child("New view"));
   }
 
@@ -702,7 +664,7 @@ export class ViewBar {
           .gap(BAR.inner)
           .items_center()
           .bg(`${t.accent}26`)
-          .text_size(12.5)
+          .text_size(TYPE.cardTitle)
           .font_medium()
           .text_color(t.foreground)
           .child(svg(layoutIcon(view.layout)).size(BAR.icon).flex_none())

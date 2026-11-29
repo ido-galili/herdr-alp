@@ -26,12 +26,16 @@ import { ClaudeButton, checksChip, decisionChip, reReviewChip } from "./my-day.j
 import { MilestoneMenu, ProgressBand, dueWords, milestoneRows, progressColor } from "./spotlight.js";
 import {
   Bar,
+  Button,
+  CARD,
+  CONTROL,
   Chip,
   GroupHeading,
   ICONS,
-  IconButton,
+  LIST_ROW,
   Note,
-  TextButton,
+  Row,
+  TYPE,
   Toggle,
   ago,
   formatDate,
@@ -97,15 +101,15 @@ const PR_STANDINGS = {
   MERGED: { text: "Merged", color: "done" },
   CLOSED: { text: "Closed", color: "dim" },
   APPROVED: { text: "Approved", color: "done" },
-  CHANGES_REQUESTED: { text: "Changes", color: "blocked" },
-  REVIEW_REQUIRED: { text: "In Review", color: "muted" },
+  CHANGES_REQUESTED: { text: "Changes requested", color: "blocked" },
+  REVIEW_REQUIRED: { text: "In review", color: "muted" },
 };
 
 /** A review decision's words, for a Statistics card broken down by review decision. */
 const DECISION_WORDS = {
   APPROVED: "Approved",
-  CHANGES_REQUESTED: "Changes",
-  REVIEW_REQUIRED: "In Review",
+  CHANGES_REQUESTED: "Changes requested",
+  REVIEW_REQUIRED: "In review",
   Unset: "No review",
 };
 
@@ -253,75 +257,6 @@ function rowButtons(opts, item, claude) {
   return [pin, go].filter(Boolean);
 }
 
-/** The number's width in a list row, and the gap after it, in pixels. */
-const NUMBER_W = 40;
-
-/** The gap between the parts of a list row, in pixels. */
-const ROW_GAP = 8;
-
-/**
- * One list row, a fixed 28 px high so the widget knows how many fit: the number, `lead` (a type
- * chip, faces), the title, then chips and buttons. With `below`, the row is `LINE.tallRow` high
- * and those chips go on a second line under the title, so the title keeps its room in a narrow
- * column. A click opens `url`, when it has one.
- * @param {string} id A unique element id.
- * @param {{ number?: number | null, lead?: object[], title: string, url?: string | null,
- *   chips?: object[], buttons?: object[], dim?: boolean, tooltip?: string, below?: object[],
- *   indent?: number }} row The row. `indent`: how far the second line starts in, to stand under
- *   the title (the number's width by default).
- * @returns {object} The row.
- */
-export function WidgetRow(
-  id,
-  { number = null, lead = [], title, url = null, chips = [], buttons = [], dim = false, tooltip, below = [], indent },
-) {
-  const t = theme();
-  const under = below.filter(Boolean);
-  const line = h_flex()
-    .w_full()
-    .min_w(0)
-    .gap(ROW_GAP)
-    .items_center()
-    .when(number != null, (el) => el.child(div().flex_none().w(NUMBER_W).text_color(t.dim).child(`#${number}`)))
-    .children(lead.filter(Boolean))
-    .child(
-      div()
-        .flex_1()
-        .min_w(0)
-        .truncate()
-        .text_color(dim ? t.dim : t.foreground)
-        .child(title ?? ""),
-    )
-    .children(chips.filter(Boolean))
-    .children(buttons.filter(Boolean));
-  const row = (under.length ? v_flex().h(LINE.tallRow).py(2) : h_flex().h(LINE.row).items_center())
-    .id(id)
-    .flex_none()
-    .w_full()
-    .min_w(0)
-    .px(6)
-    .rounded(6)
-    .text_size(12)
-    .when(Boolean(url), (el) =>
-      el
-        .cursor_pointer()
-        .hover((style) => style.bg(t.hover))
-        .on_click(() => openUrl(url)),
-    )
-    .when(Boolean(tooltip), (el) => el.tooltip(tooltip));
-  if (!under.length) return row.child(line);
-  return row.child(line.h(24)).child(
-    h_flex()
-      .h(20)
-      .min_w(0)
-      .gap(6)
-      .items_center()
-      .overflow_hidden()
-      .pl(indent ?? (number != null ? NUMBER_W + ROW_GAP : 0))
-      .children(under),
-  );
-}
-
 /**
  * A PR's age chip: orange once it is older than the widget's "old after".
  * @param {object} t The theme.
@@ -346,7 +281,7 @@ function ageChip(t, pr, now, oldAfterDays) {
  * @param {object} opts The widget's filled options.
  * @param {object} pr The PR row (data.js `prRow`).
  * @param {{ show: object, quietReview?: boolean, homeRepo?: string | null }} options `show`: the
- *   widget's Show options; `quietReview`: leave out "In Review"; `homeRepo`: the workspace's
+ *   widget's Show options; `quietReview`: leave out "In review"; `homeRepo`: the workspace's
  *   repository, whose name rows leave out.
  * @returns {object} The row.
  */
@@ -373,7 +308,7 @@ export function PrRow(opts, pr, { show, quietReview = false, homeRepo = null }) 
     const failing = pr.checks === "FAILURE" || pr.checks === "ERROR";
     chips.push(reReview ?? decision ?? (failing && columns.includes("checks") ? checksChip(t, pr, prefix) : null));
   }
-  return WidgetRow(`${prefix}-pr-${itemKey(pr)}`, {
+  return Row(`${prefix}-pr-${itemKey(pr)}`, {
     number: pr.number,
     title: pr.title,
     url: opts.editing ? null : pr.url,
@@ -450,14 +385,14 @@ export function IssueRow(opts, issue, fields) {
   const chips = draw(drawn.chips);
   const kind = issue.kind ?? "issue";
   const shownNumber = number ? issue.number : null;
-  return WidgetRow(id, {
+  return Row(id, {
     number: shownNumber,
     lead,
     title: issue.title,
     url: opts.editing ? null : issue.url,
     chips: drawn.below ? [] : chips,
     below: drawn.below ? chips : [],
-    indent: (shownNumber != null ? NUMBER_W + ROW_GAP : 0) + lead.length * (FACE + ROW_GAP),
+    indent: (shownNumber != null ? LIST_ROW.number + LIST_ROW.gap : 0) + lead.length * (FACE + LIST_ROW.gap),
     buttons: rowButtons(opts, { ...issue, kind }, claude),
   });
 }
@@ -484,7 +419,14 @@ function Heading(t, group) {
  * @returns {object} The footer.
  */
 function Footer(t, more) {
-  return div().flex_none().h(LINE.footer).mt(LINE.gap).px(6).text_size(11.5).text_color(t.dim).child(moreWords(more));
+  return div()
+    .flex_none()
+    .h(LINE.footer)
+    .mt(LINE.gap)
+    .px(6)
+    .text_size(TYPE.small)
+    .text_color(t.dim)
+    .child(moreWords(more));
 }
 
 /**
@@ -496,7 +438,13 @@ function Footer(t, more) {
  */
 function GithubMark(opts, url, tooltip) {
   if (!url || opts.editing) return null;
-  return IconButton(`${opts.prefix}-github`, ICONS.github, () => openUrl(url), { tooltip });
+  return Button(`${opts.prefix}-github`, {
+    variant: "icon",
+    size: "sm",
+    icon: ICONS.github,
+    tooltip,
+    onPress: () => openUrl(url),
+  });
 }
 
 /**
@@ -525,7 +473,7 @@ function Frame(widget, opts, { extras = [], note = null, outline = null, body, l
     .h(cellHeight(h))
     .p(FRAME.pad)
     .gap(FRAME.headerGap)
-    .rounded(10)
+    .rounded(CARD.radius)
     .bg(t.background)
     .border_1()
     .border_color(outline ?? t.border)
@@ -544,13 +492,15 @@ function Frame(widget, opts, { extras = [], note = null, outline = null, body, l
             .flex_none()
             .max_w(260)
             .truncate()
-            .text_size(12.5)
+            .text_size(TYPE.cardTitle)
             .font_semibold()
             .text_color(t.foreground)
             .child(titleOf(widget, opts)),
         )
         .children(lead.filter(Boolean))
-        .when(Boolean(note), (el) => el.child(div().min_w(0).truncate().text_size(11.5).text_color(t.dim).child(note)))
+        .when(Boolean(note), (el) =>
+          el.child(div().min_w(0).truncate().text_size(TYPE.small).text_color(t.dim).child(note)),
+        )
         .child(div().flex_1())
         .children(extras.filter(Boolean)),
     )
@@ -592,7 +542,15 @@ function StateBody(widget, opts, state) {
     .items_start()
     .child(Note(fix.words))
     .when(Boolean(fix.button) && !opts.editing, (el) =>
-      el.child(TextButton(`${opts.prefix}-fix`, fix.button, (cx) => fix.press(cx), { icon: ICONS.settings })),
+      el.child(
+        Button(`${opts.prefix}-fix`, {
+          label: fix.button,
+          variant: "text",
+          size: "sm",
+          icon: ICONS.settings,
+          onPress: (cx) => fix.press(cx),
+        }),
+      ),
     );
 }
 
@@ -662,7 +620,7 @@ const ErrorLine = (opts) =>
     .flex_none()
     .h(16)
     .truncate()
-    .text_size(11.5)
+    .text_size(TYPE.small)
     .text_color(opts.t.blocked)
     .child(`Refresh failed: ${opts.result.error}`);
 
@@ -679,7 +637,7 @@ function stateFrame(widget, opts) {
 }
 
 /**
- * Whether a search is your review requests: its rows all wait on a review, so "In Review" says nothing.
+ * Whether a search is your review requests: its rows all wait on a review, so "In review" says nothing.
  * @param {string | undefined} query The search.
  * @returns {boolean}
  */
@@ -788,6 +746,8 @@ function TileFrame(
     ? []
     : [FilterOf(widget, opts), url ? GithubMark(opts, url, github ?? "Open it on GitHub") : null].filter(Boolean);
   const click = editing ? null : (press ?? (url ? () => openUrl(url) : null));
+  // The room the corner's buttons take: each a small button, 2 apart.
+  const cornerRoom = (CONTROL.sm + 2) * corner.length;
   const beside = Boolean(more) && h < 2 && w >= 2;
   const under = Boolean(more) && h >= 2;
   const main = v_flex()
@@ -800,9 +760,9 @@ function TileFrame(
     .child(
       div()
         .h(TILE.label)
-        .when(corner.length > 0 && !beside, (el) => el.pr(24 * corner.length))
+        .when(corner.length > 0 && !beside, (el) => el.pr(cornerRoom))
         .truncate()
-        .text_size(11.5)
+        .text_size(TYPE.small)
         .text_color(t.dim)
         .child(titleOf(widget, opts)),
     )
@@ -815,7 +775,7 @@ function TileFrame(
         .child(
           div()
             .flex_none()
-            .text_size(20)
+            .text_size(TYPE.title)
             .font_semibold()
             .text_color(color ?? t.foreground)
             .child(value),
@@ -825,7 +785,7 @@ function TileFrame(
     .when(line != null && line !== "", (el) =>
       el.child(
         typeof line === "string"
-          ? div().h(TILE.line).truncate().text_size(11.5).text_color(t.muted).child(line)
+          ? div().h(TILE.line).truncate().text_size(TYPE.small).text_color(t.muted).child(line)
           : div().h(TILE.line).min_w(0).child(line),
       ),
     );
@@ -840,7 +800,7 @@ function TileFrame(
     .px(FRAME.tilePadX)
     .py(FRAME.tilePadY)
     .when(editing && beside, (el) => el.pr(editRoom(FRAME.tilePadX)))
-    .rounded(10)
+    .rounded(CARD.radius)
     .bg(t.background)
     .border_1()
     .border_color(outline ?? t.border)
@@ -863,7 +823,7 @@ function TileFrame(
               .min_w(0)
               .gap(2)
               // A little room on the right even without corner icons: a glyph past the edge is cut.
-              .pr(Math.max(4, 24 * corner.length))
+              .pr(Math.max(4, cornerRoom))
               .child(more),
           ),
         )
@@ -901,14 +861,14 @@ function tileState(widget, opts) {
     return TileFrame(widget, opts, {
       value: "–",
       color: t.dim,
-      line: div().truncate().text_size(11.5).text_color(t.blocked).child(`GitHub: ${opts.result.error}`),
+      line: div().truncate().text_size(TYPE.small).text_color(t.blocked).child(`GitHub: ${opts.result.error}`),
     });
   }
   const fix = missingFix(widget, opts);
   return TileFrame(widget, opts, {
     value: "–",
     color: t.dim,
-    line: div().truncate().text_size(11.5).text_color(t.dim).child(fix.words),
+    line: div().truncate().text_size(TYPE.small).text_color(t.dim).child(fix.words),
     press: fix.press,
   });
 }
@@ -928,7 +888,7 @@ function TileLine(t, text, right, color) {
     .min_w(0)
     .gap(6)
     .items_center()
-    .text_size(11.5)
+    .text_size(TYPE.small)
     .child(
       div()
         .flex_1()
@@ -973,7 +933,7 @@ export function count(widget, options) {
               .map((row) => TileLine(t, row.title, row.updatedAt ? ago(now - row.updatedAt) : null)),
           )
       : data.query
-        ? div().text_size(11.5).text_color(t.dim).child(data.query)
+        ? div().text_size(TYPE.small).text_color(t.dim).child(data.query)
         : null;
   }
   return TileFrame(widget, opts, {
@@ -1033,7 +993,7 @@ function StatBars(t, data, values, counts, words) {
           .min_w(0)
           .gap(8)
           .items_center()
-          .text_size(11.5)
+          .text_size(TYPE.small)
           .child(div().flex_none().w("38%").min_w(0).truncate().text_color(t.foreground).child(words(value)))
           .child(
             div()
@@ -1110,7 +1070,7 @@ export function statistics(widget, options) {
     // much was counted when it isn't everything.
     return TileFrame(widget, opts, {
       value: String(data.total ?? 0),
-      line: partial ? div().truncate().text_size(11).text_color(t.dim).child(partial) : "",
+      line: partial ? div().truncate().text_size(TYPE.small).text_color(t.dim).child(partial) : "",
       more: values.length ? StatBars(t, data, values, counts, words) : null,
       url: data.url,
       github: seeAll(data.total),
@@ -1119,7 +1079,7 @@ export function statistics(widget, options) {
   }
   return TileFrame(widget, opts, {
     value: String(data.total ?? 0),
-    after: partial && opts.w >= 2 ? div().text_size(11).text_color(t.dim).child(partial) : null,
+    after: partial && opts.w >= 2 ? div().text_size(TYPE.small).text_color(t.dim).child(partial) : null,
     line: strip ?? "",
     more: chips,
     url: data.url,
@@ -1183,7 +1143,7 @@ function RunStrip(opts, runs) {
       div()
         .flex_none()
         .ml(4)
-        .text_size(11)
+        .text_size(TYPE.small)
         .text_color(t.dim)
         .child(`last ${runs.length} run${runs.length === 1 ? "" : "s"}`),
     );
@@ -1277,7 +1237,7 @@ export function action(widget, options) {
     color: look.color,
     after: data.at
       ? div()
-          .text_size(11.5)
+          .text_size(TYPE.small)
           .text_color(t.dim)
           .truncate()
           .child(tall && opts.w >= 2 ? `${formatDate(data.at)}, ${formatTime(data.at)}` : formatTime(data.at))
@@ -1292,7 +1252,9 @@ export function action(widget, options) {
             .children(tall ? lines : lines.slice(0, 3))
             .when(earlier.length > 0, (el) =>
               el
-                .child(div().h(TILE.row).flex().items_end().text_size(11).text_color(t.dim).child("Earlier runs"))
+                .child(
+                  div().h(TILE.row).flex().items_end().text_size(TYPE.small).text_color(t.dim).child("Earlier runs"),
+                )
                 .children(earlier.map((run, index) => RunLine(opts, run, index))),
             )
         : null,
@@ -1314,7 +1276,7 @@ function CompactBand(t, shown, now) {
   if (shown.none) {
     return div()
       .h(16)
-      .text_size(11.5)
+      .text_size(TYPE.small)
       .text_color(t.muted)
       .child(`${shown.openCount ?? shown.open?.length ?? 0} open issues without a milestone`);
   }
@@ -1329,7 +1291,7 @@ function CompactBand(t, shown, now) {
         .h(16)
         .min_w(0)
         .gap(6)
-        .text_size(11.5)
+        .text_size(TYPE.small)
         .child(div().flex_none().text_color(t.muted).child(`${shown.closed} of ${shown.total} closed`))
         .child(div().min_w(0).truncate().text_color(due.color).child(`· ${due.text}`)),
     )
@@ -1388,9 +1350,12 @@ export function milestone(widget, options) {
       : Chip(tag ? `${label} · ${tag}` : label, { color: t.foreground });
   const back =
     pick !== null && !editing && ctx.milestone?.onPick && opts.w >= SPREAD.chips
-      ? TextButton(`${prefix}-ms-back`, next ? `Back to next (${next.title})` : "Back to next", (cx) =>
-          ctx.milestone.onPick(widget, null, cx),
-        )
+      ? Button(`${prefix}-ms-back`, {
+          label: next ? `Back to next (${next.title})` : "Back to next",
+          variant: "text",
+          size: "sm",
+          onPress: (cx) => ctx.milestone.onPick(widget, null, cx),
+        })
       : null;
   const githubUrl = shown?.none ? ws.repo && searchUrl(ws.repo, "is:issue is:open no:milestone") : (shown?.url ?? null);
   const outline = pick !== null ? t.accent : null;
@@ -1435,6 +1400,8 @@ export function milestone(widget, options) {
 
 /**
  * Where a PR on Today stands, as of the last refresh: Merged or Closed, else its review decision.
+ * In a narrow column, once the title has no room left, the chip's words are cut with "…" rather
+ * than run into the next column ("Changes requested" is long).
  * @param {object} t The theme.
  * @param {object} item The focus item.
  * @returns {object | null} The chip, or null for an issue, a todo, or a PR not yet read.
@@ -1442,14 +1409,18 @@ export function milestone(widget, options) {
 function prStanding(t, item) {
   if (item.kind !== "pr") return null;
   const standing = PR_STANDINGS[item.state === "OPEN" ? item.review : (item.state ?? item.review)];
-  return standing ? Chip(standing.text, { color: t[standing.color] ?? t.muted }) : null;
+  if (!standing) return null;
+  return Chip(standing.text, { color: t[standing.color] ?? t.muted })
+    .flex_shrink(1)
+    .min_w(0)
+    .truncate();
 }
 
 /**
- * One item of Today, as Basecamp's dock draws it: its box (checked when done; a click checks it
- * when main.js gives `today.toggle`), its title (struck through when done), its number, a PR's
- * standing and how many days ago it was added; then an issue's or PR's lit pin (unpins) and
- * Claude button.
+ * One item of Today, as Basecamp's dock draws it, as a ui.js Row: its box (checked when done; a
+ * click checks it when main.js gives `today.toggle`), its title (struck through and dim when
+ * done), its number, a PR's standing and how many days ago it was added; then an issue's or PR's
+ * lit pin (unpins) and Claude button.
  * @param {object} opts The widget's filled options.
  * @param {object} item The focus item.
  * @returns {object} The row.
@@ -1479,46 +1450,25 @@ export function TodayRow(opts, item) {
         }),
     )
     .when(Boolean(item.done), (el) => el.child(div().text_size(10).text_color(t.background).child("✓")));
-  const url = editing ? null : (item.url ?? null);
-  return h_flex()
-    .id(id)
-    .flex_none()
-    .w_full()
-    .min_w(0)
-    .h(LINE.row)
-    .gap(6)
-    .px(6)
-    .items_center()
-    .rounded(6)
-    .text_size(12)
-    .when(Boolean(url), (el) =>
-      el
-        .cursor_pointer()
-        .hover((style) => style.bg(t.hover))
-        .on_click(() => openUrl(url)),
-    )
-    .child(box)
-    .child(
-      div()
-        .flex_1()
-        .min_w(0)
-        .truncate()
-        .text_color(item.done ? t.dim : t.foreground)
-        .when(Boolean(item.done), (el) => el.line_through())
-        .child((item.kind === "todo" ? item.text : item.title) ?? ""),
-    )
-    .when(item.number != null, (el) =>
-      el.child(
-        div()
-          .flex_none()
-          .text_size(11.5)
-          .text_color(t.dim)
-          .child(`${shortRepo(item.repo)}#${item.number}`),
-      ),
-    )
-    .children([prStanding(t, item)].filter(Boolean))
-    .when(days > 0, (el) => el.child(div().flex_none().text_size(11.5).text_color(t.dim).child(`${days}d`)))
-    .children(item.kind === "todo" ? [] : rowButtons(opts, item, true));
+  const words = (item.kind === "todo" ? item.text : item.title) ?? "";
+  return Row(id, {
+    lead: [box],
+    title: item.done ? div().min_w(0).truncate().line_through().child(words) : words,
+    dim: Boolean(item.done),
+    url: editing ? null : (item.url ?? null),
+    chips: [
+      item.number != null
+        ? div()
+            .flex_none()
+            .text_size(TYPE.small)
+            .text_color(t.dim)
+            .child(`${shortRepo(item.repo)}#${item.number}`)
+        : null,
+      prStanding(t, item),
+      days > 0 ? div().flex_none().text_size(TYPE.small).text_color(t.dim).child(`${days}d`) : null,
+    ],
+    buttons: item.kind === "todo" ? [] : rowButtons(opts, item, true),
+  });
 }
 
 /**
@@ -1587,7 +1537,7 @@ const REPO_COLUMNS = [
  * @returns {object} The cell.
  */
 const Cell = (width, content, color) =>
-  div().flex_none().w(width).truncate().text_size(11.5).text_color(color).child(content);
+  div().flex_none().w(width).truncate().text_size(TYPE.small).text_color(color).child(content);
 
 /**
  * A Repository list (Repos): one row per repository in scope, most recently pushed first. Under
@@ -1621,30 +1571,14 @@ export function repoList(widget, options) {
         .px(6)
         .gap(8)
         .items_center()
-        .child(div().flex_1().min_w(0).text_size(11.5).text_color(t.dim).child("Repository"))
+        .child(div().flex_1().min_w(0).text_size(TYPE.small).text_color(t.dim).child("Repository"))
         .children(columns.map((column) => Cell(column.w, column.title, t.dim)));
     }
     const repo = line.item;
     const look = branchLook(t, repo);
     const idle = !repo.issues && !repo.prs;
     const url = editing ? null : repo.url;
-    const base = h_flex()
-      .id(`${prefix}-repo-${repo.repo}`)
-      .flex_none()
-      .w_full()
-      .min_w(0)
-      .h(LINE.row)
-      .px(6)
-      .gap(8)
-      .items_center()
-      .rounded(6)
-      .text_size(12)
-      .when(Boolean(url), (el) =>
-        el
-          .cursor_pointer()
-          .hover((style) => style.bg(t.hover))
-          .on_click(() => openUrl(url)),
-      );
+    const id = `${prefix}-repo-${repo.repo}`;
     if (!table) {
       const counts = [
         repo.issues ? String(repo.issues) : null,
@@ -1652,18 +1586,16 @@ export function repoList(widget, options) {
       ]
         .filter(Boolean)
         .join(" · ");
-      return base
-        .tooltip(repo.repo)
-        .child(
-          div()
-            .flex_1()
-            .min_w(0)
-            .truncate()
-            .text_color(idle ? t.dim : t.foreground)
-            .child(shortRepo(repo.repo)),
-        )
-        .when(Boolean(counts), (el) => el.child(div().flex_none().text_size(11.5).text_color(t.muted).child(counts)))
-        .child(div().flex_none().size(8).rounded(4).bg(look.color));
+      return Row(id, {
+        title: shortRepo(repo.repo),
+        dim: idle,
+        url,
+        tooltip: repo.repo,
+        chips: [
+          counts ? div().flex_none().text_size(TYPE.small).text_color(t.muted).child(counts) : null,
+          div().flex_none().size(8).rounded(4).bg(look.color),
+        ],
+      });
     }
     const cells = {
       issues: () => Cell(52, String(repo.issues ?? 0), repo.issues ? t.foreground : t.dim),
@@ -1672,16 +1604,12 @@ export function repoList(widget, options) {
       pushed: () => Cell(64, repo.pushedAt ? `${ago(now - repo.pushedAt)} ago` : "–", t.dim),
       local: () => Cell(44, folders[repo.repo] ? "✓" : "–", folders[repo.repo] ? t.done : t.dim),
     };
-    return base
-      .child(
-        div()
-          .flex_1()
-          .min_w(0)
-          .truncate()
-          .text_color(idle ? t.dim : t.foreground)
-          .child(repo.repo),
-      )
-      .children(columns.map((column) => cells[column.key]()));
+    return Row(id, {
+      title: repo.repo,
+      dim: idle,
+      url,
+      chips: columns.map((column) => cells[column.key]()),
+    });
   };
   const toggle =
     !editing && ctx.repos?.onToggleActive

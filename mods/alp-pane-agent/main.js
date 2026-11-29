@@ -18,6 +18,21 @@ import { panes, props, run, theme, home, readTextFile, exec } from "herdr";
 // Agents (program keys) that write status files. Add one here once it reports.
 const REPORTING = new Set(["claude"]);
 
+/** A chip's height, as Alp's (mods/alp/ui.js `CONTROL.chip`). */
+const CHIP_H = 20;
+
+/**
+ * The header buttons' icons. Zoom and unzoom are Alp's full-tab drawings (mods/alp), so one file
+ * draws each idea; close is this mod's, which alp-files' editor shares.
+ */
+const ICONS = {
+  splitRight: "mods/alp-pane-agent/split-right.svg",
+  splitDown: "mods/alp-pane-agent/split-down.svg",
+  zoom: "mods/alp/full-tab.svg",
+  unzoom: "mods/alp/exit-full-tab.svg",
+  close: "mods/alp-pane-agent/close.svg",
+};
+
 function icon(p, size, color) {
   if (!p?.icon) return null;
   return p.tint ? svg(p.icon).size(size).flex_none().text_color(color) : image(p.icon).w(size).h(size).flex_none();
@@ -116,7 +131,8 @@ export default class Pane extends View {
   }
 
   /**
-   * A small rounded label in the header.
+   * A small rounded label in the header, as Alp's chip (mods/alp/ui.js `Chip`): 20 px high, 6
+   * side padding, radius 5, the hover fill, 11.5 px words.
    * @param {Record<string, string>} t The theme.
    * @param {string} text The label.
    * @param {string} color Its text colour.
@@ -126,7 +142,7 @@ export default class Pane extends View {
     return div()
       .flex_none()
       .px(6)
-      .h(18)
+      .h(CHIP_H)
       .flex()
       .items_center()
       .rounded(5)
@@ -150,7 +166,7 @@ export default class Pane extends View {
       .flex_none()
       .items_center()
       .gap(6)
-      .h(18)
+      .h(CHIP_H)
       .px(6)
       .rounded(5)
       .bg(t.hover)
@@ -204,7 +220,7 @@ export default class Pane extends View {
         .flex_none()
         .gap(4)
         .px(6)
-        .h(18)
+        .h(CHIP_H)
         .items_center()
         .rounded(5)
         .bg(color + "26")
@@ -231,26 +247,33 @@ export default class Pane extends View {
   }
 
   /**
-   * One header button that runs a pane command.
+   * One header button that runs a pane command: Alp's small icon button (mods/alp/ui.js
+   * `Button` with `variant: "icon", size: "sm"`), a 24 px square with a 13 px glyph, radius 7.
    * @param {Record<string, string>} t The theme.
    * @param {string} id The element id.
-   * @param {string} icon The svg's name in this mod's folder.
+   * @param {string} icon The svg's path (`ICONS`).
+   * @param {string} tip The tooltip: what it does.
    * @param {string} command The pane command.
    * @param {object} args Its arguments.
    * @returns {object} The button.
    */
-  button(t, id, icon, command, args) {
+  button(t, id, icon, tip, command, args) {
     return div()
       .id(id)
-      .p(3)
-      .rounded(4)
+      .size(24)
+      .flex()
+      .flex_none()
+      .items_center()
+      .justify_center()
+      .rounded(7)
       .text_color(t.dim)
+      .tooltip(tip)
       .hover((s) => s.bg(t.hover).text_color(t.foreground))
       .on_click((_e, cx) => {
         cx.stop_propagation();
         run(command, args);
       })
-      .child(svg(`mods/alp-pane-agent/${icon}.svg`).size(14));
+      .child(svg(icon).size(13));
   }
 
   /**
@@ -368,11 +391,22 @@ export default class Pane extends View {
             .flex_none()
             .items_center()
             .gap(2)
-            .child(this.button(t, `ph-r-${pane}`, "split-right", "pane.split", { direction: "right", pane }))
-            .child(this.button(t, `ph-d-${pane}`, "split-down", "pane.split", { direction: "down", pane }))
-            .child(this.button(t, `ph-z-${pane}`, p.zoomed ? "unzoom" : "zoom", "pane.zoom", { pane }))
+            .child(
+              this.button(t, `ph-r-${pane}`, ICONS.splitRight, "Split right", "pane.split", {
+                direction: "right",
+                pane,
+              }),
+            )
+            .child(
+              this.button(t, `ph-d-${pane}`, ICONS.splitDown, "Split down", "pane.split", { direction: "down", pane }),
+            )
+            .child(
+              p.zoomed
+                ? this.button(t, `ph-z-${pane}`, ICONS.unzoom, "Unzoom", "pane.zoom", { pane })
+                : this.button(t, `ph-z-${pane}`, ICONS.zoom, "Zoom", "pane.zoom", { pane }),
+            )
             .child(div().w(1).h(14).mx(2).bg(t.border))
-            .child(this.button(t, `ph-x-${pane}`, "close", "pane.close", { pane })),
+            .child(this.button(t, `ph-x-${pane}`, ICONS.close, "Close", "pane.close", { pane })),
         ),
       );
   }

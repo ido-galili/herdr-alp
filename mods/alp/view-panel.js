@@ -28,11 +28,11 @@
 // unique to the copy of the mod.
 
 import { div, svg } from "gpui-kit";
-import { h_flex, v_flex, Input, InputState, Popup } from "gpui-base";
+import { h_flex, v_flex, Input, InputState } from "gpui-base";
 import { spaces as herdrSpaces, theme } from "herdr";
 import { filterFromSource, newFilterId, saveFilter } from "./filters.js";
 import { pickerGroups, savedFilterId, sourceLabel } from "./filter-picker.js";
-import { ICONS, IconButton, Toggle, pressOnKey, warningColor } from "./ui.js";
+import { Button, CONTROL, Dropdown, ICONS, Pills, Segmented, TYPE, Toggle, pressOnKey, warningColor } from "./ui.js";
 import { FilterMenu, FilterTrigger, SaveChoice } from "./widget-panels.js";
 import {
   LAYOUT_INFO,
@@ -67,62 +67,6 @@ const PLACEHOLDERS = {
 };
 
 /**
- * A small button: plain (a frame), quiet (none) or primary (the accent), as the widget panels
- * draw theirs.
- * @param {object} t The theme.
- * @param {string} id A unique element id.
- * @param {string} label The label.
- * @param {(cx: object) => void} press Called on a click, ↵ or Space.
- * @param {{ kind?: "plain" | "quiet" | "primary", tooltip?: string, disabled?: boolean }} [options]
- * @returns {object} The button.
- */
-function Button(t, id, label, press, { kind = "plain", tooltip, disabled = false } = {}) {
-  const run = (cx) => {
-    cx.stop_propagation();
-    if (!disabled) press(cx);
-  };
-  return h_flex()
-    .id(id)
-    .flex_none()
-    .h(26)
-    .px(kind === "quiet" ? 8 : 11)
-    .gap(5)
-    .items_center()
-    .rounded(7)
-    .text_size(12)
-    .font_medium()
-    .tab_index(0)
-    .when(!disabled, (el) => el.cursor_pointer())
-    .when(disabled, (el) => el.opacity(0.5))
-    .when(kind === "primary", (el) =>
-      el
-        .font_semibold()
-        .bg(t.accent)
-        .text_color(t.accent_foreground ?? t.background)
-        .when(!disabled, (on) => on.hover((style) => style.opacity(0.85)).focus((style) => style.opacity(0.85))),
-    )
-    .when(kind === "plain", (el) =>
-      el
-        .border_1()
-        .border_color(t.border)
-        .bg(t.background)
-        .text_color(t.foreground)
-        .hover((style) => style.bg(t.hover))
-        .focus((style) => style.border_color(t.accent)),
-    )
-    .when(kind === "quiet", (el) =>
-      el
-        .text_color(t.muted)
-        .hover((style) => style.bg(t.hover).text_color(t.foreground))
-        .focus((style) => style.bg(t.hover)),
-    )
-    .when(Boolean(tooltip), (el) => el.tooltip(tooltip))
-    .on_click((_event, cx) => run(cx))
-    .on_key_down(pressOnKey(run))
-    .child(label);
-}
-
-/**
  * A labelled part of the form: the label, the control, and a hint under it.
  * @param {object} t The theme.
  * @param {string} label The label.
@@ -135,131 +79,16 @@ function Field(t, label, control, { hint, hintColor } = {}) {
     .w_full()
     .min_w(0)
     .gap(5)
-    .child(div().text_size(11.5).font_medium().text_color(t.muted).child(label))
+    .child(div().text_size(TYPE.small).font_medium().text_color(t.muted).child(label))
     .child(control)
     .when(Boolean(hint), (el) =>
       el.child(
         div()
-          .text_size(11)
+          .text_size(TYPE.small)
           .text_color(hintColor ?? t.dim)
           .child(hint),
       ),
     );
-}
-
-/**
- * A row of pills, one picked, wrapping when it must.
- * @param {object} t The theme.
- * @param {string} id A unique element id prefix.
- * @param {{ value: any, label: string, tooltip?: string }[]} options The pills.
- * @param {any} current The picked value.
- * @param {(value: any, cx: object) => void} onPick Called with the pill's value.
- * @returns {object} The row.
- */
-function Pills(t, id, options, current, onPick) {
-  return h_flex()
-    .flex_wrap()
-    .gap(4)
-    .children(
-      options.map((option, index) => {
-        const on = option.value === current;
-        return h_flex()
-          .id(`${id}-${index}`)
-          .flex_none()
-          .h(24)
-          .px(9)
-          .items_center()
-          .rounded(6)
-          .border_1()
-          .border_color(on ? t.accent : t.border)
-          .bg(on ? t.selected : t.background)
-          .text_size(11.5)
-          .text_color(on ? t.foreground : t.dim)
-          .cursor_pointer()
-          .hover((style) => style.text_color(t.foreground))
-          .tab_index(0)
-          .on_key_down(pressOnKey((cx) => onPick(option.value, cx)))
-          .when(Boolean(option.tooltip), (el) => el.tooltip(option.tooltip))
-          .on_click((_event, cx) => {
-            cx.stop_propagation();
-            onPick(option.value, cx);
-          })
-          .child(option.label);
-      }),
-    );
-}
-
-/**
- * One part of a segmented control: as wide as its share, the picked one raised.
- * @param {object} t The theme.
- * @param {string} id A unique element id.
- * @param {string} label The label.
- * @param {boolean} on Whether it is picked.
- * @param {(cx: object) => void} press Called on a click, ↵ or Space.
- * @param {{ tooltip?: string | null, dim?: boolean }} [options] `dim` draws it as unavailable.
- * @returns {object} The segment.
- */
-function Segment(t, id, label, on, press, { tooltip, dim = false } = {}) {
-  return h_flex()
-    .id(id)
-    .flex_1()
-    .min_w(0)
-    .h(26)
-    .px(10)
-    .items_center()
-    .justify_center()
-    .rounded(6)
-    .text_size(11.5)
-    .bg(on ? t.selected : t.canvas)
-    .text_color(on ? t.foreground : dim ? t.dim : t.muted)
-    .when(on, (el) => el.font_medium())
-    .cursor_pointer()
-    .hover((style) => style.text_color(t.foreground))
-    .focus((style) => style.text_color(t.foreground))
-    .tab_index(0)
-    .on_key_down(pressOnKey(press))
-    .on_click((_event, cx) => {
-      cx.stop_propagation();
-      press(cx);
-    })
-    .when(Boolean(tooltip), (el) => el.tooltip(tooltip))
-    .child(div().min_w(0).truncate().child(label));
-}
-
-/**
- * A segmented control's frame around its segments, full width.
- * @param {object} t The theme.
- * @param {object[]} segments The segments.
- * @returns {object} The control.
- */
-const Segments = (t, segments) =>
-  h_flex().w_full().gap(2).p(2).rounded(8).border_1().border_color(t.border).bg(t.canvas).children(segments);
-
-/**
- * A segmented control: one of a few options, side by side.
- * @param {object} t The theme.
- * @param {string} id A unique element id prefix.
- * @param {{ value: string, label: string, tooltip?: string }[]} options The options.
- * @param {string} value The picked option.
- * @param {(value: string, cx: object) => void} onPick Called with a newly picked option.
- * @returns {object} The control.
- */
-function Choice(t, id, options, value, onPick) {
-  return Segments(
-    t,
-    options.map((option) =>
-      Segment(
-        t,
-        `${id}-${option.value}`,
-        option.label,
-        option.value === value,
-        (cx) => {
-          if (option.value !== value) onPick(option.value, cx);
-        },
-        { tooltip: option.tooltip },
-      ),
-    ),
-  );
 }
 
 /**
@@ -343,8 +172,6 @@ export class ViewPanel {
     this.newName = "";
     /** Whether Start from's list of views to copy is open. */
     this.copyOpen = false;
-    /** When a press outside closed that list. */
-    this.copyClosedAt = 0;
     /** The props of the last render, for the fields' Enter. */
     this.handlers = {};
     /** The text fields by key, once made (see `ensureInputs`). */
@@ -659,13 +486,13 @@ export class ViewPanel {
   text(t, id, key, { mono = false, highlight = false } = {}) {
     const frame = (el) =>
       el
-        .h(30)
+        .h(CONTROL.field)
         .px(10)
         .rounded(7)
         .border_1()
         .border_color(highlight ? t.accent : t.input)
         .bg(t.background)
-        .text_size(mono ? 11.5 : 12)
+        .text_size(mono ? TYPE.small : TYPE.body)
         .text_color(t.foreground)
         .when(mono, (on) => on.font_family("JetBrains Mono"));
     const state = this.inputs?.[key];
@@ -706,16 +533,14 @@ export class ViewPanel {
       .items_center()
       .child(this.text(t, id, key, { mono: true }))
       .child(
-        Button(
-          t,
-          `${id}-${key}-filter`,
-          "Filter…",
-          (cx) => {
+        Button(`${id}-${key}-filter`, {
+          label: "Filter…",
+          tooltip: "Edit it in the filter dialog, with its chips and a count",
+          onPress: (cx) => {
             const start = filterStart(this.draft);
             if (start) this.handlers.onOpenFilter?.(start, cx);
           },
-          { tooltip: "Edit it in the filter dialog, with its chips and a count" },
-        ),
+        }),
       );
   }
 
@@ -785,22 +610,21 @@ export class ViewPanel {
               )
               .when(editable, (el) =>
                 el.child(
-                  Button(
-                    t,
-                    `${id}-edit-filter`,
-                    "Edit filter",
-                    (cx) => this.handlers.onEditFilter(label.filter.id, cx),
-                    { kind: "quiet", tooltip: "Edit this filter: every widget and view on it changes" },
-                  ),
+                  Button(`${id}-edit-filter`, {
+                    label: "Edit filter",
+                    variant: "quiet",
+                    tooltip: "Edit this filter: every widget and view on it changes",
+                    onPress: (cx) => this.handlers.onEditFilter(label.filter.id, cx),
+                  }),
                 ),
               )
               .when(board && label.kind !== "default", (el) =>
                 el.child(
-                  Button(
-                    t,
-                    `${id}-ws-own`,
-                    "The workspace's own",
-                    (cx) => {
+                  Button(`${id}-ws-own`, {
+                    label: "The workspace's own",
+                    variant: "quiet",
+                    tooltip: "The workspace's board as it is, with no filter of the view's",
+                    onPress: (cx) => {
                       const next = { ...this.draft };
                       delete next.source;
                       if (next.boardView) {
@@ -810,8 +634,7 @@ export class ViewPanel {
                       this.making = null;
                       this.change(next, cx);
                     },
-                    { kind: "quiet", tooltip: "The workspace's board as it is, with no filter of the view's" },
-                  ),
+                  }),
                 ),
               ),
           )
@@ -845,18 +668,17 @@ export class ViewPanel {
       } else {
         fields.push(
           h_flex().child(
-            Button(
-              t,
-              `${id}-save-as`,
-              "Save as filter…",
-              (cx) => {
+            Button(`${id}-save-as`, {
+              label: "Save as filter…",
+              variant: "quiet",
+              tooltip: "Keep this search in Your filters, for any widget or view",
+              onPress: (cx) => {
                 this.making = { mode: "save" };
                 this.newName = "";
                 this.syncInputs();
                 cx.notify();
               },
-              { kind: "quiet", tooltip: "Keep this search in Your filters, for any widget or view" },
-            ),
+            }),
           ),
         );
       }
@@ -907,14 +729,14 @@ export class ViewPanel {
                     .flex_none()
                     .text_color(on ? t.accent : t.muted),
                 )
-                .child(div().text_size(12.5).font_semibold().text_color(t.foreground).child(info.label))
+                .child(div().text_size(TYPE.cardTitle).font_semibold().text_color(t.foreground).child(info.label))
                 .when(Boolean(info.tag), (el) =>
                   el.child(
                     div()
                       .px(5)
                       .rounded(4)
                       .bg(t.accent)
-                      .text_size(9.5)
+                      .text_size(TYPE.small)
                       .font_bold()
                       .text_color(t.accent_foreground ?? t.background)
                       .child(info.tag),
@@ -922,7 +744,7 @@ export class ViewPanel {
                 ),
             )
             .child(Sketch(t, layout))
-            .child(div().text_size(11).text_color(t.dim).child(info.blurb));
+            .child(div().text_size(TYPE.small).text_color(t.dim).child(info.blurb));
         }),
       );
   }
@@ -937,58 +759,7 @@ export class ViewPanel {
     const choices = copyChoices(this.views, this.draft.layout);
     const from = choices.find((view) => view.id === this.draft.copyFrom) ?? null;
     const label = LAYOUT_INFO[this.draft.layout].label;
-    const copy = Segment(
-      t,
-      `${id}-from-copy`,
-      from ? `Copy of ${from.name} ▾` : "Copy of a view ▾",
-      Boolean(from),
-      (cx) => {
-        if (!choices.length) return;
-        const justClosed = Date.now() - this.copyClosedAt < 400;
-        this.copyOpen = !this.copyOpen && !justClosed;
-        cx.notify();
-      },
-      { tooltip: choices.length ? null : `No other ${label} view to copy yet`, dim: !choices.length },
-    );
-    const list = v_flex()
-      .id(`${id}-from-list`)
-      .mt(4)
-      .min_w(220)
-      .p(4)
-      .gap(2)
-      .rounded(8)
-      .border_1()
-      .border_color(t.border)
-      .bg(t.background)
-      .shadow_lg()
-      .on_mouse_down_out((_event, cx) => {
-        this.copyOpen = false;
-        this.copyClosedAt = Date.now();
-        cx.notify();
-      })
-      .children(
-        choices.map((view) =>
-          h_flex()
-            .id(`${id}-from-${view.id}`)
-            .h(26)
-            .px(8)
-            .gap(8)
-            .items_center()
-            .rounded(5)
-            .text_size(12)
-            .text_color(view.id === this.draft.copyFrom ? t.accent : t.foreground)
-            .cursor_pointer()
-            .hover((style) => style.bg(t.hover))
-            .on_mouse_down("left", (_event, cx) => cx.stop_propagation())
-            .on_click((_event, cx) => {
-              cx.stop_propagation();
-              this.copyOpen = false;
-              this.change(startFrom(this.draft, view), cx);
-            })
-            .child(svg(LAYOUT_INFO[view.layout].icon).size(13).flex_none().text_color(t.muted))
-            .child(div().min_w(0).truncate().child(view.name)),
-        ),
-      );
+    const copying = Boolean(from) || this.copyOpen;
     const hint =
       this.draft.layout === "dashboard"
         ? from
@@ -997,17 +768,66 @@ export class ViewPanel {
         : from
           ? `Starts with ${from.name}'s settings below`
           : null;
+    /**
+     * Picks what the new view starts from: blank, or (opening the list) a copy of a view.
+     * @param {string} value "blank" or "copy".
+     * @param {object} cx The window context.
+     * @returns {void}
+     */
+    const pick = (value, cx) => {
+      if (value === "blank") {
+        this.copyOpen = false;
+        this.change(startFrom(this.draft, null), cx);
+      } else if (choices.length) {
+        this.copyOpen = true;
+        cx.notify();
+      }
+    };
+    const copy = Dropdown(`${id}-from`, {
+      options: choices.map((view) => ({ value: view.id, label: view.name })),
+      value: from?.id ?? null,
+      placeholder: `Pick a ${label} view`,
+      prefix: "Copy of",
+      fill: true,
+      open: this.copyOpen,
+      onOpenChange: (open) => {
+        this.copyOpen = open;
+      },
+      onPick: (viewId, cx) => {
+        this.copyOpen = false;
+        this.change(
+          startFrom(
+            this.draft,
+            choices.find((view) => view.id === viewId),
+          ),
+          cx,
+        );
+      },
+    });
     return Field(
       t,
       "Start from",
-      Segments(t, [
-        Segment(t, `${id}-from-blank`, "Blank", !from, (cx) => this.change(startFrom(this.draft, null), cx)),
-        Popup.new(`${id}-from-popup`, copy)
-          .flex_1()
-          .min_w(0)
-          .anchor("top_left")
-          .when(this.copyOpen, (el) => el.content(list)),
-      ]),
+      v_flex()
+        .w_full()
+        .gap(6)
+        .child(
+          Segmented(
+            `${id}-from`,
+            [
+              { value: "blank", label: "Blank" },
+              {
+                value: "copy",
+                label: "Copy of a view",
+                dim: !choices.length,
+                tooltip: choices.length ? undefined : `No other ${label} view to copy yet`,
+              },
+            ],
+            copying ? "copy" : "blank",
+            pick,
+            { fill: true },
+          ),
+        )
+        .when(copying, (el) => el.child(copy)),
       { hint },
     );
   }
@@ -1026,7 +846,7 @@ export class ViewPanel {
     const names = boardWorkspaces(this.config);
     if (!names.length) {
       return div()
-        .text_size(11.5)
+        .text_size(TYPE.small)
         .text_color(t.dim)
         .child(
           shown ? "No workspace has a board yet: it shows the shown workspace's." : "No workspace has a board yet.",
@@ -1036,7 +856,7 @@ export class ViewPanel {
       ...(shown ? [{ value: null, label: "The shown one", tooltip: "The workspace the switch shows" }] : []),
       ...names.map((name) => ({ value: name, label: name })),
     ];
-    return Pills(t, `${id}-ws`, options, current ?? null, onPick);
+    return Pills(`${id}-ws`, options, current ?? null, onPick);
   }
 
   /**
@@ -1053,8 +873,7 @@ export class ViewPanel {
           Field(
             t,
             "Workspace switch",
-            Choice(
-              t,
+            Segmented(
               `${id}-switch`,
               [
                 { value: "on", label: "A layout per workspace" },
@@ -1062,6 +881,7 @@ export class ViewPanel {
               ],
               draft.switch === false ? "off" : "on",
               (value, cx) => this.change({ ...draft, switch: value === "on" }, cx),
+              { fill: true },
             ),
             {
               hint:
@@ -1105,8 +925,7 @@ export class ViewPanel {
           Field(
             t,
             "Its own rows",
-            Choice(
-              t,
+            Segmented(
               `${id}-rows`,
               [
                 { value: "search", label: "A GitHub search" },
@@ -1114,6 +933,7 @@ export class ViewPanel {
               ],
               source.kind,
               (kind, cx) => this.change(withRowsFrom(draft, kind, this.config), cx),
+              { fill: true },
             ),
           ),
         ];
@@ -1142,8 +962,7 @@ export class ViewPanel {
           Field(
             t,
             "Show",
-            Choice(
-              t,
+            Segmented(
               `${id}-mode`,
               [
                 { value: "map", label: "Map" },
@@ -1151,6 +970,7 @@ export class ViewPanel {
               ],
               herds.mode === "cards" ? "cards" : "map",
               (mode, cx) => set({ mode }, cx),
+              { fill: true },
             ),
           ),
           Field(
@@ -1159,8 +979,7 @@ export class ViewPanel {
             v_flex()
               .gap(6)
               .child(
-                Choice(
-                  t,
+                Segmented(
                   `${id}-spaces`,
                   [
                     { value: "all", label: "All spaces" },
@@ -1168,6 +987,7 @@ export class ViewPanel {
                   ],
                   picked ? "pick" : "all",
                   (value, cx) => set({ spaces: value === "all" ? "all" : list.slice(0, 1) }, cx),
+                  { fill: true },
                 ),
               )
               .when(Boolean(picked), (el) =>
@@ -1190,7 +1010,7 @@ export class ViewPanel {
                             ),
                           ),
                         )
-                    : div().text_size(11.5).text_color(t.dim).child("No spaces open."),
+                    : div().text_size(TYPE.small).text_color(t.dim).child("No spaces open."),
                 ),
               ),
           ),
@@ -1257,7 +1077,7 @@ export class ViewPanel {
       .items_center()
       .child(
         div()
-          .text_size(13.5)
+          .text_size(TYPE.heading)
           .font_semibold()
           .text_color(t.foreground)
           .child(isNew ? "New view" : "View settings"),
@@ -1267,7 +1087,7 @@ export class ViewPanel {
           h_flex()
             .gap(5)
             .items_center()
-            .text_size(11.5)
+            .text_size(TYPE.small)
             .text_color(t.dim)
             .child(svg(info.icon).size(12).flex_none())
             .child(`${info.label} view`),
@@ -1275,23 +1095,29 @@ export class ViewPanel {
       )
       .child(div().flex_1())
       .child(
-        IconButton(`${id}-close`, ICONS.close, (cx) => props.onCancel?.(cx), {
-          tooltip: "Cancel (Esc)",
+        Button(`${id}-close`, {
+          variant: "icon",
+          size: "sm",
+          icon: ICONS.close,
           label: "Close",
+          tooltip: "Cancel (Esc)",
+          onPress: (cx) => props.onCancel?.(cx),
         }),
       );
     const footer = h_flex()
       .w_full()
       .gap(8)
       .items_center()
-      .when(Boolean(problem), (el) => el.child(div().text_size(11.5).text_color(warningColor(t)).child(problem)))
+      .when(Boolean(problem), (el) => el.child(div().text_size(TYPE.small).text_color(warningColor(t)).child(problem)))
       .child(div().flex_1())
-      .child(Button(t, `${id}-cancel`, "Cancel", (cx) => props.onCancel?.(cx), { kind: "quiet" }))
+      .child(Button(`${id}-cancel`, { label: "Cancel", variant: "quiet", onPress: (cx) => props.onCancel?.(cx) }))
       .child(
-        Button(t, `${id}-submit`, isNew ? "Create view" : "Save", (cx) => this.submit(cx), {
-          kind: "primary",
+        Button(`${id}-submit`, {
+          label: isNew ? "Create view" : "Save",
+          variant: "primary",
           disabled: Boolean(problem),
           tooltip: problem ?? (isNew ? "Add it after the last view" : "Save the view's settings"),
+          onPress: (cx) => this.submit(cx),
         }),
       );
     // As tall as its fields: the caller scrolls it when the tab is shorter.
@@ -1304,7 +1130,7 @@ export class ViewPanel {
       .border_color(t.border)
       .bg(t.background)
       .shadow_lg()
-      .text_size(12)
+      .text_size(TYPE.body)
       .text_color(t.muted)
       .on_size_change((_size, cx) => {
         this.ensureInputs(cx);

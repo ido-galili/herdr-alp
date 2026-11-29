@@ -6,10 +6,10 @@ import { theme } from "herdr";
 import { reReviewOf, reReviewTooltip } from "./re-review.js";
 import { hasTerm, termOf, valuesOf } from "./search-terms.js";
 import {
+  Button,
   Chip,
   DashedMark,
   ICONS,
-  IconButton,
   NeedsYou,
   ago,
   claudeTooltip,
@@ -70,14 +70,14 @@ export function filterChips(key, query) {
 export function checksChip(t, pr, prefix) {
   const id = `${prefix}-ck-${itemKey(pr)}`;
   if (pr.checks === "FAILURE" || pr.checks === "ERROR")
-    return NeedsYou("Checks Failing").id(id).tooltip("A check failed");
-  if (pr.checks === "PENDING" || pr.checks === "EXPECTED") return Chip("Checks Running", { color: t.working });
-  if (pr.checks === "SUCCESS") return Chip("Checks Pass", { color: t.done });
+    return NeedsYou("Checks failing").id(id).tooltip("A check failed on this PR");
+  if (pr.checks === "PENDING" || pr.checks === "EXPECTED") return Chip("Checks running", { color: t.working });
+  if (pr.checks === "SUCCESS") return Chip("Checks pass", { color: t.done });
   return null;
 }
 
 /**
- * The Claude button for an issue or PR. With its prompt set, it shows the Claude mark, and its
+ * The Claude button for an issue or PR, a small icon Button. With its prompt set, it shows the Claude mark, and its
  * tooltip starts "Review" (a PR) or "Start" (an issue); a click opens a Claude tab on the item
  * and a middle click opens it in the background. Without one, the mark is dashed and a click
  * opens Settings, where the prompt is set.
@@ -91,16 +91,23 @@ export function ClaudeButton(prefix, item, actions) {
   const id = `${prefix}-go-${itemKey(item)}`;
   const prompt = actions.prompt(item.kind);
   if (!prompt) {
-    return IconButton(id, null, (cx) => actions.openSettings?.(cx), {
+    return Button(id, {
+      variant: "icon",
+      size: "sm",
       mark: DashedMark(theme()),
       label: "Set prompt",
       tooltip: noPromptTooltip(item.kind),
+      onPress: (cx) => actions.openSettings?.(cx),
     });
   }
-  return IconButton(id, ICONS.claude, () => actions.launch(item), {
+  return Button(id, {
+    variant: "icon",
+    size: "sm",
+    icon: ICONS.claude,
     picture: true,
     label: item.kind === "pr" ? "Review" : "Start",
     tooltip: claudeTooltip(fillPrompt(prompt, item)),
+    onPress: () => actions.launch(item),
     onMiddleClick: (cx) => actions.launch(item, { background: true, cx }),
   });
 }
@@ -131,10 +138,10 @@ export function reReviewChip(pr, now, prefix) {
 export function decisionChip(t, pr, prefix = "mp") {
   if (pr.reviewDecision === "APPROVED") return Chip("Approved", { color: t.done });
   if (pr.reviewDecision === "CHANGES_REQUESTED") {
-    return NeedsYou("Changes Requested")
+    return NeedsYou("Changes requested")
       .id(`${prefix}-rd-${itemKey(pr)}`)
       .tooltip("A reviewer asked for changes");
   }
-  if (pr.reviewDecision === "REVIEW_REQUIRED") return Chip("In Review", { color: t.muted });
+  if (pr.reviewDecision === "REVIEW_REQUIRED") return Chip("In review", { color: t.muted });
   return null;
 }

@@ -45,6 +45,8 @@ export default class AlpStatus extends View {
   /**
    * The Runs button: shows or hides the bottom panel with the runs' output, as the Output button
    * in Basecamp's Run tab does. Lit while it shows; the count of runs still running follows the icon.
+   * It is 20 px high (radius 5, a chip's numbers in Alp) rather than a 24 px small button: the bar
+   * is 28 px with a 1 px top border, and a 24 px fill would all but touch it.
    * @param {object} t The theme.
    * @param {object} panel The layout's `bottom-panel` node.
    * @returns {object}
@@ -91,7 +93,7 @@ export default class AlpStatus extends View {
       .bg(t.chrome)
       .border_t(1)
       .border_color(t.border)
-      .text_size(11.8)
+      .text_size(12)
       .text_color(t.muted)
       .child(label(space?.machine ? "server" : "monitor", space?.machine ?? "This computer"))
       .when(Boolean(space?.branch), (el) => el.child(label("branch", space.branch)))

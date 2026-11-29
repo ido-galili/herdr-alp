@@ -12,7 +12,7 @@
 
 import { div } from "gpui-kit";
 import { h_flex, v_flex, Popup } from "gpui-base";
-import { settings, theme } from "herdr";
+import { theme } from "herdr";
 import { Avatar } from "./board-view.js";
 import { filterById, savedFilterId } from "./filters.js";
 import { ClaudeButton, checksChip, reReviewChip } from "./my-day.js";
@@ -33,7 +33,26 @@ import {
   toggleColumn,
   visibleColumns,
 } from "./table-model.js";
-import { Chip, Note, ago, openUrl, pressOnKey, shortRepo, statusColor, typeColor, warningColor } from "./ui.js";
+import {
+  Button,
+  CARET,
+  CheckMark,
+  Chip,
+  Menu,
+  MenuHeading,
+  MenuItem,
+  MenuSeparator,
+  Note,
+  TYPE,
+  ago,
+  openUrl,
+  pressOnKey,
+  shortRepo,
+  statusColor,
+  typeColor,
+  unzoomed,
+  warningColor,
+} from "./ui.js";
 
 /** The layout's icon, as views.js `LAYOUTS` names it. */
 export const TABLE_ICON = "mods/alp/view-table.svg";
@@ -59,68 +78,6 @@ const FACES = 3;
 const REOPEN_PAUSE = 400;
 
 /**
- * The window's zoom: event positions and `on_size_change` sizes come in window pixels, while an
- * element's sizes are written unzoomed.
- * @returns {number}
- */
-const zoom = () => Number(settings().zoom) || 1;
-
-/**
- * A button of the toolbar: plain (framed), quiet (no frame) or primary (Save).
- * @param {object} t The theme.
- * @param {string} id A unique element id.
- * @param {string} label The label.
- * @param {(cx: object) => void} press Called on a click, ↵ or Space.
- * @param {{ kind?: "plain" | "quiet" | "primary", tooltip?: string, lit?: boolean }} [options]
- *   `lit`: drawn in the accent, as while its menu is open.
- * @returns {object} The button.
- */
-function Button(t, id, label, press, { kind = "plain", tooltip, lit = false } = {}) {
-  return h_flex()
-    .id(id)
-    .flex_none()
-    .h(26)
-    .px(10)
-    .gap(6)
-    .items_center()
-    .rounded(7)
-    .text_size(12)
-    .font_medium()
-    .when(kind === "primary", (el) =>
-      el
-        .font_semibold()
-        .bg(t.accent)
-        .text_color(t.accent_foreground ?? t.background)
-        .hover((style) => style.opacity(0.85))
-        .focus((style) => style.opacity(0.85)),
-    )
-    .when(kind === "plain", (el) =>
-      el
-        .border_1()
-        .border_color(lit ? t.accent : t.border)
-        .bg(t.background)
-        .text_color(t.foreground)
-        .hover((style) => style.bg(t.hover))
-        .focus((style) => style.bg(t.hover)),
-    )
-    .when(kind === "quiet", (el) =>
-      el
-        .text_color(t.muted)
-        .hover((style) => style.bg(t.hover).text_color(t.foreground))
-        .focus((style) => style.bg(t.hover).text_color(t.foreground)),
-    )
-    .cursor_pointer()
-    .tab_index(0)
-    .when(Boolean(tooltip), (el) => el.tooltip(tooltip))
-    .on_click((_event, cx) => {
-      cx.stop_propagation();
-      press(cx);
-    })
-    .on_key_down(pressOnKey(press))
-    .child(label);
-}
-
-/**
  * A dim dash, for a cell with no value.
  * @param {object} t The theme.
  * @returns {object}
@@ -136,7 +93,7 @@ const Dash = (t) => div().text_color(t.dim).child("—");
 const CellText = (text, color) => div().min_w(0).truncate().text_color(color).child(text);
 
 /**
- * A priority as a small chip: the most urgent level red, the next orange, the rest plain, as the
+ * A priority as a chip: the most urgent level red, the next orange, the rest plain, as the
  * design's P0 and P1.
  * @param {object} t The theme.
  * @param {object} row The row (`priority`, `priorityRank`).
@@ -145,38 +102,9 @@ const CellText = (text, color) => div().min_w(0).truncate().text_color(color).ch
 function PriorityChip(t, row) {
   const rank = row.priorityRank ?? -1;
   const color = rank === 0 ? t.blocked : rank === 1 ? warningColor(t) : t.foreground;
-  const fill = rank === 0 || rank === 1 ? `${color}26` : t.hover;
-  return h_flex()
-    .flex_none()
-    .min_w(0)
-    .h(18)
-    .px(6)
-    .items_center()
-    .rounded(4)
-    .bg(fill)
-    .text_size(11)
-    .text_color(color)
-    .child(div().truncate().child(row.priority));
+  const fill = rank === 0 || rank === 1 ? `${color}26` : undefined;
+  return Chip(div().truncate().child(row.priority), { color, fill }).min_w(0);
 }
-
-/**
- * A label as a pill.
- * @param {object} t The theme.
- * @param {string} label The label.
- * @returns {object}
- */
-const LabelPill = (t, label) =>
-  h_flex()
-    .flex_none()
-    .h(17)
-    .px(6)
-    .items_center()
-    .rounded_full()
-    .border_1()
-    .border_color(t.border)
-    .text_size(10.5)
-    .text_color(t.muted)
-    .child(label);
 
 /**
  * The plain Table layout. One instance per table shown, kept across renders: it holds the
@@ -275,7 +203,7 @@ export class TableView {
     if (!drag.moved && Math.abs(dy) < DRAG_SLOP) return;
     drag.moved = true;
     const count = this.current().columns.length;
-    const to = Math.max(1, Math.min(count - 1, drag.index + Math.round(dy / zoom() / MENU_ROW_H)));
+    const to = Math.max(1, Math.min(count - 1, drag.index + Math.round(unzoomed(dy) / MENU_ROW_H)));
     if (to !== drag.to) {
       drag.to = to;
       cx.notify();
@@ -306,7 +234,7 @@ export class TableView {
    * @returns {number}
    */
   widthPx() {
-    if (this.measured > 0) return this.measured / zoom();
+    if (this.measured > 0) return unzoomed(this.measured);
     return Number(this.props.width) || 0;
   }
 
@@ -425,7 +353,7 @@ export class TableView {
       .rounded(7)
       .border_1()
       .border_color(t.border)
-      .text_size(11.5)
+      .text_size(TYPE.small)
       .tooltip(tooltip)
       .when(Boolean(saved), (el) =>
         el.child(div().flex_none().max_w(200).truncate().font_medium().text_color(t.muted).child(saved.name)),
@@ -453,27 +381,33 @@ export class TableView {
       .items_center()
       .child(field)
       .child(
-        Button(t, `${id}-filter`, "Filter", (cx) => this.props.onOpenFilter?.(cx), {
+        Button(`${id}-filter`, {
+          label: "Filter",
           tooltip: saved
             ? "Edit the saved filter: every widget and view on it changes"
             : board
               ? "Change the board filter"
               : "Change the search",
+          onPress: (cx) => this.props.onOpenFilter?.(cx),
         }),
       )
       .child(this.columnsButton(t, id, table))
       .when(unsaved, (el) =>
         el
           .child(
-            Button(t, `${id}-discard`, "Discard", (cx) => this.props.onDiscard?.(cx), {
-              kind: "quiet",
+            Button(`${id}-discard`, {
+              label: "Discard",
+              variant: "quiet",
               tooltip: "Put back the saved columns, sort and filter",
+              onPress: (cx) => this.props.onDiscard?.(cx),
             }),
           )
           .child(
-            Button(t, `${id}-save`, "Save", (cx) => this.props.onSave?.(cx), {
-              kind: "primary",
+            Button(`${id}-save`, {
+              label: "Save",
+              variant: "primary",
               tooltip: "Save the columns, sort and filter to this view",
+              onPress: (cx) => this.props.onSave?.(cx),
             }),
           ),
       );
@@ -487,9 +421,12 @@ export class TableView {
    * @returns {object}
    */
   columnsButton(t, id, table) {
-    const trigger = Button(t, `${id}-columns`, "Columns ▾", (cx) => this.toggleMenu(cx), {
+    const trigger = Button(`${id}-columns`, {
+      label: "Columns",
       lit: this.menuOpen,
       tooltip: this.menuOpen ? undefined : "Choose the columns and their order",
+      children: [div().text_color(t.dim).child(CARET.menu)],
+      onPress: (cx) => this.toggleMenu(cx),
     });
     return Popup.new(`${id}-columns-popup`, trigger)
       .anchor("top_right")
@@ -507,8 +444,6 @@ export class TableView {
   columnsMenu(t, id, table) {
     const { rows, boardOnly } = columnMenu(table.columns, table.source, this.props.config);
     const drag = this.drag?.moved ? this.drag : null;
-    /** A section heading of the menu. */
-    const heading = (text) => div().px(9).pt(6).pb(3).text_size(10.5).font_semibold().text_color(t.dim).child(text);
     /** The purple line where a dragged column will go. */
     const line = () => div().h(2).mx(4).rounded(1).bg(t.accent);
     const items = [];
@@ -519,16 +454,20 @@ export class TableView {
       items.push(this.menuRow(t, id, row, shownIndex, drag?.id === row.id));
       if (drag && drag.to !== drag.index && drag.to > drag.index && index === drag.to) items.push(line());
     });
-    return v_flex()
-      .id(`${id}-columns-menu`)
+    const boardRows = boardOnly.length
+      ? [
+          MenuSeparator(),
+          MenuHeading("FROM A BOARD ONLY"),
+          MenuItem(`${id}-col-board-only`, {
+            label: boardOnly.map((each) => each.label).join(" · "),
+            icon: CheckMark(t, false, { faded: true }),
+            disabled: true,
+            tooltip: "Only a table whose rows come from a board has these",
+          }),
+        ]
+      : [];
+    return Menu(`${id}-columns-menu`, [MenuHeading("SHOW · DRAG TO REORDER"), ...items, ...boardRows], { width: 220 })
       .mt(4)
-      .w(220)
-      .p(6)
-      .rounded(10)
-      .border_1()
-      .border_color(t.border)
-      .bg(t.popover ?? t.background)
-      .shadow_lg()
       .on_mouse_down_out((_event, cx) => this.closeMenu(cx))
       .on_key_down((event, cx) => {
         if (event.key !== "escape") return;
@@ -540,51 +479,7 @@ export class TableView {
           .on_window_mouse_move((event, cx) => this.followColumn(event, cx))
           .on_window_mouse_up("left", (_event, cx) => this.dropColumn(cx)),
       )
-      .when(Boolean(drag), (el) => el.cursor_grabbing())
-      .child(heading("SHOW · DRAG TO REORDER"))
-      .children(items)
-      .when(boardOnly.length > 0, (el) =>
-        el
-          .child(div().h(1).mx(2).my(5).bg(t.border))
-          .child(heading("FROM A BOARD ONLY"))
-          .child(
-            h_flex()
-              .id(`${id}-col-board-only`)
-              .h(MENU_ROW_H)
-              .px(9)
-              .gap(9)
-              .items_center()
-              .text_size(12)
-              .text_color(t.dim)
-              .tooltip("Only a table whose rows come from a board has these")
-              .child(this.tick(t, false, true))
-              .child(boardOnly.map((each) => each.label).join(" · ")),
-          ),
-      );
-  }
-
-  /**
-   * A checkbox, ticked or not.
-   * @param {object} t The theme.
-   * @param {boolean} on Whether it is ticked.
-   * @param {boolean} [off] Drawn faded, for a row that can't be ticked.
-   * @returns {object}
-   */
-  tick(t, on, off = false) {
-    return div()
-      .flex_none()
-      .size(13)
-      .rounded(3)
-      .border_1()
-      .border_color(on ? t.accent : t.dim)
-      .when(on, (el) => el.bg(t.accent))
-      .when(off, (el) => el.opacity(0.4))
-      .flex()
-      .items_center()
-      .justify_center()
-      .text_size(10)
-      .text_color(t.accent_foreground ?? t.background)
-      .child(on ? "✓" : "");
+      .when(Boolean(drag), (el) => el.cursor_grabbing());
   }
 
   /**
@@ -598,31 +493,20 @@ export class TableView {
    * @returns {object}
    */
   menuRow(t, id, row, shownIndex, lifted) {
-    /** Ticks or unticks the column, from the keyboard. */
-    const toggle = (cx) => this.change({ columns: toggleColumn(this.current().columns, row.id) }, cx);
-    return h_flex()
-      .id(`${id}-col-${row.id}`)
-      .h(MENU_ROW_H)
-      .px(9)
-      .gap(9)
-      .items_center()
-      .rounded(6)
-      .text_size(12)
-      .text_color(row.shown ? t.foreground : t.muted)
-      .when(lifted, (el) => el.bg(t.hover))
-      .when(!row.fixed, (el) =>
-        el
-          .cursor_pointer()
-          .tab_index(0)
-          .hover((style) => style.bg(t.hover))
-          .focus((style) => style.bg(t.hover))
-          .on_key_down(pressOnKey(toggle))
-          .on_mouse_down("left", (event, cx) => this.pressColumn(row, shownIndex, event, cx)),
-      )
-      .child(this.tick(t, row.shown))
-      .child(div().flex_1().min_w(0).truncate().child(row.label))
-      .when(row.fixed, (el) => el.child(div().flex_none().text_size(11).text_color(t.dim).child("always")))
-      .when(row.shown && !row.fixed, (el) => el.child(div().flex_none().text_size(11).text_color(t.dim).child("⋮⋮")));
+    return MenuItem(`${id}-col-${row.id}`, {
+      label: row.label,
+      checked: row.shown,
+      tone: row.shown ? undefined : "muted",
+      hint: row.fixed ? "always" : row.shown ? "⋮⋮" : undefined,
+      lit: lifted,
+      // A click ticks on release (dropColumn), so only Enter or Space ticks here.
+      onPress: row.fixed
+        ? undefined
+        : (cx, { keyboard }) => {
+            if (keyboard) this.change({ columns: toggleColumn(this.current().columns, row.id) }, cx);
+          },
+      onMouseDown: row.fixed ? undefined : (event, cx) => this.pressColumn(row, shownIndex, event, cx),
+    });
   }
 
   /**
@@ -668,7 +552,7 @@ export class TableView {
           return this.cellBox(column)
             .id(`${id}-head-${column}`)
             .rounded(5)
-            .text_size(11.5)
+            .text_size(TYPE.small)
             .font_semibold()
             .text_color(on ? t.foreground : t.muted)
             .cursor_pointer()
@@ -687,7 +571,7 @@ export class TableView {
                 div()
                   .flex_none()
                   .text_color(t.accent)
-                  .child(sort.dir === "desc" ? "▼" : "▲"),
+                  .child(sort.dir === "desc" ? CARET.desc : CARET.asc),
               ),
             );
         }),
@@ -796,14 +680,14 @@ export class TableView {
         return box
           .gap(0)
           .children(faces)
-          .when(more > 0, (el) => el.child(div().pl(4).text_size(11).text_color(t.dim).child(`+${more}`)));
+          .when(more > 0, (el) => el.child(div().pl(4).text_size(TYPE.small).text_color(t.dim).child(`+${more}`)));
       }
       case "labels":
         return row.labels.length
           ? box
               .id(`${id}-${row.key}-labels`)
               .tooltip(row.labels.join(", "))
-              .children(row.labels.map((label) => LabelPill(t, label)))
+              .children(row.labels.map((label) => Chip(label)))
           : box;
       case "milestone":
         return box.child(row.milestone ? CellText(row.milestone, t.muted) : Dash(t));
@@ -842,7 +726,7 @@ export class TableView {
       .flex_none()
       .border_b_1()
       .border_color(`${t.border}80`)
-      .text_size(12)
+      .text_size(TYPE.body)
       .when(hovered, (el) => el.bg(t.hover))
       .on_hover((over, cx) => {
         if (over) this.hovered = row.key;
@@ -871,21 +755,18 @@ export class TableView {
       .id(`${id}-footer`)
       .gap(5)
       .items_center()
-      .text_size(11.5)
+      .text_size(TYPE.small)
       .text_color(t.dim)
       .child(footerWords(rows, tableTotal(data)))
       .when(Boolean(url), (el) =>
         el.child("·").child(
-          div()
-            .id(`${id}-open-github`)
-            .text_color(t.accent)
-            .cursor_pointer()
-            .hover((style) => style.underline())
-            .on_click((_event, cx) => {
-              cx.stop_propagation();
-              openUrl(url);
-            })
-            .child("Open on GitHub"),
+          Button(`${id}-open-github`, {
+            label: "Open on GitHub",
+            variant: "text",
+            size: "sm",
+            color: t.accent,
+            onPress: () => openUrl(url),
+          }),
         ),
       );
   }

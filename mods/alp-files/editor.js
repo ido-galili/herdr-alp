@@ -16,6 +16,8 @@ export const EDITORS = (globalThis[Symbol.for("alp-files.editors")] ??= new Map(
 export const OPEN_KEY = "alp-files.open";
 // Alp: the key Alp's Settings bumps after saving the settings file.
 const SETTINGS_STAMP_KEY = "alp.settingsStamp";
+/** The ✕ on the editor's top line and on its documents' chips: alp-pane-agent's close, one file for the drawing. */
+const CLOSE_ICON = "mods/alp-pane-agent/close.svg";
 // Alp: auto save as last read from the settings file, shared by every editor pane in this VM.
 // `stamp` is the settings stamp it was read at (undefined: not read yet).
 const AUTO = (globalThis[Symbol.for("alp-files.autosave")] ??= { mode: "off", delay: 1000, stamp: undefined });
@@ -190,7 +192,7 @@ const boxButton = (id, label, kind, t, onClick) =>
     .flex()
     .flex_none()
     .items_center()
-    .rounded(6)
+    .rounded(7)
     .cursor_pointer()
     .text_size(12)
     .when(kind === "filled", (el) =>
@@ -832,19 +834,24 @@ export class EditorPane {
   }
 
   /**
-   * A small icon button.
+   * A small close button: by default Alp's small icon button (mods/alp/ui.js `Button` with
+   * `variant: "icon", size: "sm"`), a 24 px square with a 13 px ✕, radius 7.
    * @param {any} t the theme
    * @param {string} id element id
    * @param {string} tip its tooltip
    * @param {(cx: any) => void} onClick runs on click
+   * @param {number} [size] its side: 20 inside a document's chip
    * @returns {any} the button
    */
-  closeButton(t, id, tip, onClick) {
+  closeButton(t, id, tip, onClick, size = 24) {
     return div()
       .id(id)
-      .p(3)
+      .size(size)
+      .flex()
       .flex_none()
-      .rounded(5)
+      .items_center()
+      .justify_center()
+      .rounded(size >= 24 ? 7 : 5)
       .cursor_pointer()
       .text_color(t.dim)
       .tooltip(tip)
@@ -853,7 +860,7 @@ export class EditorPane {
         cx.stop_propagation();
         onClick(cx);
       })
-      .child(svg("mods/alp-files/close.svg").size(14));
+      .child(svg(CLOSE_ICON).size(13));
   }
 
   /**
@@ -940,7 +947,7 @@ export class EditorPane {
             .flex()
             .flex_none()
             .items_center()
-            .rounded(6)
+            .rounded(7)
             .text_size(12)
             .tooltip("Ctrl+S")
             .when(canSave, (e) =>
@@ -1010,7 +1017,7 @@ export class EditorPane {
                   .child("●"),
               ),
             )
-            .child(this.closeButton(t, `files-chip-x-${i}`, "Close", (cx) => this.requestClose(d, cx))),
+            .child(this.closeButton(t, `files-chip-x-${i}`, "Close", (cx) => this.requestClose(d, cx), 20)),
         ),
       );
   }

@@ -243,7 +243,7 @@ export default class Agents extends View {
       .w_full()
       .p(5)
       .bg(t.popover)
-      .text_size(12.8)
+      .text_size(13)
       .child(div().px(8).pt(4).pb(6).text_size(11.5).text_color(t.dim).child("Show agents"))
       .children(
         SORTS.map((s) =>
@@ -781,12 +781,12 @@ export default class Agents extends View {
             .child(
               h_flex()
                 .id("ag-sort")
-                .h(22)
-                .px(6)
-                .mr(-6)
+                .h(24)
+                .px(8)
+                .mr(-8)
                 .gap(4)
                 .items_center()
-                .rounded(6)
+                .rounded(7)
                 .text_size(11.5)
                 .text_color(t.muted)
                 .hover((s) => s.bg(t.hover).text_color(t.foreground))

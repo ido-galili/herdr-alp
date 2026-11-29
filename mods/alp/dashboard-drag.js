@@ -5,12 +5,16 @@
 // positions, `on_size_change`) by the app's zoom before passing them in.
 
 import { COLUMNS, move, pack, readingOrder, resize, settle } from "./dashboard-grid.js";
+import { GRID } from "./widget-layout.js";
 
-/** A grid row's height and the gap between cells, in pixels. */
-export const ROW = 66;
-export const GAP = 10;
+/** A grid row's height and the gap between cells, in pixels (widget-layout.js `GRID`). */
+export const ROW = GRID.rowPx;
+export const GAP = GRID.gapPx;
 
-/** The tab's width (window pixels, as main.js's WIDE) from which the grid has 4 columns. */
+/**
+ * The tab's width from which the grid has 4 columns, in unzoomed pixels: compare ui.js
+ * `unzoomed(width)` with it, as main.js does with the header's breakpoints.
+ */
 export const WIDE_PX = 1000;
 
 /** A press that moves less than this (window pixels) is a click, not a drag, as on the Herds map. */
