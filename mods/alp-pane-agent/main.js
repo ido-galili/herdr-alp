@@ -191,35 +191,42 @@ export default class Pane extends View {
   }
 
   /**
-   * The agent's status, right after the name: "Needs you", a spinner with "working", or a check.
+   * The agent's status, right after the name, and still: a "Needs you" pill, a "Working" pill
+   * with the still ring, or a tile with a check (done) or a hollow ring (idle). Nothing here
+   * moves, so a working agent costs no redraws.
    * @param {Record<string, string>} t The theme.
    * @param {string | null} st The status.
-   * @returns {object | null} The status element, or null when idle or unknown.
+   * @returns {object | null} The status element, or null when there is none.
    */
   status(t, st) {
-    if (st === "blocked")
-      return div()
+    const pill = (color) =>
+      h_flex()
         .flex_none()
+        .gap(4)
         .px(6)
         .h(18)
-        .flex()
         .items_center()
         .rounded(5)
-        .bg(t.blocked + "26")
+        .bg(color + "26")
         .text_size(11.5)
         .font_semibold()
-        .text_color(t.blocked)
-        .child("Needs you");
+        .text_color(color);
+    const tile = (color, fill) =>
+      div().size(16).flex_none().rounded(4).bg(fill).flex().items_center().justify_center().text_color(color);
+    if (st === "blocked") return pill(t.blocked).child("Needs you");
     if (st === "working")
-      return h_flex()
-        .flex_none()
-        .gap(5)
-        .items_center()
-        .text_size(11.5)
-        .text_color(t.working)
-        .child(svg("mods/workspace-chrome/spinner.svg").size(12).flex_none().text_color(t.working).spin(900))
-        .child("working");
-    if (st === "done") return svg("mods/workspace-chrome/check.svg").size(13).flex_none().text_color(t.done);
+      return pill(t.working).child(svg("mods/workspace-chrome/spinner.svg").size(10).flex_none()).child("Working");
+    if (st === "done") return tile(t.done, t.done + "26").child(svg("mods/workspace-chrome/check.svg").size(10));
+    if (st === "idle") {
+      const idle = t.idle ?? t.dim;
+      return tile(idle, idle + "33").child(
+        div()
+          .size(8)
+          .rounded_full()
+          .border(1.5)
+          .border_color(t.muted ?? idle),
+      );
+    }
     return null;
   }
 

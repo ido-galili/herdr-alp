@@ -19,13 +19,14 @@ Left to right:
   - **Runs panel**, 280px (140–720), hidden at first, between the body and the status bar: a 34px bar, then the selected run's terminal beside a 220px Runs list (see Runs, below).
   - **Status bar**, 28px: `alp-status`, the shipped `workspace-status` with a Runs button after the commands hint, at the right end.
 - **Basecamp**, the one right dock, 360px (300–900), hidden at first, the root row's last child, on `chrome`: a 42px tab strip (`alp-basecamp`) over a stack of Files, Changes, Today and Run (see Basecamp, below).
+- **Status tiles**: every agent status is a still 16px tile (4px radius), the status's colour on that colour at 15% opacity: `working` with Herdr's `spinner.svg` ring, stopped; `blocked` with a bold "!"; `done` with a check; idle in `dim` at 20% with a hollow 8px ring. The sidebar rows and their sub-agents, the folded rail (12px, on a ring of the row's background), the tabs and the "+N" list, and Herds all draw them. Nothing turns: an animation redraws the whole window about 30 times a second for as long as an agent works.
 - Theme: Dracula, shipped as the layout's own theme `themes/alp.json` (background `#282a36`, chrome `#21222c`, border `#44475a`, hover `#343746`, muted `#bfbfd0`, dim `#8b95c9`, accent `#bd93f9`, working `#f1fa8c`, warning `#ffb86c`, blocked `#ff5555`, done `#50fa7b`) and set as the root's `theme`. Every color below is a theme name, so another theme from the picker restyles it all. One meaning per color: `working` (yellow) is working or running only, `warning` (orange) marks warnings (usage and context over 70%, stale data, unsaved edits, unassigned, close deadlines, changed on disk); mods fall back to `#ffb86c` when a theme has no `warning`. No text under 11.5px but glyphs in tiny fixed boxes.
 - Window: `canvas` background, no title bar (traffic lights at 12,16), 1px `border` dividers, terminal padding 14×12.
 
 **Pane header**, 30px, always shown, at the top of each card, 12px text on `background` with a 1px `border` bottom line. Left to right:
 
 1. The program's icon (14px; tinted `dim` when the program table marks it tintable); its tooltip names the program (`Claude Code`, the shell). A program with no icon shows its name instead (medium weight, `foreground`, truncated at 260px), so the header never starts blank.
-2. Status, right after the icon: a `Needs you` chip (semibold, `blocked` text on `blocked` at 15% opacity) when blocked; a 12px spinner and "working" in `working` color while working; a 13px `done` check when done; nothing when idle.
+2. Status, right after the icon: a `Needs you` chip (semibold, `blocked` text on `blocked` at 15% opacity) when blocked; the same chip in `working` with the still ring and "Working" while working; the done or idle status tile otherwise.
 3. One muted line in `dim`, taking the free space: `folder · [branch icon] branch`, or in a linked git worktree the worktree first, `[worktree icon] <worktree> · [branch icon] branch` (the folder shows after it only when it is a subfolder). Outside git, just the folder. A narrow pane cuts the folder and branch first and the worktree's name only after them. Tooltip: the full path, plus "Linked worktree of <repo>".
 4. Chips (18px high, 5px radius, `hover` fill, 11.5px text), only for an agent that reports status: the model and reasoning effort in one chip in `foreground` (`claude-opus-5-5` + `high` → `Opus 5.5 · high`); the context fill as "context" in `muted`, a 44×5px bar and the percentage, colored `accent`, `warning` from 70%, `blocked` from 90%.
 5. Only while the header is hovered or the pane focused, four 14px icon buttons in `dim` (hover: `hover` fill, `foreground`): split right, split down, zoom/unzoom, then a 1px divider and close.
@@ -34,10 +35,10 @@ An Alp page that is its tab's only pane (a `tab.new` copy) gets no header: the s
 
 ## How it behaves
 
-- **working**: spinner turning once every 900ms in the pane header, with "working"; the agents list and tabs show their own state.
+- **working**: a `Working` chip with the still ring in the header; the agents list and tabs show the working tile.
 - **blocked**: `Needs you` chip in the header.
-- **done**: a small `done`-colored check.
-- **idle**: no status mark.
+- **done**: the done tile.
+- **idle**: the idle tile.
 - Clicking a pane header focuses that pane. The four buttons split it right or down, zoom/unzoom it, or close it; their clicks don't also focus.
 - The chips follow the agent live: a `/model` or `/effort` change shows on the next prompt, the context bar after each answer. After `/clear` the context bar disappears until the next answer; when the agent exits, all its chips disappear.
 - If something else runs in the terminal later, stale chips stay hidden: they show only when the status file's `agent` matches the program in the pane.
@@ -49,7 +50,7 @@ An Alp page that is its tab's only pane (a `tab.new` copy) gets no header: the s
 - **Shipped mods used**: `changes`. Cloned with Alp's changes: `alp-chrome` from `workspace-chrome` (brand, and footer with `props: { footer: true }`), `alp-spaces` from `spaces`, `alp-agents` from `agents`. Art borrowed from `workspace-chrome`: `clock.svg`, `spinner.svg`, `check.svg`, `branch.svg`.
 - **`mods/alp-tabs`**, cloned from the shipped `tabs` (0.1.16) with `mod.clone`, which rewrote its own art paths. Added, marked at the top of `main.js`:
   - First, before the tabs: a pinned Alp tab, drawn like a tab (`dashboard.svg` at 14px, then "Alp"), raised while `work-stack` shows `alp-view`, then a 1px line. A click runs `layout.select {stack: "work-stack", child: "alp-view"}`, or `work-body` when it already shows (tooltip "Show Alp" or "Back to the terminals"). While it shows, the space's tabs are greyed. Clicking a tab selects `work-body` on that tab, and so does any change of the active space or tab (a key, + or a tab Alp opens), so that tab shows.
-  - The space's tabs shrink evenly to a minimum width (48px of name, at most 170), then "+N" lists the rest (a red "!" on it when one needs you). A tab that needs you shows a red "!", a done one a green check, a zoomed one an expand icon (tooltip "Zoomed: one pane fills this tab. Click to show all panes."; a click unzooms). The active tab has a ⋯, the same menu as a right-click: Rename, Show all panes (when zoomed), Move left, Move right, New tab, then Put away (`tab.settle`, its tooltip saying what that does) and Close; the pointer and the arrow keys move one highlight, Enter and Esc work in it.
+  - The space's tabs shrink evenly to a minimum width (48px of name, at most 170), then "+N" lists the rest (the "!" tile on it when one needs you). A tab with an agent shows its status tile (working, "!", done or idle; a plain shell has none), a zoomed one an expand icon (tooltip "Zoomed: one pane fills this tab. Click to show all panes."; a click unzooms). The active tab has a ⋯, the same menu as a right-click: Rename, Show all panes (when zoomed), Move left, Move right, New tab, then Put away (`tab.settle`, its tooltip saying what that does) and Close; the pointer and the arrow keys move one highlight, Enter and Esc work in it.
   - After + and a 1px × 16px `border` line (5px each side), icon buttons, each a 26px square with a 15px Lucide icon (copied into `mods/alp-tabs/`): `muted` on `chrome` while off, `foreground` on `selected` while on, `foreground` on `hover` under the pointer. The shipped labelled Files and Changes pills are gone: Files and Changes are tabs of the dock.
   - Alp (`dashboard.svg`, layout-dashboard), only when the layout has no `work-stack` with `alp-view`, in place of the pinned tab: a click goes to the tab of the space's Alp pane (`panes()` with `mod: "alp"`) or runs `tab.new {mod: "alp", name: "Alp"}`. On while that tab shows. Tooltip "Open Alp" or "Go to Alp". The Alp tab itself shows the same icon at 14px before its name (`foreground` while active, `muted` otherwise).
   - Basecamp (`panel-right.svg`), last, only when the layout has a `basecamp` node: on while the dock shows; it shows the dock on the tab it last showed, or hides it. Its tooltip names the dock's tabs with their counts: "Show Basecamp: Files, Changes (2 changed), Today (1 open) and Run (1 running)", counting changed files (the read-only `git status` the Changes tab runs, at most every 10 s, also shared as `alp.changedFiles` for the dock's strip and drawn as an `accent` badge on the icon), open Today items (from `~/.local/state/alp/focus.json`, again whenever `shared("alp.focusStamp")` changes) and running runs (a live terminal with an `alp.run` label and no `alp.run.exit`).
@@ -604,8 +605,7 @@ in `alp-view`, shown from the pinned tab; it also opens as a tab with
     layout, and last full tab. A key row under it explains the marks, with Hide key. With no
     herds, Cards alone and no Map controls.
     - One session card in both views, 210×54 at 100%: a 3px stripe down the left edge in the
-      space's color; the status mark (a spinner while working, a dot when done), the name, then
-      `Needs you` or "idle", a "bg" tag for a background session and the crook for a herdsman;
+      space's color; the status tile (working, "!", done or idle), the name, then a "bg" tag for a background session and the crook for a herdsman;
       below, the space and the branch (Herdr's `workspace-chrome/branch.svg`; the pane's live
       `branch`). Hovering a session lights it wherever it shows. A click opens its tab.
     - The Map: each herd as a tree you can pan, zoom and rearrange, like a flow editor. Its
@@ -793,7 +793,7 @@ in `alp-view`, shown from the pinned tab; it also opens as a tab with
 - **Run tab:** a filter, + (add a run) and reload, the workspace name with an Output button
   (lit while the runs panel shows; it shows or hides it), then a heading per `section`, in the
   config's own case (Launch, Tasks and Runs first). A row: the session mark (`●` `working`, `✓`
-  `done`, `✗` `blocked`), the name, *just me* or *me everywhere* in `dim` for runs from your
+  `done`, `✗` `blocked`), the name, _just me_ or _me everywhere_ in `dim` for runs from your
   local or your own file, and a play button (a spinner while starting); while it runs, "running"
   in `working` and a red stop square in place of play (Ctrl-C, then terminate on a second press
   within 4 s). A click on a row with a session selects it. Runs that can't run fold under "N

@@ -142,6 +142,40 @@ export function Chip(text, { color, fill, tooltip, id } = {}) {
   return tooltip && id ? chip.id(id).tooltip(tooltip) : chip;
 }
 
+/**
+ * A status as a small still tile: the status's colour on a tint of it, with a ring (working),
+ * "!" (Needs you), a check (done) or a hollow ring (idle). Nothing in it moves, so a working
+ * agent costs no redraws. The same tile is drawn by alp-agents, alp-tabs and alp-pane-agent.
+ * @param {Record<string, string>} t The theme.
+ * @param {string | null} status working, blocked, done or idle.
+ * @param {number} [size] The tile's side, in pixels.
+ * @returns {object | null} The tile, or null for no status.
+ */
+export function StatusTile(t, status, size = 16) {
+  const glyph = Math.round(size * 0.62);
+  const tile = (color, fill) =>
+    div().size(size).flex_none().rounded(4).bg(fill).flex().items_center().justify_center().text_color(color);
+  if (status === "working")
+    return tile(t.working, `${t.working}26`).child(svg("mods/workspace-chrome/spinner.svg").size(glyph));
+  if (status === "blocked")
+    return tile(t.blocked, `${t.blocked}26`)
+      .text_size(Math.round(size * 0.66))
+      .font_bold()
+      .child("!");
+  if (status === "done") return tile(t.done, `${t.done}26`).child(svg("mods/workspace-chrome/check.svg").size(glyph));
+  if (status === "idle") {
+    const idle = t.idle ?? t.dim;
+    return tile(idle, `${idle}33`).child(
+      div()
+        .size(Math.round(size / 2))
+        .rounded_full()
+        .border(1.5)
+        .border_color(t.muted ?? idle),
+    );
+  }
+  return null;
+}
+
 /** The `Needs you` chip, as the pane header shows a blocked agent. */
 export const NeedsYou = (text = "Needs you") => {
   const t = theme();
@@ -267,6 +301,8 @@ export function LinkLabel(icon, text, size = 12) {
 
 /** Icons this mod draws: its own, Herdr's shipped pin and close, and the Claude program icon. */
 export const ICONS = {
+  // Alp's llama: a colour picture, drawn with image(), never tinted.
+  llama: "mods/alp/alp.png",
   github: "mods/alp/github.svg",
   folder: "mods/alp/folder.svg",
   zoomIn: "mods/alp/zoom-in.svg",
