@@ -37,6 +37,7 @@ const {
   savedFilterId,
   sourceOf,
   usedBy,
+  withSourceOf,
 } = await import("../mods/alp/filters.js");
 const { ALL_REPOS, OVERVIEW, defaultLayout, layoutFor, presetFilter, presetWidget, widgetName } =
   await import("../mods/alp/widget-schema.js");
@@ -426,6 +427,16 @@ test("sourceOf resolves a filter to the inline source, and says when it can't", 
   const inline = { type: "count", source: { kind: "search", query: "is:pr" } };
   assert.equal(sourceOf(inline, []), inline.source);
   assert.equal(sourceOf({ type: "count" }, []), undefined);
+  // withSourceOf: a copy with the source resolved, or the widget itself.
+  const widget = { id: "w", type: "issueList", name: "Mine", source: { filter: "f3k9" } };
+  const resolved = withSourceOf(widget, [ESCALATIONS]);
+  assert.notEqual(resolved, widget);
+  assert.deepEqual(resolved, { ...widget, source: sourceOf(widget, [ESCALATIONS]) });
+  assert.deepEqual(widget.source, { filter: "f3k9" }, "the widget is not changed");
+  assert.equal(withSourceOf(inline, []), inline);
+  const board = { type: "issueList", source: { kind: "board", filter: "f3k9" } };
+  assert.equal(withSourceOf(board, [ESCALATIONS]), board);
+  assert.equal(withSourceOf(widget, []).source.missing, "filter");
 });
 
 test("an inline board filter whose text is a filter's id is no saved filter", () => {

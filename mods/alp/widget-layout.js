@@ -5,6 +5,7 @@
 // widgets.js draws what this works out, and `node --test` runs it.
 
 import { boardTerm } from "./board-terms.js";
+import { withSourceOf } from "./filters.js";
 import { tokenize } from "./search-terms.js";
 import { TILE, TILE_ROWS_MAX, tileHeightFor } from "./tile-layout.js";
 import { DEFAULT_FEATURE_TYPES, DEFAULT_PRIORITIES, guessRoles } from "./defaults.js";
@@ -207,12 +208,15 @@ export function prRows(data, show) {
 
 /**
  * The workspace a widget's board or milestone source reads: the one it names, else the shown one.
+ * A widget on a saved filter reads the filter's (its board's workspace, or its Where).
  * @param {object} widget The widget.
- * @param {{ config?: object, workspace?: object | null }} context The settings and the shown workspace.
+ * @param {{ config?: object, workspace?: object | null }} context The settings (with the saved
+ *   filters) and the shown workspace.
  * @returns {object | null} The workspace, or null.
  */
 export function sourceWorkspace(widget, context) {
-  const name = widget.source?.workspace ?? widget.source?.where?.workspace;
+  const source = withSourceOf(widget, context.config?.filters).source;
+  const name = source?.workspace ?? source?.where?.workspace;
   if (name) return context.config?.workspaces?.find((ws) => ws.name === name) ?? null;
   return context.workspace ?? null;
 }
@@ -233,22 +237,25 @@ export function oneMilestone(text) {
  * The repository a widget's rows leave their repository chip out for: the one they are all in when
  * the scope says so (a search with one `repo:` term, or the account's one picked repository on All
  * repos), else the workspace's own (a board's workspace, the one a search's Where names, or the
- * shown one).
+ * shown one). A widget on a saved filter reads the filter's search and Where.
  * @param {object} widget The widget.
  * @param {object | undefined} data The source's data: `{ query }` or a board's `{ items, filter }`.
- * @param {{ config?: object, workspace?: object | null }} [context] The settings and the shown workspace.
+ * @param {{ config?: object, workspace?: object | null }} [context] The settings (with the saved
+ *   filters) and the shown workspace.
  * @returns {string | null} The repository, `owner/name`, or null when the rows may be in several.
  */
 export function scopeRepo(widget, data, context = {}) {
-  if (Array.isArray(data?.items) || widget.source?.kind === "board") {
-    return sourceWorkspace(widget, context)?.repo ?? null;
+  const resolved = withSourceOf(widget, context.config?.filters);
+  const source = resolved.source;
+  if (Array.isArray(data?.items) || source?.kind === "board") {
+    return sourceWorkspace(resolved, context)?.repo ?? null;
   }
-  const repos = tokenize(data?.query ?? widget.source?.query ?? "")
+  const repos = tokenize(data?.query ?? source?.query ?? "")
     .filter((token) => /^repo:[^,]+$/i.test(token))
     .map((token) => token.slice("repo:".length));
   if (repos.length) return repos.length === 1 ? repos[0] : null;
-  const where = widget.source?.where;
-  if (where && typeof where === "object") return sourceWorkspace(widget, context)?.repo ?? null;
+  const where = source?.where;
+  if (where && typeof where === "object") return sourceWorkspace(resolved, context)?.repo ?? null;
   if (context.workspace) return context.workspace.repo ?? null;
   const account = context.config?.account;
   const picked = Array.isArray(account?.repos)
@@ -273,17 +280,20 @@ export function issueFields(show) {
 
 /**
  * What an Issue list's rows draw: their chips (`issueFields`), the repository they leave out
- * (`scopeRepo`), and whether the filter keeps one milestone (`oneMilestone`).
+ * (`scopeRepo`), and whether the filter keeps one milestone (`oneMilestone`). A widget on a saved
+ * filter reads the filter's search or board filter.
  * @param {object} widget The widget.
  * @param {object | undefined} data The source's data.
- * @param {{ config?: object, workspace?: object | null }} [context] The settings and the shown workspace.
+ * @param {{ config?: object, workspace?: object | null }} [context] The settings (with the saved
+ *   filters) and the shown workspace.
  * @returns {{ compact: string[], spread: string[], homeRepo: string | null, oneMilestone: boolean }}
  */
 export function issueRowFields(widget, data, context = {}) {
+  const source = withSourceOf(widget, context.config?.filters).source;
   return {
     ...issueFields(showOf(widget)),
     homeRepo: scopeRepo(widget, data, context),
-    oneMilestone: oneMilestone(data?.filter ?? data?.query ?? widget.source?.filter ?? widget.source?.query),
+    oneMilestone: oneMilestone(data?.filter ?? data?.query ?? source?.filter ?? source?.query),
   };
 }
 

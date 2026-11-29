@@ -26,6 +26,7 @@ const {
   fitLines,
   issueGroups,
   issueKeeps,
+  issueRowFields,
   linesHeight,
   listLayout,
   longestInStatus,
@@ -40,6 +41,7 @@ const {
   rowChips,
   rowsForBody,
   scopeRepo,
+  sourceWorkspace,
   statValues,
   tileLines,
   todaySections,
@@ -430,6 +432,32 @@ describe("issue lists", () => {
     assert.equal(oneMilestone("milestone:v2.4,v2.5"), false);
     assert.equal(oneMilestone("-milestone:v2.4"), false);
     assert.equal(oneMilestone(undefined), false);
+  });
+
+  it("read a saved filter's Where, board and search for a widget on it", () => {
+    const filters = [
+      { id: "fcore", name: "Core bugs", returns: "issues", query: "is:issue is:open", where: { workspace: "Core" } },
+      { id: "fweb", name: "Web v2.4", returns: "items", board: { filter: "milestone:v2.4", workspace: "Website" } },
+    ];
+    const config = { ...CONFIG, filters };
+    const onCore = { type: "issueList", source: { filter: "fcore" } };
+    const onWeb = { type: "issueList", source: { filter: "fweb" } };
+    assert.equal(sourceWorkspace(onCore, { config }), CORE);
+    assert.equal(scopeRepo(onCore, {}, { config }), "acme/core");
+    // The filter's board is Website's, whichever workspace is shown.
+    assert.equal(sourceWorkspace(onWeb, { config, workspace: CORE }), WEB);
+    assert.equal(scopeRepo(onWeb, { items: [] }, { config, workspace: CORE }), "acme/web");
+    const fields = issueRowFields(onWeb, { items: [] }, { config, workspace: CORE });
+    assert.equal(fields.homeRepo, "acme/web");
+    assert.equal(fields.oneMilestone, true, "the board filter keeps one milestone");
+    assert.equal(issueRowFields(onCore, {}, { config }).oneMilestone, false);
+    // A filter that is gone reads as no source: the shown workspace.
+    const gone = { type: "issueList", source: { filter: "nope" } };
+    assert.equal(sourceWorkspace(gone, { config, workspace: CORE }), CORE);
+    // An inline board filter whose text is a filter's id is the Board's text, not that filter.
+    const inline = { type: "issueList", source: { kind: "board", filter: "fweb" } };
+    assert.equal(sourceWorkspace(inline, { config, workspace: CORE }), CORE);
+    assert.equal(issueRowFields(inline, { items: [] }, { config, workspace: CORE }).homeRepo, "acme/core");
   });
 
   it("put the last error's line over the rows they kept", () => {

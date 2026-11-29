@@ -614,6 +614,20 @@ export function sourceOf(widgetOrView, stored) {
 }
 
 /**
+ * A widget or a view with its source as `sourceOf` resolves it, for code that reads the source's
+ * fields (`kind`, `query`, `where`, `workspace`, a board's `filter`): on a saved filter, a copy
+ * whose source is the filter's inline source (or why it can't be used); any other as it is.
+ * @template T
+ * @param {T} widgetOrView A widget, a Table or Board view, or a `tableWidget`.
+ * @param {object[] | null | undefined} stored The stored list (`config.filters`).
+ * @returns {T} The widget or view itself, or a copy with its source resolved.
+ */
+export function withSourceOf(widgetOrView, stored) {
+  if (!savedFilterId(widgetOrView?.source)) return widgetOrView;
+  return { ...widgetOrView, source: sourceOf(widgetOrView, stored) };
+}
+
+/**
  * Whether a search reads pull requests: it says `is:pr` or `type:pr`.
  * @param {string} query The search.
  * @returns {boolean}
