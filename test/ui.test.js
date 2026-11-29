@@ -1,9 +1,9 @@
-// Tests for the pure parts of mods/alp/ui.js: the colour sums behind chip contrast. Run with
-// `node --test test/`.
+// Tests for the pure parts of mods/alp/ui.js: the colour sums behind chip contrast and
+// `unzoomed`. Run with `node --test test/`.
 //
 // ui.js draws with "gpui-kit", "gpui-base" and "herdr", which only exist inside Herdr: a resolve
 // hook answers each with a stub first. Nothing in ui.js draws while it loads, so stubs that
-// return nothing are enough.
+// return nothing are enough; `settings()` reads a zoom the tests set.
 
 import assert from "node:assert/strict";
 import { registerHooks } from "node:module";
@@ -107,5 +107,22 @@ describe("colour sums", () => {
     const light = ui.readableOn("#999999", "#ffffff");
     assert.ok(ui.luminance(light) < ui.luminance("#999999"));
     assert.ok(ui.contrastRatio(light, "#ffffff") >= 4.5);
+  });
+});
+
+describe("unzoomed", () => {
+  it("divides window pixels by the zoom it is given", () => {
+    assert.equal(ui.unzoomed(1200, 1.2), 1000);
+    assert.equal(ui.unzoomed(800, 0.8), 1000);
+    assert.equal(ui.unzoomed(500, 1), 500);
+  });
+
+  it("reads Herdr's zoom when given none, and takes a missing zoom as 1", () => {
+    globalThis.__alpZoom = 1.25;
+    assert.equal(ui.unzoomed(1250), 1000);
+    globalThis.__alpZoom = undefined;
+    assert.equal(ui.unzoomed(640), 640);
+    assert.equal(ui.unzoomed(640, 0), 640);
+    assert.equal(ui.unzoomed(640, "1.6"), 400);
   });
 });

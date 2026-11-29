@@ -11,16 +11,35 @@ import { TILE, TILE_ROWS_MAX, tileHeightFor } from "./tile-layout.js";
 import { DEFAULT_FEATURE_TYPES, DEFAULT_PRIORITIES, guessRoles } from "./defaults.js";
 import { TYPES, showOf } from "./widget-schema.js";
 
-/** A grid row's height and the gap between rows and columns, in pixels (DashRules). */
+/**
+ * A grid row's height and the gap between rows and columns, in pixels (DashRules). The one place
+ * these two numbers are written: tile-layout.js and dashboard-drag.js read them from here.
+ */
 export const GRID = { rowPx: 66, gapPx: 10 };
 
 /**
  * A widget's frame: its padding, its header's height and the gap under the header, in pixels.
- * A number widget (a tile, tile-layout.js) has its own, tighter padding. `chrome` is the width of
- * the edit chrome (grip, size badge, gear, ×) the grid draws `pad` in from a widget's top right
- * corner in edit mode; the widget leaves that room empty then (`editRoom`).
+ * ui.js's Card shares `pad` and `headerGap`. A number widget (a tile, tile-layout.js) has its own,
+ * tighter padding. `chrome` is the width of the edit chrome (grip, size badge, gear, ×) the grid
+ * draws `pad` in from a widget's top right corner in edit mode; the widget leaves that room empty
+ * then (`editRoom`). The tile's padding is read when asked for, not when this module loads:
+ * tile-layout.js imports `GRID` from here, so whichever of the two loads first, neither reads the
+ * other's values before both have run.
  */
-export const FRAME = { pad: 12, header: 22, headerGap: 8, tilePadX: TILE.padX, tilePadY: TILE.padY, chrome: 104 };
+export const FRAME = {
+  pad: 12,
+  header: 22,
+  headerGap: 8,
+  chrome: 104,
+  /** @returns {number} A tile's side padding (tile-layout.js `TILE.padX`). */
+  get tilePadX() {
+    return TILE.padX;
+  },
+  /** @returns {number} A tile's top and bottom padding (tile-layout.js `TILE.padY`). */
+  get tilePadY() {
+    return TILE.padY;
+  },
+};
 
 /**
  * The room a widget's content leaves on its right in edit mode, so the edit chrome covers none

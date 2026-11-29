@@ -3,10 +3,21 @@
 
 import { div, image, svg } from "gpui-kit";
 import { h_flex, v_flex } from "gpui-base";
-import { exec, notify, run, spaces, theme } from "herdr";
+import { exec, notify, run, settings, spaces, theme } from "herdr";
 
 const DAY = 86400000;
 const SESSION_STATUS_LABELS = { working: "working", blocked: "needs you", done: "done", idle: "idle" };
+
+/**
+ * A size measured in window pixels (`on_size_change`, an event's position), in the unzoomed
+ * pixels elements are written in and breakpoints are given in. Every width Alp compares with a
+ * breakpoint (`WIDE_PX`, the header's) goes through this first, so they all agree at any zoom.
+ * @param {number} px Window pixels.
+ * @param {number | string} [zoom] The app's zoom: Herdr's `settings().zoom` when left out; a
+ *   missing or zero zoom counts as 1.
+ * @returns {number} Unzoomed pixels.
+ */
+export const unzoomed = (px, zoom = settings()?.zoom) => px / (Number(zoom) || 1);
 
 /** The Claude button's tooltip for a filled prompt. */
 export const claudeTooltip = (prompt) =>

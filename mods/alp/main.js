@@ -55,6 +55,7 @@ import {
 } from "./config.js";
 import { MODEL_VERSION, boardFilter, loadBoard, loadBoardView, loadPickStates } from "./data.js";
 import { COLUMNS, place, resize } from "./dashboard-grid.js";
+import { WIDE_PX as WIDE } from "./dashboard-drag.js";
 import { DashboardView, EditButton } from "./dashboard-view.js";
 import { FocusStore, pickId } from "./focus.js";
 import { FilterDialog, openFilterDialog } from "./filter-dialog.js";
@@ -159,16 +160,16 @@ import {
   filterTooltip,
   sessionName,
   tabIdsNamed,
+  unzoomed,
   warningColor,
 } from "./ui.js";
 
 const STALE_AFTER = 2 * 3600000;
 /** The pause after an agents folder changes before it is watched again: agents write often. */
 const AGENT_WATCH_PAUSE = 3000;
-const WIDE = 1000;
 /**
- * The header's room, in unzoomed pixels, from which it shows "Updated 3m ago ·" and New view's
- * label, and Settings' label (`header`); under each, that goes.
+ * The header's room, in unzoomed pixels (ui.js `unzoomed`, as `WIDE` is), from which it shows
+ * "Updated 3m ago ·" and New view's label, and Settings' label (`header`); under each, that goes.
  */
 const HEADER_FULL = 560;
 const HEADER_NO_WHEN = 440;
@@ -2940,7 +2941,7 @@ export default class AlpView extends View {
     // A narrow tab drops words before it cuts off a button: first "Updated 3m ago ·" (its
     // tooltip keeps it) and New view's label, then Settings' label. Views that don't fit go
     // into the bar's "⌄ N more".
-    const room = this.width / (Number(settings().zoom) || 1) - 36;
+    const room = unzoomed(this.width) - 36;
     const fit = { when: room >= HEADER_FULL, settingsLabel: room >= HEADER_NO_WHEN };
     const right = (fit.when ? 170 : 70) + (fit.settingsLabel ? 90 : 34);
     return (
@@ -3964,7 +3965,7 @@ export default class AlpView extends View {
     if (!edit) return null;
     const panel = this.editPanel(t, edit.draft);
     if (!panel) return null;
-    const over = this.width < WIDE;
+    const over = unzoomed(this.width) < WIDE;
     return (
       v_flex()
         .id("dash-pane")
@@ -4370,7 +4371,7 @@ export default class AlpView extends View {
     const editing = Boolean(this.shownEdit(view));
     const pane = editing ? this.editPane(t) : null;
     // The tab's own width picks the columns: the pane narrows the grid but doesn't reflow it.
-    const wide = this.width >= WIDE;
+    const wide = unzoomed(this.width) >= WIDE;
     // The Herds canvas in full tab hides the header too: the canvas takes the whole tab.
     const fullCanvas = layout === "herds" && this.herdsCanvas.full;
     const header = div()

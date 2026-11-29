@@ -48,7 +48,7 @@ import {
 } from "./dashboard-drag.js";
 import { FRAME } from "./widget-layout.js";
 import { TYPES } from "./widget-schema.js";
-import { ICONS, IconButton, TextButton, pressOnKey } from "./ui.js";
+import { ICONS, IconButton, TextButton, pressOnKey, unzoomed } from "./ui.js";
 
 /** The height of a widget's title row (widget-layout.js `FRAME.header`), where the chrome sits. */
 const TITLE_H = FRAME.header;
@@ -183,7 +183,8 @@ const KeepPress = (child) =>
  * - `title` (string), `subtitle` (string, optional): "Editing <title>" and a dim "· <subtitle>"
  *   in the edit bar, e.g. "Overview" and "Herdr core".
  * - `wide` (boolean, optional): whether the tab is wide (4 columns). Missing: the grid's own width
- *   from `on_size_change` against 1000 px. Pass main.js's `wide` so the Overview agrees with it.
+ *   from `on_size_change`, unzoomed, against `WIDE_PX`. Pass main.js's `wide` so the Overview
+ *   agrees with it.
  * - `id` (string, optional): the element ids' prefix, unique per dashboard shown. Default "dash".
  * - `hasSettings(widget)` (optional): whether it shows the gear (and ↵ opens settings).
  *   Default: every widget.
@@ -265,7 +266,7 @@ export class DashboardView {
    * @returns {boolean}
    */
   isWide() {
-    return typeof this.props.wide === "boolean" ? this.props.wide : this.width >= WIDE_PX;
+    return typeof this.props.wide === "boolean" ? this.props.wide : unzoomed(this.width) >= WIDE_PX;
   }
 
   /**
