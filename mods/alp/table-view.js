@@ -36,10 +36,11 @@ import {
 import {
   Button,
   CARET,
-  CONTROL,
+  CheckMark,
   Chip,
   Menu,
   MenuHeading,
+  MenuItem,
   MenuSeparator,
   Note,
   TYPE,
@@ -457,17 +458,12 @@ export class TableView {
       ? [
           MenuSeparator(),
           MenuHeading("FROM A BOARD ONLY"),
-          h_flex()
-            .id(`${id}-col-board-only`)
-            .min_h(CONTROL.field)
-            .px(8)
-            .gap(8)
-            .items_center()
-            .text_size(TYPE.body)
-            .text_color(t.dim)
-            .tooltip("Only a table whose rows come from a board has these")
-            .child(this.tick(t, false, true))
-            .child(boardOnly.map((each) => each.label).join(" · ")),
+          MenuItem(`${id}-col-board-only`, {
+            label: boardOnly.map((each) => each.label).join(" · "),
+            icon: CheckMark(t, false, { faded: true }),
+            disabled: true,
+            tooltip: "Only a table whose rows come from a board has these",
+          }),
         ]
       : [];
     return Menu(`${id}-columns-menu`, [MenuHeading("SHOW · DRAG TO REORDER"), ...items, ...boardRows], { width: 220 })
@@ -487,30 +483,6 @@ export class TableView {
   }
 
   /**
-   * A checkbox, ticked or not.
-   * @param {object} t The theme.
-   * @param {boolean} on Whether it is ticked.
-   * @param {boolean} [off] Drawn faded, for a row that can't be ticked.
-   * @returns {object}
-   */
-  tick(t, on, off = false) {
-    return div()
-      .flex_none()
-      .size(14)
-      .rounded(4)
-      .border_1()
-      .border_color(on ? t.accent : t.input)
-      .bg(on ? t.accent : t.background)
-      .when(off, (el) => el.opacity(0.4))
-      .flex()
-      .items_center()
-      .justify_center()
-      .text_size(10)
-      .text_color(t.accent_foreground ?? t.background)
-      .child(on ? "✓" : "");
-  }
-
-  /**
    * One row of the Columns menu: its tick and name ("always" by Title). A press ticks it on
    * release; a shown column's press that moves drags it.
    * @param {object} t The theme.
@@ -521,34 +493,20 @@ export class TableView {
    * @returns {object}
    */
   menuRow(t, id, row, shownIndex, lifted) {
-    /** Ticks or unticks the column, from the keyboard. */
-    const toggle = (cx) => this.change({ columns: toggleColumn(this.current().columns, row.id) }, cx);
-    return h_flex()
-      .id(`${id}-col-${row.id}`)
-      .flex_none()
-      .h(MENU_ROW_H)
-      .px(8)
-      .gap(8)
-      .items_center()
-      .rounded(5)
-      .text_size(TYPE.body)
-      .text_color(row.shown ? t.foreground : t.muted)
-      .when(lifted, (el) => el.bg(t.hover))
-      .when(!row.fixed, (el) =>
-        el
-          .cursor_pointer()
-          .tab_index(0)
-          .hover((style) => style.bg(t.hover))
-          .focus((style) => style.bg(t.hover))
-          .on_key_down(pressOnKey(toggle))
-          .on_mouse_down("left", (event, cx) => this.pressColumn(row, shownIndex, event, cx)),
-      )
-      .child(this.tick(t, row.shown))
-      .child(div().flex_1().min_w(0).truncate().child(row.label))
-      .when(row.fixed, (el) => el.child(div().flex_none().text_size(TYPE.small).text_color(t.dim).child("always")))
-      .when(row.shown && !row.fixed, (el) =>
-        el.child(div().flex_none().text_size(TYPE.small).text_color(t.dim).child("⋮⋮")),
-      );
+    return MenuItem(`${id}-col-${row.id}`, {
+      label: row.label,
+      checked: row.shown,
+      tone: row.shown ? undefined : "muted",
+      hint: row.fixed ? "always" : row.shown ? "⋮⋮" : undefined,
+      lit: lifted,
+      // A click ticks on release (dropColumn), so only Enter or Space ticks here.
+      onPress: row.fixed
+        ? undefined
+        : (cx, { keyboard }) => {
+            if (keyboard) this.change({ columns: toggleColumn(this.current().columns, row.id) }, cx);
+          },
+      onMouseDown: row.fixed ? undefined : (event, cx) => this.pressColumn(row, shownIndex, event, cx),
+    });
   }
 
   /**
