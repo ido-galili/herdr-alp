@@ -39,7 +39,8 @@ const PLAY_ICON = "mods/alp-runs/play.svg";
 const STOP_ICON = "mods/alp-runs/stop.svg";
 const OUTPUT_ICON = "mods/alp-runs/terminal.svg";
 const PLUS_ICON = "mods/workspace-chrome/plus.svg";
-const RELOAD_ICON = "mods/alp-runs/reload.svg";
+// Alp's reset-layout drawing (mods/alp): one file per drawing.
+const RELOAD_ICON = "mods/alp/reset-layout.svg";
 /** A second stop this soon after the first terminates the run instead of interrupting it. */
 const ESCALATE_MS = 4000;
 /** How many rows can take the keyboard on their ⋯ (focus handles are made once, in `init`). */

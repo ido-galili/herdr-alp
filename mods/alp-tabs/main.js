@@ -55,8 +55,9 @@ const DOCK_FIRST = "basecamp-daypack";
 // The changed-file count, shared with the dock's Changes tab.
 const CHANGED_KEY = "alp.changedFiles";
 const FOCUS_STAMP = "alp.focusStamp";
-const ZOOMED_ICON = "mods/alp-tabs/zoomed.svg";
-const UNZOOM_ICON = "mods/alp-tabs/unzoom.svg";
+// Alp's full-tab and exit-full-tab drawings (mods/alp): one file per drawing.
+const ZOOMED_ICON = "mods/alp/full-tab.svg";
+const UNZOOM_ICON = "mods/alp/exit-full-tab.svg";
 const DONE_ICON = "mods/alp-tabs/done.svg";
 const MORE_ICON = "mods/alp-tabs/more.svg";
 const ZOOMED_TIP = "Zoomed: one pane fills this tab. Click to show all panes.";

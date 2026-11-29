@@ -328,7 +328,7 @@ export default class Files extends View {
               : div().w(12).flex_none(),
           )
           .child(
-            svg(`mods/alp-files/${entry.dir ? "folder" : "file"}.svg`)
+            svg(entry.dir ? "mods/alp/folder.svg" : "mods/alp-files/file.svg")
               .size(14)
               .flex_none()
               .text_color(t.muted),
