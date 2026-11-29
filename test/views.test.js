@@ -509,3 +509,10 @@ test("withViewsAndDashboards writes a delete (and its Undo) in one go", () => {
   const kept = withViewsAndDashboards({ dashboards: { x: { "*": [] } } }, null, null);
   assert.deepEqual(kept, { dashboards: { x: { "*": [] } } }, "null leaves the layouts");
 });
+
+test("a Table view's source may be a saved filter", () => {
+  const views = normalizeViews([{ id: "vt", name: "Support", layout: "table", source: { filter: "f1" } }]);
+  assert.deepEqual(views.find((each) => each.id === "vt").source, { filter: "f1" });
+  const bad = normalizeViews([{ id: "vt", name: "Support", layout: "table", source: { filter: "" } }]);
+  assert.equal(bad.find((each) => each.id === "vt").source, undefined);
+});

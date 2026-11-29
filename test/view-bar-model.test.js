@@ -335,3 +335,15 @@ describe("the panel's draft", () => {
     assert.equal(filterStart(VIEWS[0]), null);
   });
 });
+
+describe("a view on a saved filter", () => {
+  it("keeps only the filter as its source, and nothing is missing", () => {
+    const table = draftView({ name: "Support", layout: "table", source: { filter: "f1", query: "" }, copyFrom: null });
+    assert.deepEqual(table.source, { filter: "f1" });
+    assert.equal(draftProblem({ name: "Support", layout: "table", source: { filter: "f1" } }, null), null);
+    const board = draftView({ name: "Doing", layout: "board", source: { filter: "inFlight" }, copyFrom: null });
+    assert.deepEqual(board.source, { filter: "inFlight" });
+    const plain = draftView({ name: "Doing", layout: "board", source: { kind: "search", query: "x" }, copyFrom: null });
+    assert.equal(plain.source, undefined, "a Board view's source is only ever a saved filter");
+  });
+});

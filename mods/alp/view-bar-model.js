@@ -271,7 +271,7 @@ export function layoutDefaults(layout) {
 /** Each layout's own fields, which a draft keeps only for its layout. */
 const LAYOUT_FIELDS = {
   dashboard: ["switch"],
-  board: ["workspace", "boardView"],
+  board: ["workspace", "boardView", "source"],
   table: ["source", "columns", "sort"],
   herds: ["herds"],
 };
@@ -405,6 +405,9 @@ export function draftView(draft) {
   }
   if (view.layout === "board") {
     if (!view.workspace) delete view.workspace;
+    // A Board view's source is only ever a saved board filter (`{ filter }`).
+    if (view.source?.filter) view.source = { filter: view.source.filter };
+    else delete view.source;
     const boardView = view.boardView;
     if (boardView) {
       const clean = {};
@@ -416,8 +419,9 @@ export function draftView(draft) {
   }
   if (view.layout === "table") {
     const source = tableSource(view);
-    view.source =
-      source.kind === "board"
+    view.source = source.filter
+      ? { filter: source.filter }
+      : source.kind === "board"
         ? { ...source, filter: String(source.filter ?? "").trim() }
         : { ...source, query: String(source.query ?? "").trim() };
   }

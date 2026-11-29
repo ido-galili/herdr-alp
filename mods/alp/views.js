@@ -7,8 +7,9 @@
 // working. A view's dashboard layouts are under `dashboards[<view id>]` (config.js).
 //
 //   { id, name, layout: "dashboard", switch }                  switch: a layout per workspace
-//   { id, name, layout: "board", workspace?, boardView? }      boardView overrides the workspace's
-//   { id, name, layout: "table", source?, columns?, sort? }    source as a widget's (sources.js)
+//   { id, name, layout: "board", workspace?, boardView?, source? }  boardView overrides the workspace's;
+//                                                               source { filter } picks a saved board filter
+//   { id, name, layout: "table", source?, columns?, sort? }    source as a widget's (sources.js), or { filter }
 //   { id, name, layout: "herds", herds?: { mode?, spaces? } }
 //
 // Any other field a view has (from a newer Alp, say) is kept as it is.
@@ -124,7 +125,8 @@ function normalizeView(entry) {
     const known =
       plain(source) &&
       ((source.kind === "search" && typeof source.query === "string") ||
-        (source.kind === "board" && typeof source.workspace === "string"));
+        (source.kind === "board" && typeof source.workspace === "string") ||
+        (typeof source.filter === "string" && source.filter.length > 0));
     if (!known) delete view.source;
     if (Array.isArray(view.columns)) {
       const ids = view.columns.filter((column) => typeof column === "string" && column && column !== "title");

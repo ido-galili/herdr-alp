@@ -7,6 +7,7 @@
 // own model, table-model.js the table's).
 
 import { DEFAULT_BOARD_VIEW } from "./defaults.js";
+import { sourceOf } from "./filters.js";
 import { STARTING_VIEWS, viewNamed } from "./views.js";
 import { shownColumns } from "./table-model.js";
 import { ALL_REPOS, OVERVIEW, defaultLayout, layoutFor, scopeKey } from "./widget-schema.js";
@@ -124,7 +125,9 @@ export const boardBase = (ws, config) => withBoardFilter(ws, startingBoardFilter
 /**
  * The board a Board view shows. Its workspace is the view's `workspace` when that has a board;
  * without one, the workspace shown (the starting Board's way), else the first with a board. Its
- * filter is the draft's, else the view's own `boardView` (each part it has), else the default.
+ * filter is the draft's, else the view's own `boardView` (each part it has), else the default. A
+ * view on a saved board filter (`source: { filter }`) takes that filter's search, and its
+ * workspace when the view names none.
  *
  * `owned` is always true: the filter dialog's Save keeps the change as the view's draft (the
  * orange dot) until Save writes it to the view, the starting Board's too.
@@ -140,13 +143,20 @@ export const boardBase = (ws, config) => withBoardFilter(ws, startingBoardFilter
  */
 export function boardFor(view, config, shownName, draft = null) {
   const boards = (config?.workspaces ?? []).filter((ws) => ws.board);
-  const named = typeof view?.workspace === "string" && view.workspace ? view.workspace : null;
+  const saved = view?.source?.filter ? sourceOf(view, config?.filters ?? []) : null;
+  const own = saved?.kind === "board" ? { ...view?.boardView, query: saved.filter ?? "" } : view?.boardView;
+  const named =
+    typeof view?.workspace === "string" && view.workspace
+      ? view.workspace
+      : saved?.kind === "board" && typeof saved.workspace === "string" && saved.workspace
+        ? saved.workspace
+        : null;
   const pinned = named ? (boards.find((ws) => ws.name === named) ?? null) : null;
   const found = pinned ?? boards.find((ws) => ws.name === shownName) ?? boards[0] ?? null;
   const base = found ? boardBase(found, config) : null;
   const owned = true;
   const lost = named && !pinned ? named : null;
-  const ws = base ? withBoardFilter(withBoardFilter(found, view?.boardView), draft?.boardView) : null;
+  const ws = base ? withBoardFilter(withBoardFilter(found, own), draft?.boardView) : null;
   return { boards, ws, base, owned, pinned: Boolean(pinned), lost };
 }
 
