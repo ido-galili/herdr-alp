@@ -20,7 +20,7 @@ Left to right:
   - **Status bar**, 28px: `alp-status`, the shipped `workspace-status` with a Runs button after the commands hint, at the right end.
 - **Basecamp**, the one right dock, 360px (300–900), hidden at first, the root row's last child, on `chrome`: a 42px tab strip (`alp-basecamp`) over a stack of Files, Changes, Today and Run (see Basecamp, below).
 - **Status tiles**: every agent status is a still 16px tile (4px radius), the status's colour on that colour at 15% opacity: `working` with Herdr's `spinner.svg` ring, stopped; `blocked` with a bold "!"; `done` with a check; idle in `dim` at 20% with a hollow 8px ring. The sidebar rows and their sub-agents, the folded rail (12px, on a ring of the row's background), the tabs and the "+N" list, and Herds all draw them. Nothing turns: an animation redraws the whole window about 30 times a second for as long as an agent works.
-- Theme: Dracula, shipped as the layout's own theme `themes/alp.json` (background `#282a36`, chrome `#21222c`, border `#44475a`, hover `#343746`, muted `#bfbfd0`, dim `#8b95c9`, accent `#bd93f9`, working `#f1fa8c`, warning `#ffb86c`, blocked `#ff5555`, done `#50fa7b`) and set as the root's `theme`. Every color below is a theme name, so another theme from the picker restyles it all. One meaning per color: `working` (yellow) is working or running only, `warning` (orange) marks warnings (usage and context over 70%, stale data, unsaved edits, unassigned, close deadlines, changed on disk); mods fall back to `#ffb86c` when a theme has no `warning`. No text under 11.5px but glyphs in tiny fixed boxes.
+- Theme: Dracula, shipped as the layout's own theme `themes/alp.json` (background `#282a36`, chrome `#21222c`, border `#44475a`, hover `#343746`, muted `#bfbfd0`, dim `#8b95c9`, accent `#bd93f9`, working `#f1fa8c`, warning `#ffb86c`, blocked `#ff5555`, done `#50fa7b`) and set as the root's `theme`. Every color below is a theme name, so another theme from the picker restyles it all. One meaning per color: `working` (yellow) is working or running only, `warning` (orange) marks warnings (usage and context over 70%, stale data, unsaved edits, unassigned, close deadlines, changed on disk); mods fall back to `#ffb86c` when a theme has no `warning`. Words come in Alp's type scale (18, 14, 13, 12.5, 12 and 11.5px: see **The look** under Alp), never under 11.5px; only a single glyph that isn't a word (×, ▾, ✓, a digit in a badge, an avatar's letter) may be smaller. Words reach 4.5:1 against what they sit on.
 - Window: `canvas` background, no title bar (traffic lights at 12,16), 1px `border` dividers, terminal padding 14×12.
 
 **Pane header**, 30px, always shown, at the top of each card, 12px text on `background` with a 1px `border` bottom line. Left to right:
@@ -28,8 +28,8 @@ Left to right:
 1. The program's icon (14px; tinted `dim` when the program table marks it tintable); its tooltip names the program (`Claude Code`, the shell). A program with no icon shows its name instead (medium weight, `foreground`, truncated at 260px), so the header never starts blank.
 2. Status, right after the icon: a `Needs you` chip (semibold, `blocked` text on `blocked` at 15% opacity) when blocked; the same chip in `working` with the still ring and "Working" while working; the done or idle status tile otherwise.
 3. One muted line in `dim`, taking the free space: `folder · [branch icon] branch`, or in a linked git worktree the worktree first, `[worktree icon] <worktree> · [branch icon] branch` (the folder shows after it only when it is a subfolder). Outside git, just the folder. A narrow pane cuts the folder and branch first and the worktree's name only after them. Tooltip: the full path, plus "Linked worktree of <repo>".
-4. Chips (18px high, 5px radius, `hover` fill, 11.5px text), only for an agent that reports status: the model and reasoning effort in one chip in `foreground` (`claude-opus-5-5` + `high` → `Opus 5.5 · high`); the context fill as "context" in `muted`, a 44×5px bar and the percentage, colored `accent`, `warning` from 70%, `blocked` from 90%.
-5. Only while the header is hovered or the pane focused, four 14px icon buttons in `dim` (hover: `hover` fill, `foreground`): split right, split down, zoom/unzoom, then a 1px divider and close.
+4. Chips (Alp's chip: 20px high, 6px side padding, 5px radius, `hover` fill, 11.5px text), only for an agent that reports status: the model and reasoning effort in one chip in `foreground` (`claude-opus-5-5` + `high` → `Opus 5.5 · high`); the context fill as "context" in `muted`, a 44×5px bar and the percentage, colored `accent`, `warning` from 70%, `blocked` from 90%.
+5. Only while the header is hovered or the pane focused, four icon buttons, each Alp's small icon button (a 24px square, 7px radius, a 13px icon) in `dim` (hover: `hover` fill, `foreground`) with what it does as its tooltip: split right, split down, zoom/unzoom, then a 1px divider and close.
 
 An Alp page that is its tab's only pane (a `tab.new` copy) gets no header: the strip is drawn in `canvas`, so it looks like the pinned Alp view. A Files editor pane gets an empty one (it draws its own top line).
 
@@ -56,13 +56,13 @@ An Alp page that is its tab's only pane (a `tab.new` copy) gets no header: the s
   - Basecamp (`panel-right.svg`), last, only when the layout has a `basecamp` node: on while the dock shows; it shows the dock on the tab it last showed, or hides it. Its tooltip names the dock's tabs with their counts: "Show Basecamp: Files, Changes (2 changed), Today (1 open) and Run (1 running)", counting changed files (the read-only `git status` the Changes tab runs, at most every 10 s, also shared as `alp.changedFiles` for the dock's strip and drawn as an `accent` badge on the icon), open Today items (from `~/.local/state/alp/focus.json`, again whenever `shared("alp.focusStamp")` changes) and running runs (a live terminal with an `alp.run` label and no `alp.run.exit`).
   - The dock is remembered per space in `localStorage` `dock` (null, or the stack child it shows): switching to a space shows its choice; a space with none leaves the dock as it is. The first time, it is made from the older `panels` key (a space whose Files or Changes panel was open opens the dock on that tab; the others get Basecamp's state).
 - **`mods/alp-usage-limits`**: a `View` reading `~/.local/state/herdr-agents/limits.json` with `readTextFile(home() + …)`, picking the entry for `props.agent` (default `"claude"`). Uses `theme()` and `layout()` (sidebar width for the rail), and `run("layout.resize", { id: "limits", px })` when the fold state changes. Props: `agent`, `block` (default `"limits"`), `height` (96), `foldedHeight` (82). Art: `gauge.svg`.
-- **`mods/alp-pane-agent`**, cloned from the shipped `pane` (0.1.14): `panes()` + `props().pane` for its pane; `readTextFile` of `~/.local/state/herdr-agents/<terminal>.json` every 3 seconds; `exec("git", ["rev-parse", "--path-format=absolute", "--git-dir", "--git-common-dir"])` in the pane's folder (a worktree when the two differ; the worktree name is the git dir's last part); `run("pane.focus" | "pane.split" | "pane.zoom" | "pane.close")`; `on_hover` for the buttons. Art: `close`, `split-down`, `split-right`, `zoom`, `unzoom`, `worktree` SVGs.
+- **`mods/alp-pane-agent`**, cloned from the shipped `pane` (0.1.14): `panes()` + `props().pane` for its pane; `readTextFile` of `~/.local/state/herdr-agents/<terminal>.json` every 3 seconds; `exec("git", ["rev-parse", "--path-format=absolute", "--git-dir", "--git-common-dir"])` in the pane's folder (a worktree when the two differ; the worktree name is the git dir's last part); `run("pane.focus" | "pane.split" | "pane.zoom" | "pane.close")`; `on_hover` for the buttons. Art: `close`, `split-down`, `split-right`, `worktree` SVGs; zoom and unzoom draw Alp's `mods/alp/full-tab.svg` and `exit-full-tab.svg` (one file per drawing).
 - **`plugins/alp`**: a Claude Code plugin (hooks module) that writes the status files; nothing in Claude's own status line. Inside a Herdr terminal (`HC_TERMINAL_ID` set) it writes `<terminal>.json` as `{ agent: "claude", model, effort, context_pct, ts }` on `session.start`, on each main-thread `turn.step` (model, effort) and on `session.measure` (context); on `session.end` it empties the file, or after `/clear` only drops `context_pct`. On `session.measure` with rate limits it rewrites only its own entry in `limits.json`: `{ "claude": { five_hour: { used_percentage, resets_at }, seven_day: {…}, ts } }`.
 
 ## Watch out
 
 - The theme is named like the layout (`themes/alp.json`) so it is Alp's own and can't clash with a `dracula.json` the person already has; Settings offers it only on this layout. Picking a theme in the picker rewrites the layout's root `theme`.
-- Mod art paths are relative to Herdr's home (`mods/alp-pane-agent/zoom.svg`): renaming a mod means renaming its paths too.
+- Mod art paths are relative to Herdr's home (`mods/alp-pane-agent/close.svg`): renaming a mod means renaming its paths too. A drawing is one file, which any mod may point at (`alp-tabs` draws `mods/alp/full-tab.svg`): don't copy an icon into a second mod.
 - `alp-pane-agent` compares the file's `agent` along with model, effort and context before redrawing; leave `agent` out and a file from another agent keeps showing the old chips.
 - `limits.json` is shared by every agent that reports: read it, change your own key, write it back; never overwrite the whole file.
 - Context fill is absent right after `/compact` until the next answer; show nothing rather than 0%.
@@ -168,6 +168,36 @@ in `alp-view`, shown from the pinned tab; it also opens as a tab with
     `settings.json.bak` keeps the old one); a copy that lost the race to write leaves it to the
     next load.
 
+- **The look** (`ui.js`: its tokens and one of each control; every view draws with them, and
+  the other mods copy the numbers):
+  - Type scale, in px at zoom 1: 18 (the page's title), 14 (a page's or pane's heading), 13
+    (a heading in a pane or dialog), 12.5 (a card's or widget's title, a view tab), 12 (rows,
+    menus, fields, buttons) and 11.5, the floor (chips, notes, hints, labels, small buttons,
+    upper-case section labels, the size badge, the NEW tag). `TYPE`, `TYPE_SCALE`, `typeSize`
+    (an old literal to its nearest step: 11 → 11.5, 13.5 → 14, 12.8 → 13). Nothing smaller for
+    words; a single glyph that isn't a word may be. gpui has no letter-spacing, so an upper-case
+    label is 11.5 semibold `dim`.
+  - Contrast: every word reaches 4.5:1 on what it sits on. `chipText` lifts a colour toward white
+    (or black) just enough on a chip's fill, so a theme keeps its hues: in Alp's theme only `dim`
+    (`dimOnChip`, #959fce) and `blocked` (`blockedOnChip`, #ff7575) change.
+  - Controls (`CONTROL`): a chip 20px; a small button and a pill 24; a button (md) and a
+    segmented control 26; a field, a dropdown's trigger, a menu row and a list row 28. One of
+    each: `Button` (variants primary, plain, quiet, text and icon; md 26px high with 10px side
+    padding and 12px words, sm 24 with 8 and 11.5; radius 7; quiet and text are `muted`/`dim`,
+    never the accent; one primary per bar), `Chip` (20px, 6px side padding, radius 5, the
+    `hover` fill, 11.5px words, an optional ×), `Segmented` (26px in all: 20px parts in a 1px
+    frame and 2px padding), `Pill`/`Pills` (24px, radius 6, the picked one framed in `accent`),
+    `Dropdown` with its `Menu`, `MenuItem`, `MenuHeading` and `MenuSeparator` (the Workspace
+    switch's look; floating, or in place with `inline`), `Row` (28px, 48 with a second line) and
+    `Card` (12px padding, 8 under the title, radius 10, as a widget's frame).
+  - Chip words in sentence case, GitHub's meaning: "Checks failing", "Checks pass", "Checks
+    running", "Changes requested", "In review", "Approved", "Dev build".
+  - Carets (`CARET`), one per meaning: ▾ on anything that opens a menu or a dropdown (and on
+    "▾ N more"), ▸ and ▾ on a section that folds, ↑ and ↓ on a sorted column. No ▼/▲ and no ⌄.
+  - Icons: one file per drawing, any mod pointing at it; Lucide-style on the 24 grid with
+    stroke 1.5 and round caps, tinted by the code (`currentColor`); GitHub's two Octicons
+    (`iteration.svg`, `milestone.svg`) stay filled. Alp's gear is `mods/alp-chrome/settings.svg`,
+    as the sidebar's Settings draws it. The pinned Alp tab keeps the llama (`alp.png`).
 - **What you see**, top to bottom on the `canvas` background, 18px padding, cards with 10px
   radius and a 1px `border`:
   - A header over a 1px `border` line: "Alp" (18px semibold), then the view bar
@@ -186,7 +216,7 @@ in `alp-view`, shown from the pinned tab; it also opens as a tab with
     one opens its menu (230px): Rename (double-click), Edit layout (a Dashboard) or Save and
     Discard (a Board or a Table), View settings…, Duplicate view, Move left, Move right, Delete
     view (disabled on the last view). New view sits after the last tab (only its + when narrow);
-    views that don't fit go into "⌄ N more", a menu of them in order (the open one always stays
+    views that don't fit go into "▾ N more", a menu of them in order (the open one always stays
     in the bar). A tab dragged lifts after 4px and a 2px `accent` line shows where it drops.
     Rename is in place: Enter saves, Esc or an empty name cancels, a clash gets " 2". Every
     change (rename, move, duplicate, delete, New view, View settings, a draft's Save) writes
@@ -310,7 +340,7 @@ in `alp-view`, shown from the pinned tab; it also opens as a tab with
     given the keyboard (a focus handle made at the panel's first layout).
     - A widget's settings (`WidgetSettings`): Name (its text the filter's name until renamed;
       cleared, it follows the filter again: `defaultName`, `withName` with the stored filters);
-      then Filter for the four that take one: a trigger (lock for Alp's, ▼) with Edit filter
+      then Filter for the four that take one: a trigger (lock for Alp's, ▾) with Edit filter
       beside it, and under it while open `FilterMenu`: Find a filter, "ALP'S FILTERS · PRS" rows
       (lock, name, "edited" in `warning`, a kind chip when the type draws more than one, ✓ on the
       one picked, "Used by N widgets"), "YOUR FILTERS · PRS", then "+ New filter…" in `accent`
@@ -480,7 +510,7 @@ in `alp-view`, shown from the pinned tab; it also opens as a tab with
     - The pin is "Pin to Today" (lit in `accent`, "Unpin from Today", once the item is on the
       Today list in Basecamp's Today tab). The Claude button is the Claude mark, faded at rest;
       with no prompt set it is a dashed outline whose click opens Settings › Agents › Claude in place. Icon
-      buttons stay 22px icons on hover and Tab focus; a button's word ("Review", "Start",
+      buttons stay 24px icons on hover and Tab focus; a button's word ("Review", "Start",
       "Pin", "Unpin", "Set prompt") leads its tooltip ("Review: Open a Claude tab running …").
   - **The filter dialog**: one editor for every widget's filter, a Herdr dialog over the dimmed
     window (a copy of the mod opened with `props.part: "filter"`): "Filter: <widget>", chip groups,
@@ -504,19 +534,24 @@ in `alp-view`, shown from the pinned tab; it also opens as a tab with
       icon and the label in 12.5px medium, the shown one underlined in `accent`, over a 1px
       `border` line; `settings-view.js` `tabStrip`, the tabs listed in `PAGE_TABS`). Each page's
       tab is remembered per copy (`localStorage` `alp.settingsTabs`).
-    - GitHub › Repositories: All my repos (with Include archived) or Only the ones I pick, then
-      the chips of the ones picked (or left out) and a dropdown that adds them.
+    - GitHub › Repositories: All my repos (with Include archived) or Only the ones I pick (pills),
+      then the chips of the ones picked (or left out), each with its ×, and a dropdown that adds
+      them (a checkbox per repository, open until Done).
+    - Every Settings dropdown is Alp's one `Dropdown`, the Workspace switch's look, opening in
+      place under its trigger (it pushes the page down rather than float over it): a find field
+      over its rows when it has more than 8, the first 8 matches, and "N more: type to narrow the
+      list." under them.
     - GitHub › Local folders: each repository's folder with Change (the system folder picker)
       and ×. Clones found on disk (an `origin` on github.com, under `~/projects`, `~/code`,
       `~/src` and the like, 4 levels deep) are offered with Use, or all at once.
     - GitHub › Filters (the third tab; an older Alp's "filters" page opens it): a line on what
-      filters are, Find a filter (240px), + New filter, and Restore default filters (a filled
+      filters are, Find a filter (240px), + New filter, and Restore default filters (a plain
       button, off until a built-in is edited or removed; a line says how many it brings back and
       resets). Then "Alp's filters · 11" and "Your filters · 2", each a bordered list of 32px
       rows, striped: the returns chip (PRs in `accent`, Issues in `done`, Board in `working`),
       a lock for Alp's, the name, "· edited" in `warning`, "Used by N widgets" (`settingsRows`),
-      Edit and ⋯, whose menu has Rename (the name becomes a field in the row: Enter or Save),
-      Duplicate and Remove (a name another filter has, Alp's included, gets " 2": filters.js
+      Edit and ⋯, whose menu (Alp's `Menu`, under the row) has Rename (the name becomes a field in
+      the row: Enter or Save), Duplicate and Remove (in `blocked`) (a name another filter has, Alp's included, gets " 2": filters.js
       `uniqueFilterName`). Edit and + New filter put `FilterEditor` in the page as a card
       (up to 640px) in place of the list. Remove of a filter in use opens the editor at its
       replace step; one nobody uses goes at once. Unlike the other pages, every change here is
@@ -533,7 +568,8 @@ in `alp-view`, shown from the pinned tab; it also opens as a tab with
       differ), and the Priority field. Picking a board takes its statuses. A note says what each
       widget lists is in its own settings. "Remove workspace" asks for a second click.
     - **Alp › Views**: the views in order, 32px rows (striped), each with its layout's icon, its
-      name and its layout's name, and **Restore default views** (the primary button), which puts
+      name and its layout's name, and **Restore default views** (a plain button: Save is the
+      page's one primary), which puts
       back any starting view missing from the draft (its default settings, at its old place:
       `views.js` `restoreDefaultViews`) and leaves the others alone; a restored row says
       "restored · not saved yet" in `warning`. It changes the draft, saved with the save bar like
@@ -542,9 +578,9 @@ in `alp-view`, shown from the pinned tab; it also opens as a tab with
       deleted in the header. A view change written from the bar while Settings holds unsaved
       edits goes into the draft too (`takeWritten`), so Save doesn't write the old views back.
     - **Alp › Updates** (no save bar: it edits no settings): "Check for updates", the only thing
-      that reads GitHub here (no timer, nothing on start), and "checked today 10:42". A row for
+      that reads GitHub here (no timer, nothing on start), and a "Checked today 10:42" chip. A row for
       herdr-alp: the installed version and where it came from (`~/.config/alp/installed.json`,
-      written by `sync.sh install`: a release, or a clone, shown as a `dev build` chip), a pill
+      written by `sync.sh install`: a release, or a clone, shown as a "Dev build" chip), a chip
       (`vX available` in accent, Up to date in `done`, Couldn't check in `blocked`), Notes (every
       newer release's notes, by group, from the GitHub Release body git-cliff wrote), Copy
       prompt, and Update with Claude (hidden without Claude Code). Both hand the update to an
@@ -555,7 +591,7 @@ in `alp-view`, shown from the pinned tab; it also opens as a tab with
       ask before overwriting edits, `gh release download` into a temporary folder, its `sync.sh
       install` (which records the version: the agent doesn't edit it), `herdr-app check` every
       mod. Installing reloads Alp mid-way, which the agent's terminal doesn't notice. A row for
-      the alp plugin, from `claude plugin list --json`: loaded from a folder (`from your clone`,
+      the alp plugin, from `claude plugin list --json`: loaded from a folder ("From your clone",
       nothing to update), or from the marketplace; when it's behind, herdr-alp's prompt updates
       it too, and its own row gets the two buttons only when herdr-alp is up to date. "All
       releases on GitHub" at the foot.
@@ -606,10 +642,10 @@ in `alp-view`, shown from the pinned tab; it also opens as a tab with
     a time behind a Map | Cards switch (Cards in a tab, the Map in full tab, each choice
     remembered; a Herds view with its own `herds.mode` opens on it, and the switch changes it
     while that view shows, unremembered). A Herds view with `herds.spaces` shows only the
-    sessions whose tab is in one of those spaces (by name; a session with no tab is in none). One toolbar for both: a red "N need you" pill (a click outlines those cards and
-    scrolls the Map to the first), "N working" and sessions pills (tooltip "N agents working"),
-    the switch, then on the Map Fit, a zoom menu, Lines ▾ (Curved or Square corners) and Reset
-    layout, and last full tab. A key row under it explains the marks, with Hide key. With no
+    sessions whose tab is in one of those spaces (by name; a session with no tab is in none). One toolbar for both: a red "N need you" chip (a click outlines those cards and
+    scrolls the Map to the first), "N working" and sessions chips (tooltip "N agents working"),
+    the switch, then on the Map Fit, a zoom menu ("100% ▾"), Lines ▾ (Curved or Square corners;
+    both menus Alp's `Menu`, the picked row lit) and Reset layout, and last full tab. A key row under it explains the marks, with Hide key. With no
     herds, Cards alone and no Map controls.
     - One session card in both views, 210×54 at 100%: a 3px stripe down the left edge in the
       space's color; the status tile (working, "!", done or idle), the name, then a "bg" tag for a background session and the crook for a herdsman;
@@ -625,7 +661,7 @@ in `alp-view`, shown from the pinned tab; it also opens as a tab with
       put them). Fit sizes to the herds and stops at 80%; past that the map scrolls. Who and
       when only: never message text.
     - Cards: Needs you, then each herd (lead, an arrow, its members), then Grazing; the
-      sessions with no tab fold into "Background, no tab · N".
+      sessions with no tab fold into "▸ Background, no tab · N" (▾ while open).
     - Role marks: Alp's own 24px line icons at 14px, with their meaning on hover: the
       herdsman's crook (`crook.svg`, `accent`), a cow for a member or grazing session
       (`cow.svg`), a lamb for a fork agent (`lamb.svg`), a herding dog for any other agent
@@ -640,7 +676,7 @@ in `alp-view`, shown from the pinned tab; it also opens as a tab with
       in, as deep as they go. Agents finished more than 30 minutes ago fold into a "+ N finished
       earlier" button under the herd.
     - A background session that no tab shows has a "Link a tab" button ("Unlink tab" once
-      linked); the picker opens below its card.
+      linked); the picker, a menu headed "Which tab shows it?", opens under the view.
 - **Built from:** `config.js` (settings, the one-repo upgrade), `defaults.js` (the built-in
   searches, priorities and Board filter, and `guessRoles`), `migrate.js` (the move of an older
   file's searches into the widgets and views), `queries.js` (the
@@ -750,12 +786,12 @@ in `alp-view`, shown from the pinned tab; it also opens as a tab with
   - A row: the checkbox (✓ when done, the title struck through), the title (a click opens an
     issue or PR on GitHub; a double-click edits a todo: Enter or a click away saves, Esc
     cancels), the number (`repo#12`, or `#12` while grouped or filtered), a PR's standing
-    (Merged or Closed, else Approved, Changes, In Review, as of Alp's last refresh), days since
+    (Merged or Closed, else Approved, Changes requested, In review, as of Alp's last refresh, on a 20px chip), days since
     it was added (from the next day), the session icon; then for an issue or PR the lit pin
     ("Unpin from Today") and the Claude button, for a todo Edit and Remove.
   - The Claude button opens a Claude tab running the prompt from Alp's settings
     (`account.launch`, or `launch` in the one-repo shape) in the item's repository folder
-    (`account.folders`), as Alp's Start and Review buttons do. Icon buttons stay 22px icons on
+    (`account.folders`), as Alp's Start and Review buttons do. Icon buttons stay 24px icons on
     hover and focus; the word ("Review", "Start", "Set prompt") leads the tooltip. With no prompt
     set it shows a dashed mark, and a click opens Alp's Settings as the key's link does.
   - A middle click on any Claude button opens the tab in the background (`tab.new` with
