@@ -444,6 +444,9 @@ export default class AlpView extends View {
     this.tables = new Map();
     this.viewBoards = new Map();
     this.viewPanel = null;
+    // The saved-filter editor over a view: a Table view's Filter on a saved filter, or View
+    // settings' Edit filter (`panel`, which it goes back to). `{ editor, viewId, panel }` or null.
+    this.viewFilterEditor = null;
     this.deleted = null;
     this.viewsError = null;
     // The Herds view and mode whose own Map or Cards the canvas took last ("<id>:<mode>",
@@ -1083,7 +1086,7 @@ export default class AlpView extends View {
    * @returns {object} The spec, or `{ missing, message }`.
    */
   tableSpec(view, draft, config = this.config) {
-    const { source } = effectiveTable(view, draft);
+    const { source } = effectiveTable(view, draft, config);
     const spec = resolveSource(tableWidget({ id: view.id, source }), ALL_SCOPE, config, this.known());
     const key = sourceKey(spec);
     if (key) this.specs.set(key, spec);
@@ -1740,6 +1743,8 @@ export default class AlpView extends View {
       }
       this.edit?.settings?.form.takeFilters(this.filters());
       this.edit?.filterEditor?.editor.takeFilters(this.filters(), this.config);
+      this.viewPanel?.takeFilters(this.filters());
+      this.viewFilterEditor?.editor.takeFilters(this.filters(), this.config);
       cx.notify();
     });
     cx.notify();
@@ -2387,9 +2392,101 @@ export default class AlpView extends View {
   closeViewPanel(cx) {
     const panel = this.viewPanel;
     if (!panel) return;
+    if (this.viewFilterEditor?.panel === panel) this.dropViewFilterEditor(cx);
     this.viewPanel = null;
     panel.release(cx);
     cx.notify();
+  }
+
+  /**
+   * Opens the saved-filter editor over the view, the same one a widget's settings open: from a
+   * Table view's Filter on a saved filter, or from View settings' Edit filter (`panel`, which its
+   * back arrow goes back to). Its Save writes the filter at once, so every widget and view on it
+   * follows.
+   * @param {string} filterId The filter.
+   * @param {string | null} viewId The view it was opened for ("this one" in its Used by).
+   * @param {object} cx The context.
+   * @param {{ panel?: ViewPanel | null }} [options] View settings, when opened from there.
+   * @returns {void}
+   */
+  openViewFilterEditor(filterId, viewId, cx, { panel = null } = {}) {
+    if (!filterById(this.filters(), filterId)) return;
+    this.dropViewFilterEditor(cx);
+    this.viewFilterEditor = {
+      editor: new FilterEditor(filterId, {
+        stored: this.filters(),
+        config: this.config,
+        from: viewId ? { viewId, scope: null, widgetId: null } : null,
+      }),
+      viewId,
+      panel,
+    };
+    cx.notify();
+  }
+
+  /**
+   * Closes the saved-filter editor over the view, letting go of its text fields: View settings
+   * show again when it was opened from there.
+   * @param {object} cx The context.
+   * @returns {void}
+   */
+  dropViewFilterEditor(cx) {
+    const open = this.viewFilterEditor;
+    if (!open) return;
+    this.viewFilterEditor = null;
+    open.editor.release(cx);
+    cx.notify();
+  }
+
+  /**
+   * Points a Table view's draft at another saved filter, as a change of its rows: the dot shows
+   * until the view is saved.
+   * @param {string} viewId The Table view.
+   * @param {string} filterId The filter.
+   * @returns {void}
+   */
+  tableDraftOn(viewId, filterId) {
+    const saved = this.viewById(viewId);
+    if (saved?.layout !== "table") return;
+    const now = effectiveTable(saved, this.viewDrafts.get(viewId), this.config);
+    this.setDraft(viewId, tableDraft(saved, { ...now, source: { filter: filterId } }, this.config));
+  }
+
+  /**
+   * The saved-filter editor's callbacks over a view: each writes the filters at once. The view
+   * it was opened for follows: Duplicate and edit moves it onto the copy, and Remove's
+   * replacement too (View settings' draft, saved with Save; a Table view's draft, with the dot).
+   * @returns {object} The editor's `render` props, less `id`, `t` and `frame`.
+   */
+  viewFilterEditorProps() {
+    const open = this.viewFilterEditor;
+    const { panel, viewId } = open;
+    return {
+      back: panel ? "View settings" : undefined,
+      onCancel: (cx) => this.dropViewFilterEditor(cx),
+      onSave: (stored, _id, cx) => {
+        panel?.takeFilters(stored);
+        this.saveFilters(stored, cx);
+        this.dropViewFilterEditor(cx);
+      },
+      onDuplicate: (stored, id, cx) => {
+        if (panel) {
+          panel.takeFilters(stored);
+          panel.pickFilter(id);
+        } else if (viewId) this.tableDraftOn(viewId, id);
+        this.saveFilters(stored, cx);
+      },
+      onRemove: (result, cx) => {
+        const removed = open.editor.id;
+        const to = open.editor.replaceWith;
+        panel?.takeFilters(result.stored);
+        if (to && panel && savedFilterId(panel.draft.source) === removed) panel.pickFilter(to);
+        const draft = viewId ? this.viewDrafts.get(viewId) : null;
+        if (to && draft && savedFilterId(draft.source) === removed) this.tableDraftOn(viewId, to);
+        this.saveFilters(result.stored, cx, { dashboards: result.dashboards, views: result.views });
+        this.dropViewFilterEditor(cx);
+      },
+    };
   }
 
   /**
@@ -2455,13 +2552,20 @@ export default class AlpView extends View {
    * The panel's Filter…: the filter dialog on what the panel edits. A Board view's filter opens
    * the Board's dialog (its types, columns and people) on the workspace it names, or the shown
    * one; a table's rows open a search's or a board filter's dialog. Its Save hands the filter to
-   * the panel (`takeFilter`); nothing is written.
+   * the panel (`takeFilter`); nothing is written. A table on a saved filter opens the filter
+   * editor instead (View settings' Edit filter), which writes the filter.
    * @param {ViewPanel} panel The panel.
-   * @param {{ kind: "board" | "search", workspace?: string, query: string, statuses?: string[] }} start
+   * @param {{ kind: "board" | "search", workspace?: string, query: string, statuses?: string[] } | null} start
    *   What the dialog starts on (view-bar-model.js `filterStart`).
+   * @param {object} cx The context.
    * @returns {void}
    */
-  openPanelFilter(panel, start) {
+  openPanelFilter(panel, start, cx) {
+    const saved = panel.draft.layout === "table" ? savedFilterId(panel.draft.source) : null;
+    if (saved) {
+      this.openViewFilterEditor(saved, panel.view?.id ?? null, cx, { panel });
+      return;
+    }
     if (!this.config || !start) return;
     if (panel.draft.layout === "board") {
       const named = { id: "panel", workspace: start.workspace };
@@ -2518,19 +2622,27 @@ export default class AlpView extends View {
   }
 
   /**
-   * A Table view's Filter: the dialog on its rows as the draft has them; Save changes the
-   * draft's rows (the dot shows until the view is saved), and they fetch as they show.
+   * A Table view's Filter. On a saved filter, the filter editor opens over the view: an edit
+   * changes the filter, for every widget and view on it. On a search or board filter of its own,
+   * the dialog opens on its rows as the draft has them; Save changes the draft's rows (the dot
+   * shows until the view is saved), and they fetch as they show.
    * @param {object} view The Table view.
+   * @param {object} cx The context.
    * @returns {void}
    */
-  openTableFilter(view) {
-    const { source } = effectiveTable(view, this.viewDrafts.get(view.id));
+  openTableFilter(view, cx) {
+    const { source } = effectiveTable(view, this.viewDrafts.get(view.id), this.config);
     if (!source) return;
+    const saved = savedFilterId(source);
+    if (saved) {
+      this.openViewFilterEditor(saved, view.id, cx);
+      return;
+    }
     this.openSourceFilter(source, view.name, async (query) => {
       const saved = this.viewById(view.id) ?? view;
-      const now = effectiveTable(saved, this.viewDrafts.get(view.id));
+      const now = effectiveTable(saved, this.viewDrafts.get(view.id), this.config);
       const rows = now.source.kind === "board" ? { ...now.source, filter: query } : { ...now.source, query };
-      this.setDraft(view.id, tableDraft(saved, { ...now, source: rows }));
+      this.setDraft(view.id, tableDraft(saved, { ...now, source: rows }, this.config));
     });
   }
 
@@ -2616,13 +2728,15 @@ export default class AlpView extends View {
 
   /**
    * New view or View settings, drawn over the view under the header, centred, in a scroll area
-   * of its own; a press beside it does nothing (Cancel, × or Esc close it).
+   * of its own; a press beside it does nothing (Cancel, × or Esc close it). The saved-filter
+   * editor over a view (`viewFilterEditor`) takes its place while open.
    * @param {object} t The theme.
-   * @returns {object | null} The overlay, or null when no panel is open.
+   * @returns {object | null} The overlay, or null when neither is open.
    */
   panelOverlay(t) {
     const panel = this.viewPanel;
-    if (!panel) return null;
+    const filterEditor = this.viewFilterEditor;
+    if (!panel && !filterEditor) return null;
     const top = 18 + (this.headerHeight || 40) + 8;
     return div()
       .id("view-panel-overlay")
@@ -2643,16 +2757,28 @@ export default class AlpView extends View {
           .pt(8)
           .pb(24)
           .items_center()
-          .child(
-            panel.render({
-              id: `vp-${this.copyId}`,
-              t,
-              onCreate: (view, options, cx) => this.createView(view, options, cx),
-              onSave: (view, cx) => this.saveViewSettings(view, cx),
-              onCancel: (cx) => this.closeViewPanel(cx),
-              onOpenFilter: (start) => this.openPanelFilter(panel, start),
-              onSaveFilters: (stored, cx) => this.saveFilters(stored, cx),
-            }),
+          .when(Boolean(filterEditor), (el) =>
+            el.child(
+              filterEditor.editor.render({
+                id: `view-filter-editor-${this.copyId}`,
+                t,
+                frame: "card",
+                ...this.viewFilterEditorProps(),
+              }),
+            ),
+          )
+          .when(!filterEditor, (el) =>
+            el.child(
+              panel.render({
+                id: `vp-${this.copyId}`,
+                t,
+                onCreate: (view, options, cx) => this.createView(view, options, cx),
+                onSave: (view, cx) => this.saveViewSettings(view, cx),
+                onCancel: (cx) => this.closeViewPanel(cx),
+                onOpenFilter: (start, cx) => this.openPanelFilter(panel, start, cx),
+                onSaveFilters: (stored, cx) => this.saveFilters(stored, cx),
+              }),
+            ),
           ),
       );
   }
@@ -3281,12 +3407,12 @@ export default class AlpView extends View {
       width: this.width / (Number(settings().zoom) || 1) - 36,
       ctx: { ...this.widgetContext(ALL_SCOPE), now: Date.now() },
       onDraft: (next, cx) => {
-        this.setDraft(view.id, tableDraft(this.viewById(view.id) ?? view, next));
+        this.setDraft(view.id, tableDraft(this.viewById(view.id) ?? view, next, this.config));
         cx.notify();
       },
       onSave: (cx) => this.saveViewDraft(view.id, cx),
       onDiscard: (cx) => this.discardViewDraft(view.id, cx),
-      onOpenFilter: () => this.openTableFilter(view),
+      onOpenFilter: (cx) => this.openTableFilter(view, cx),
     });
   }
 
@@ -3860,6 +3986,11 @@ export default class AlpView extends View {
    */
   editEscape(event, cx) {
     if (event.key !== "escape" || !this.edit) return;
+    if (this.viewFilterEditor) {
+      cx.stop_propagation();
+      this.dropViewFilterEditor(cx);
+      return;
+    }
     if (this.viewPanel) {
       cx.stop_propagation();
       this.closeViewPanel(cx);

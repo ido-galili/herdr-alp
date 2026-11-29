@@ -188,14 +188,16 @@ export function boardDraft(view, base, filter) {
  * show the dot for them. Null once nothing differs.
  * @param {{ source?: object, columns?: string[], sort?: object | null }} view The Table view, as saved.
  * @param {{ source?: object, columns?: string[], sort?: object | null } | null} next The table as it now stands.
+ * @param {object} [config] The settings, for a saved filter's default columns.
  * @returns {{ source?: object, columns?: string[], sort?: object | null } | null}
  */
-export function tableDraft(view, next) {
+export function tableDraft(view, next, config) {
   if (!next) return null;
   const draft = {};
   if ("source" in next && !same(next.source, view?.source)) draft.source = next.source;
   const source = "source" in draft ? draft.source : view?.source;
-  if ("columns" in next && !same(next.columns, shownColumns(view?.columns, source))) draft.columns = next.columns;
+  if ("columns" in next && !same(next.columns, shownColumns(view?.columns, source, config)))
+    draft.columns = next.columns;
   if ("sort" in next && !same(next.sort, view?.sort)) draft.sort = next.sort ?? null;
   return Object.keys(draft).length ? draft : null;
 }

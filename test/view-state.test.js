@@ -191,6 +191,18 @@ test("a table draft keeps only what differs from the view, so the default column
   assert.equal(tableDraft(view, null), null);
 });
 
+test("a table on a saved board filter has a board's default columns, which aren't a change", () => {
+  const filters = [{ id: "fweb", name: "Website todo", returns: "items", board: { filter: "status:Todo" } }];
+  const config = { filters, workspaces: [] };
+  const view = { id: "t-todo", layout: "table", name: "Todo", source: { filter: "fweb" } };
+  const board = ["title", "status", "priority", "assignees", "iteration", "updated"];
+  assert.equal(tableDraft(view, { source: view.source, columns: board, sort: null }, config), null);
+  // Without the settings your filter can't be read, and a search's columns would be taken.
+  assert.deepEqual(tableDraft(view, { source: view.source, columns: board, sort: null }), { columns: board });
+  const moved = tableDraft(view, { source: { filter: "mine" }, columns: board, sort: null }, config);
+  assert.deepEqual(moved, { source: { filter: "mine" }, columns: board });
+});
+
 test("a table draft with other rows keeps the source, and the board's default columns aren't a change", () => {
   const view = VIEWS[5];
   const source = { kind: "board", workspace: "Web", filter: "" };

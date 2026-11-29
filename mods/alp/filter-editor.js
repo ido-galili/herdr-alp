@@ -9,7 +9,9 @@
 // It works out the new stored list with filters.js and hands it over; the caller writes it (at
 // once, as the filter dialog does) and gives the editor what was written (`takeFilters`). It
 // opens from a widget's settings ("Edit filter", in the edit pane, with a back arrow to them),
-// from Settings › GitHub › Filters (drawn as a card in the page), and on + New filter there.
+// over a view as a card (a Table view's Filter on a saved filter, and View settings' Edit
+// filter, with a back arrow to them), from Settings › GitHub › Filters (drawn as a card in the
+// page), and on + New filter there.
 //
 // Mounting it: keep one `FilterEditor` while it is open, draw `render(props)`, and call
 // `release(cx)` when it closes. Its text fields are made in the constructor when that runs in
@@ -73,9 +75,11 @@ export class FilterEditor {
    * Starts editing one filter, or a new one.
    * @param {string | null} id The filter, or null for a new one.
    * @param {{ stored: object[], config: object, returns?: "prs" | "issues" | "items", removing?: boolean,
-   *   from?: { viewId: string, scope: string, widgetId: string } | null }} options The stored filters and the settings (for Used by and the
-   *   workspaces); for a new filter, its kind; `removing` opens at Remove's replace step; `from`
-   *   names the widget it was opened from (`{ viewId, scope, widgetId }`: "this one" in Used by).
+   *   from?: { viewId: string, scope: string | null, widgetId: string | null } | null }} options The stored
+   *   filters and the settings (for Used by and the workspaces); for a new filter, its kind;
+   *   `removing` opens at Remove's replace step; `from` names the widget it was opened from
+   *   (`{ viewId, scope, widgetId }`), or a Table or Board view (`scope` and `widgetId` null):
+   *   "this one" in Used by.
    */
   constructor(id, { stored, config, returns = "issues", removing = false, from = null } = {}) {
     this.stored = stored ?? [];
@@ -870,7 +874,7 @@ export class FilterEditor {
               Button(t, `${id}-dup`, "Duplicate and edit", (cx) => this.duplicate(onDuplicate, cx), {
                 kind: "quiet",
                 tooltip: this.from
-                  ? "A copy of your own, with this widget moved onto it; the others stay"
+                  ? `A copy of your own, with this ${this.from.widgetId ? "widget" : "view"} moved onto it; the others stay`
                   : "A copy of your own; nothing moves onto it",
               }),
             ),

@@ -497,6 +497,16 @@ export class ViewPanel {
   }
 
   /**
+   * Takes the stored saved filters after a write (the filter editor's, or another copy's), so the
+   * Filter picker and its names are current.
+   * @param {object[]} stored The stored filters.
+   * @returns {void}
+   */
+  takeFilters(stored) {
+    this.stored = stored ?? [];
+  }
+
+  /**
    * The view as Create or Save would hand it over.
    * @returns {object} The view (with its id in View settings).
    */

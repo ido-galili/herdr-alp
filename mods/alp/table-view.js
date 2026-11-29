@@ -14,6 +14,7 @@ import { div } from "gpui-kit";
 import { h_flex, v_flex, Popup } from "gpui-base";
 import { settings, theme } from "herdr";
 import { Avatar } from "./board-view.js";
+import { filterById, savedFilterId } from "./filters.js";
 import { ClaudeButton, checksChip } from "./my-day.js";
 import {
   CELL_PAD,
@@ -27,6 +28,7 @@ import {
   nextSort,
   sortRows,
   tableRows,
+  tableSourceOf,
   tableTotal,
   toggleColumn,
   visibleColumns,
@@ -201,7 +203,7 @@ export class TableView {
    * @returns {{ source: object | undefined, columns: string[], sort: object | null }}
    */
   current() {
-    return effectiveTable(this.props.view, this.props.draft);
+    return effectiveTable(this.props.view, this.props.draft, this.props.config);
   }
 
   /**
@@ -213,7 +215,7 @@ export class TableView {
    */
   change(change, cx) {
     const next = { ...this.current(), ...change };
-    this.props.onDraft?.(draftDiffers(this.props.view, next) ? next : null, cx);
+    this.props.onDraft?.(draftDiffers(this.props.view, next, this.props.config) ? next : null, cx);
     cx.notify();
   }
 
@@ -335,14 +337,16 @@ export class TableView {
    *     `{ data }`, `{ error }` or both; null or undefined while it loads. `missing`: what
    *     `resolveSource` answered instead of a spec, when it can't be fetched.
    *   - `unsaved`: whether Save and Discard show; by default whether the draft differs from the view.
-   *   - `config`: the settings, for the order priorities and statuses sort in.
+   *   - `config`: the settings, for the order priorities and statuses sort in, and the saved
+   *     filters a view on one reads its rows' kind and search from.
    *   - `wide`: whether the tab is wide (taken for the contract; which columns fit is worked out
    *     from the width). `width`: the tab's width in pixels, used until the table has measured its own.
    *   - `ctx`: the widgets' context (widgets.js `WidgetContext`): `pinButton`, `launch`, `prompt`,
    *     `openSettings`, `avatarPath`, `now`.
    *   - `onDraft(draft, cx)`: a column ticked, moved or a sort clicked: the whole table as it now
    *     stands, or null when that is the saved view again. `onSave`, `onDiscard`: the toolbar's
-   *     buttons. `onOpenFilter`: Filter (the caller opens the filter dialog on the source).
+   *     buttons. `onOpenFilter`: Filter (the caller opens the filter dialog on the source, or
+   *     the filter editor on a saved filter).
    * @returns {object} The table.
    */
   render(props) {
@@ -353,7 +357,7 @@ export class TableView {
     const data = props.result?.data;
     const rows = data ? tableRows(data, table.source, props.config) : [];
     const sorted = sortRows(rows, table.sort);
-    const unsaved = props.unsaved ?? draftDiffers(props.view, props.draft);
+    const unsaved = props.unsaved ?? draftDiffers(props.view, props.draft, props.config);
     const shown = visibleColumns(table.columns, this.widthPx());
     const body = v_flex()
       .id(`${id}-body`)
@@ -389,8 +393,9 @@ export class TableView {
   }
 
   /**
-   * The toolbar: the source's search in a read-only field with its count, Filter, Columns ▾, and
-   * Discard and Save while there are unsaved changes.
+   * The toolbar: the source's search in a read-only field with its count (a saved filter's
+   * name before its search), Filter, Columns ▾, and Discard and Save while there are unsaved
+   * changes.
    * @param {object} t The theme.
    * @param {string} id The ids' prefix.
    * @param {{ source: object | undefined, columns: string[] }} table The table as it stands.
@@ -399,9 +404,16 @@ export class TableView {
    * @returns {object}
    */
   toolbar(t, id, table, count, unsaved) {
-    const source = table.source ?? {};
+    const savedId = savedFilterId(table.source);
+    const saved = savedId ? filterById(this.props.config?.filters, savedId) : null;
+    const source = tableSourceOf(table.source, this.props.config) ?? {};
     const board = source.kind === "board";
     const text = board ? source.filter || "" : source.query || "";
+    const tooltip = saved
+      ? `The saved filter "${saved.name}" this table's rows come from`
+      : board
+        ? "The board filter this table's rows come from"
+        : "The search this table's rows come from";
     const field = h_flex()
       .id(`${id}-search`)
       .flex_1()
@@ -414,7 +426,10 @@ export class TableView {
       .border_1()
       .border_color(t.border)
       .text_size(11.5)
-      .tooltip(board ? "The board filter this table's rows come from" : "The search this table's rows come from")
+      .tooltip(tooltip)
+      .when(Boolean(saved), (el) =>
+        el.child(div().flex_none().max_w(200).truncate().font_medium().text_color(t.muted).child(saved.name)),
+      )
       .when(board && Boolean(source.workspace), (el) =>
         el.child(div().flex_none().text_color(t.dim).child(`${source.workspace} board`)),
       )
@@ -424,7 +439,7 @@ export class TableView {
           .min_w(0)
           .truncate()
           .text_color(text ? t.foreground : t.dim)
-          .child(text || (board ? "Every item" : "No search")),
+          .child(text || (board ? "Every item" : source.missing ? "Its filter was removed" : "No search")),
       )
       // A narrow field keeps its room for the search: the footer counts the rows too.
       .when(Boolean(count) && this.widthPx() >= ROOMY_FIELD, (el) =>
@@ -439,7 +454,11 @@ export class TableView {
       .child(field)
       .child(
         Button(t, `${id}-filter`, "Filter", (cx) => this.props.onOpenFilter?.(cx), {
-          tooltip: board ? "Change the board filter" : "Change the search",
+          tooltip: saved
+            ? "Edit the saved filter: every widget and view on it changes"
+            : board
+              ? "Change the board filter"
+              : "Change the search",
         }),
       )
       .child(this.columnsButton(t, id, table))
@@ -486,7 +505,7 @@ export class TableView {
    * @returns {object}
    */
   columnsMenu(t, id, table) {
-    const { rows, boardOnly } = columnMenu(table.columns, table.source);
+    const { rows, boardOnly } = columnMenu(table.columns, table.source, this.props.config);
     const drag = this.drag?.moved ? this.drag : null;
     /** A section heading of the menu. */
     const heading = (text) => div().px(9).pt(6).pb(3).text_size(10.5).font_semibold().text_color(t.dim).child(text);

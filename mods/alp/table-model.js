@@ -2,12 +2,15 @@
 // sources.js result. No UI, and nothing Herdr's: it runs under `node --test`.
 //
 // A Table view keeps `source` (package 16's Source: `{ kind: "search", query, where? }` or
-// `{ kind: "board", workspace, filter }`), `columns` (column ids, Title always first) and `sort`
+// `{ kind: "board", workspace, filter }`, or a saved filter's `{ filter }`, which every function
+// here reads as the inline source it stands for, from the settings' `filters`: `tableSourceOf`),
+// `columns` (column ids, Title always first) and `sort`
 // (`{ by, dir }` or null for the source's order). Its rows come from sources.js: `tableWidget`
 // gives `resolveSource` what it resolves to the `table: true` spec, and `tableRows` reads what
 // that spec loads (a search's `rows`, a board's `items`), the first 100.
 
 import { DEFAULT_PRIORITIES } from "./defaults.js";
+import { withSourceOf } from "./filters.js";
 
 /** How many rows a table shows: the first 100 its source finds. */
 export const MAX_ROWS = 100;
@@ -105,11 +108,22 @@ export const DEFAULT_COLUMNS = {
 };
 
 /**
+ * A table's source as its rows read it: a saved filter (`{ filter }`) as the inline search or
+ * board source it stands for (filters.js `sourceOf`), `{ missing, message }` when that filter is
+ * gone; any other source as it is.
+ * @param {object | null | undefined} source The table's source.
+ * @param {object} [config] The settings, with the saved `filters`.
+ * @returns {object | null | undefined} The source.
+ */
+export const tableSourceOf = (source, config) => withSourceOf({ type: "table", source }, config?.filters).source;
+
+/**
  * A source's kind, as the columns know it.
  * @param {{ kind?: string } | null | undefined} source The table's source.
+ * @param {object} [config] The settings, for a saved filter's kind.
  * @returns {"search" | "board"}
  */
-const kindOf = (source) => (source?.kind === "board" ? "board" : "search");
+const kindOf = (source, config) => (tableSourceOf(source, config)?.kind === "board" ? "board" : "search");
 
 /**
  * The pseudo-widget sources.js resolves a Table view's source through: `resolveSource(tableWidget(view),
@@ -123,13 +137,13 @@ export function tableWidget(view) {
 
 /**
  * The columns a source can show, in the Columns menu's order: Status and Iteration only for a
- * board's rows.
+ * board's rows (a saved filter's: its board's items).
  * @param {{ kind?: string } | null | undefined} source The table's source.
- * @param {object} [_config] The settings (reserved: the columns don't depend on them yet).
+ * @param {object} [config] The settings, for a saved filter's kind.
  * @returns {string[]} Column ids.
  */
-export function availableColumns(source, _config) {
-  const kind = kindOf(source);
+export function availableColumns(source, config) {
+  const kind = kindOf(source, config);
   return Object.keys(COLUMNS).filter((id) => COLUMNS[id].kinds.includes(kind));
 }
 
@@ -138,11 +152,12 @@ export function availableColumns(source, _config) {
  * first; the source's defaults when it has none.
  * @param {string[] | undefined} columns The view's `columns`.
  * @param {{ kind?: string } | null | undefined} source The table's source.
+ * @param {object} [config] The settings, for a saved filter's kind.
  * @returns {string[]} Column ids, "title" first.
  */
-export function shownColumns(columns, source) {
-  const allowed = new Set(availableColumns(source));
-  const wanted = Array.isArray(columns) && columns.length ? columns : DEFAULT_COLUMNS[kindOf(source)];
+export function shownColumns(columns, source, config) {
+  const allowed = new Set(availableColumns(source, config));
+  const wanted = Array.isArray(columns) && columns.length ? columns : DEFAULT_COLUMNS[kindOf(source, config)];
   const kept = [...new Set(wanted)].filter((id) => id !== "title" && allowed.has(id));
   return ["title", ...kept];
 }
@@ -152,18 +167,19 @@ export function shownColumns(columns, source) {
  * available ones in COLUMNS order, and for a search the board-only columns it can't have.
  * @param {string[] | undefined} columns The view's `columns`.
  * @param {{ kind?: string } | null | undefined} source The table's source.
+ * @param {object} [config] The settings, for a saved filter's kind.
  * @returns {{ rows: { id: string, label: string, shown: boolean, fixed: boolean }[],
  *   boardOnly: { id: string, label: string }[] }}
  */
-export function columnMenu(columns, source) {
-  const shown = shownColumns(columns, source);
-  const rest = availableColumns(source).filter((id) => !shown.includes(id));
+export function columnMenu(columns, source, config) {
+  const shown = shownColumns(columns, source, config);
+  const rest = availableColumns(source, config).filter((id) => !shown.includes(id));
   const rows = [
     ...shown.map((id) => ({ id, label: COLUMNS[id].label, shown: true, fixed: id === "title" })),
     ...rest.map((id) => ({ id, label: COLUMNS[id].label, shown: false, fixed: false })),
   ];
   const boardOnly =
-    kindOf(source) === "board"
+    kindOf(source, config) === "board"
       ? []
       : Object.keys(COLUMNS)
           .filter((id) => !COLUMNS[id].kinds.includes("search"))
@@ -274,12 +290,13 @@ export function visibleColumns(columns, widthPx) {
  * The priorities and statuses a source's rows rank by: Alp's priorities (defaults.js), and its
  * workspace's statuses, or for a search every workspace's, in their order.
  * @param {{ kind?: string, workspace?: string, where?: any } | null | undefined} source The source.
- * @param {object} [config] The settings.
+ * @param {object} [config] The settings (a saved filter's workspace from its `filters`).
  * @returns {{ priorities: string[], statuses: string[] }}
  */
 export function ranksFor(source, config) {
   const workspaces = config?.workspaces ?? [];
-  const named = source?.kind === "board" ? source.workspace : source?.where?.workspace;
+  const rows = tableSourceOf(source, config);
+  const named = rows?.kind === "board" ? rows.workspace : rows?.where?.workspace;
   const ws = named ? workspaces.find((each) => each.name === named) : null;
   const from = ws ? [ws] : workspaces;
   const priorities = [...DEFAULT_PRIORITIES];
@@ -353,11 +370,12 @@ function tableRow(item, ranks) {
  * with every column's field (null where the source has none).
  * @param {object | null | undefined} result The spec's `data`.
  * @param {{ kind?: string } | null | undefined} source The table's source.
- * @param {object} [config] The settings, for the order priorities and statuses sort in.
+ * @param {object} [config] The settings, for the order priorities and statuses sort in, and a
+ *   saved filter's kind.
  * @returns {object[]} The rows, in the source's order.
  */
 export function tableRows(result, source, config) {
-  const items = kindOf(source) === "board" ? result?.items : result?.rows;
+  const items = kindOf(source, config) === "board" ? result?.items : result?.rows;
   if (!Array.isArray(items)) return [];
   const ranks = ranksFor(source, config);
   return items.slice(0, MAX_ROWS).map((item) => tableRow(item, ranks));
@@ -404,14 +422,16 @@ export function footerWords(rows, total) {
  * @param {{ source?: object, columns?: string[], sort?: object | null }} view The saved view.
  * @param {{ source?: object, columns?: string[], sort?: object | null } | null | undefined} draft
  *   The unsaved changes, if any.
- * @returns {{ source: object | undefined, columns: string[], sort: object | null }} `columns` as
+ * @param {object} [config] The settings, for a saved filter's kind.
+ * @returns {{ source: object | undefined, columns: string[], sort: object | null }} `source` as
+ *   the view keeps it (a saved filter's `{ filter }` too: `tableSourceOf` reads it); `columns` as
  *   shown (`shownColumns`).
  */
-export function effectiveTable(view, draft) {
+export function effectiveTable(view, draft, config) {
   const source = draft && "source" in draft ? draft.source : view?.source;
   const columns = draft && "columns" in draft ? draft.columns : view?.columns;
   const sort = draft && "sort" in draft ? draft.sort : view?.sort;
-  return { source, columns: shownColumns(columns, source), sort: sort ?? null };
+  return { source, columns: shownColumns(columns, source, config), sort: sort ?? null };
 }
 
 /**
@@ -435,11 +455,12 @@ function stable(value) {
  * columns (as shown) or another sort.
  * @param {object} view The saved view.
  * @param {object | null | undefined} draft The unsaved changes.
+ * @param {object} [config] The settings, for a saved filter's kind.
  * @returns {boolean}
  */
-export function draftDiffers(view, draft) {
+export function draftDiffers(view, draft, config) {
   if (!draft) return false;
-  const saved = effectiveTable(view, null);
-  const now = effectiveTable(view, draft);
+  const saved = effectiveTable(view, null, config);
+  const now = effectiveTable(view, draft, config);
   return stable(saved) !== stable(now);
 }

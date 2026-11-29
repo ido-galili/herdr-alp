@@ -21,8 +21,10 @@ import {
   moveColumn,
   nextSort,
   shownColumns,
+  ranksFor,
   sortRows,
   tableRows,
+  tableSourceOf,
   tableTotal,
   tableWidget,
   toggleColumn,
@@ -330,6 +332,65 @@ describe("the draft", () => {
     assert.equal(draftDiffers(view, { sort: { by: "repo", dir: "desc" } }), true);
     assert.equal(draftDiffers(view, { columns: ["title"] }), true);
     assert.equal(draftDiffers(view, { source: { ...SEARCH, query: "is:open" } }), true);
+  });
+});
+
+describe("a Table view on a saved filter", () => {
+  const filters = [
+    { id: "fweb", name: "Website todo", returns: "items", board: { filter: "status:Todo", workspace: "Website" } },
+    {
+      id: "fbugs",
+      name: "Core bugs",
+      returns: "issues",
+      query: "is:issue type:Bug",
+      where: { workspace: "Herdr core" },
+    },
+  ];
+  const config = { ...CONFIG, filters };
+  const onBoard = { filter: "fweb" };
+  const onSearch = { filter: "fbugs" };
+
+  it("reads the filter's source", () => {
+    assert.deepEqual(tableSourceOf(onBoard, config), { kind: "board", filter: "status:Todo", workspace: "Website" });
+    assert.deepEqual(tableSourceOf(onSearch, config), {
+      kind: "search",
+      query: "is:issue type:Bug",
+      where: { workspace: "Herdr core" },
+    });
+    assert.equal(tableSourceOf(SEARCH, config), SEARCH, "an inline source as it is");
+    assert.equal(tableSourceOf({ filter: "gone" }, config).missing, "filter");
+    // An inline board filter whose text is a filter's id is that text.
+    const inline = { kind: "board", workspace: "Website", filter: "fbugs" };
+    assert.equal(tableSourceOf(inline, config), inline);
+  });
+
+  it("has the columns of what the filter returns", () => {
+    assert.deepEqual(availableColumns(onBoard, config), availableColumns(BOARD, config));
+    assert.deepEqual(availableColumns(onSearch, config), availableColumns(SEARCH, config));
+    assert.deepEqual(shownColumns(undefined, onBoard, config), DEFAULT_COLUMNS.board);
+    assert.deepEqual(shownColumns(["status", "repo"], onBoard, config), ["title", "status", "repo"]);
+    assert.deepEqual(columnMenu(["title"], onBoard, config).boardOnly, []);
+    assert.ok(columnMenu(["title"], onSearch, config).boardOnly.length > 0);
+  });
+
+  it("reads a board filter's items and ranks by its workspace's statuses", () => {
+    const items = [row({ number: 1, status: "Done" }), row({ number: 2, status: "Todo" })];
+    assert.deepEqual(
+      tableRows({ items }, onBoard, config).map((each) => each.number),
+      [1, 2],
+    );
+    assert.deepEqual(tableRows({ rows: items }, onBoard, config), [], "a board reads items, not rows");
+    const core = { ...CONFIG, filters, workspaces: [{ ...CORE, statuses: ["Triage", "Fixed"] }, WEB] };
+    assert.deepEqual(ranksFor(onSearch, core).statuses, ["Triage", "Fixed"]);
+    assert.deepEqual(ranksFor(onBoard, core).statuses, WEB.statuses);
+  });
+
+  it("keeps the view's own source in the draft, and its default columns don't show the dot", () => {
+    const view = { id: "t2", source: onBoard };
+    const table = effectiveTable(view, null, config);
+    assert.deepEqual(table, { source: onBoard, columns: DEFAULT_COLUMNS.board, sort: null });
+    assert.equal(draftDiffers(view, { columns: DEFAULT_COLUMNS.board }, config), false);
+    assert.equal(draftDiffers(view, { source: onSearch }, config), true);
   });
 });
 
