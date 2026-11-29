@@ -20,7 +20,7 @@ registerHooks({
 });
 
 const { normalizeConfig } = await import("../mods/alp/config.js");
-const { TYPES, presetWidget } = await import("../mods/alp/widget-schema.js");
+const { PRESETS, TYPES, presetWidget } = await import("../mods/alp/widget-schema.js");
 const {
   TYPE_ORDER,
   blankWidget,
@@ -33,6 +33,7 @@ const {
   needsSettings,
   presetState,
   searchChips,
+  sketchOf,
   typeSummary,
   widgetChanged,
   widgetFilterRows,
@@ -340,4 +341,23 @@ test("a widget's search is written into its saved layout, or the default layout 
       ),
     /no search/,
   );
+});
+
+test("Add widget draws a sketch for every type and every preset", () => {
+  const kinds = ["line", "digit", "bar", "progress", "cells", "dot", "strip"];
+  const known = (row) => kinds.some((kind) => row[kind] !== undefined);
+  for (const type of TYPE_ORDER) {
+    const rows = sketchOf(type);
+    assert.ok(rows.length > 0 && rows.length <= 4, type);
+    assert.ok(rows.every(known), type);
+  }
+  for (const preset of PRESETS) {
+    const rows = sketchOf(preset.type, preset.id);
+    assert.ok(rows.length > 0 && rows.length <= 4, preset.id);
+    assert.ok(rows.every(known), preset.id);
+  }
+  // Red default branches is a red bar; a preset without its own drawing draws its type's.
+  assert.deepEqual(sketchOf("action", "redBranches")[1], { bar: [{ w: 0.7, color: "blocked" }] });
+  assert.equal(sketchOf("prList", "nothing"), sketchOf("prList"));
+  assert.deepEqual(sketchOf("nothing"), []);
 });

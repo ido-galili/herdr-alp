@@ -175,9 +175,14 @@ the Overview starts on all your repositories, with a card that offers to add a w
     hole; Tidy up moves every widget up as far as it goes, closing the gaps. Click a widget's
     title to rename it. The keyboard works too: Tab between widgets, arrows move the focused one
     a cell (into empty room too), ⇧ and an arrow resize it, ⌫ removes it and ↵ opens its
-    settings. To put a widget under the one below it, move that one up. Add widget opens a panel
-    beside the grid that stays open while you add: every type, each with its presets and a Blank
-    one; a new widget lands in the first free spot its size fits (a gap counts), with a purple
+    settings. To put a widget under the one below it, move that one up. While you edit, the
+    header stays put. Add widget opens a pane on the right, from under the header to the bottom
+    of the tab, that scrolls on its own and stays open while you add: every type, each with a
+    small sketch of how it looks and its presets (each with its own sketch) and a Blank one. The
+    grid takes the width the pane leaves and shows 4 columns only when that is 1000 px or more,
+    else 2 until you close the pane; on a tab under 1000 px the pane lies over the grid's right
+    side instead. A widget's settings open in the same pane; opened from Add widget, they take its
+    place with a ← back to it. A new widget lands in the first free spot its size fits (a gap counts), with a purple
     ring, and the tab scrolls to it. Any widget can be added twice,
     except Today, once per layout. A widget that reads one workspace (Milestone, say) opens its
     settings by itself on All repos, to pick it. "Added Milestone · Undo", "Removed Milestone ·

@@ -3,8 +3,9 @@
 // works out what they show; this file draws it.
 //
 // Mounting them (main.js does): draw `AddWidgetPanel(...)` or a `WidgetSettings`'s
-// `render(...)` at the dashboard's right edge while edit mode is on; both fill the height they
-// are given and are 340 px wide. `AddWidgetPanel` keeps nothing: which type is open and the search
+// `render(...)` in the edit pane at the right of Alp's content while edit mode is on; both fill
+// the pane, which gives them their width, border and height, and scroll their own body.
+// `AddWidgetPanel` keeps nothing: which type is open and the search
 // text are the caller's props. A `WidgetSettings` keeps the draft it edits, so keep the one you
 // made until Save or Cancel. `RenameField` goes in place of the widget's name in its title row.
 //
@@ -21,7 +22,7 @@ import { h_flex, v_flex, Input, InputState } from "gpui-base";
 import { theme } from "herdr";
 import { toggleTerm } from "./search-terms.js";
 import { ACTION_RUNS_DEFAULT, resolveSource } from "./sources.js";
-import { ICONS, IconButton, Toggle, pressOnKey } from "./ui.js";
+import { ICONS, IconButton, Toggle, pressOnKey, warningColor } from "./ui.js";
 import {
   KIND_LABELS,
   TYPE_GROUPS,
@@ -38,14 +39,12 @@ import {
   scopeName,
   scopeWorkspace,
   searchChips,
+  sketchOf,
   typeSummary,
   whereOf,
   workspaceChoices,
 } from "./widget-edit.js";
 import { TYPES, canAdd, presetById, presetWidget, widgetName } from "./widget-schema.js";
-
-/** How wide both panels are. */
-const PANEL_W = 340;
 
 /** A deep copy of plain JSON data. */
 const copy = (value) => (value === undefined ? undefined : JSON.parse(JSON.stringify(value)));
@@ -438,8 +437,8 @@ function Section(t, title, children) {
 }
 
 /**
- * The frame both panels share: a column at the right edge, its header, a body that scrolls and a
- * footer.
+ * The frame both panels share: a column filling the edit pane, its header, a body that scrolls
+ * and a footer.
  * @param {object} t The theme.
  * @param {string} id A unique element id.
  * @param {object} header The header row.
@@ -450,12 +449,8 @@ function Section(t, title, children) {
 function PanelFrame(t, id, header, body, footer) {
   return v_flex()
     .id(id)
-    .flex_none()
-    .w(PANEL_W)
-    .h_full()
+    .size_full()
     .min_h(0)
-    .border_l_1()
-    .border_color(t.border)
     .bg(t.background)
     .child(
       h_flex().flex_none().px(14).pt(12).pb(10).gap(8).items_start().border_b_1().border_color(t.border).child(header),
@@ -474,6 +469,162 @@ function PanelFrame(t, id, header, body, footer) {
  * @returns {string} Such as "2×3".
  */
 const sized = ({ w, h }) => `${w}×${h}`;
+
+/** A sketch's size (DashToday's `.th`), and the room inside its border and padding. */
+const SKETCH = { w: 52, h: 34, pad: 5 };
+const SKETCH_INNER = SKETCH.w - 2 * SKETCH.pad - 2;
+
+/**
+ * A sketch's colour role as the theme's colour (widget-edit.js `sketchOf` names them).
+ * @param {object} t The theme.
+ * @param {string | undefined} role The role; missing is a plain line's.
+ * @returns {string} The colour.
+ */
+function sketchColor(t, role) {
+  switch (role) {
+    case "accent":
+      return t.accent;
+    case "done":
+      return t.done;
+    case "blocked":
+      return t.blocked;
+    case "warning":
+      return warningColor(t);
+    case "working":
+      return t.working;
+    case "cyan":
+      return t.ansi6 ?? t.accent;
+    case "blue":
+      return t.ansi4 ?? t.working;
+    case "fg":
+      return t.foreground;
+    default:
+      return t.dim;
+  }
+}
+
+/**
+ * One row of a sketch (see widget-edit.js `sketchOf`).
+ * @param {object} t The theme.
+ * @param {object} row The row.
+ * @returns {object} The row drawn.
+ */
+function sketchRow(t, row) {
+  const px = (part) => Math.max(2, Math.round(part * SKETCH_INNER));
+  const line = (part, color) => div().flex_none().w(px(part)).h(3).rounded(2).bg(color);
+  if (row.digit !== undefined) {
+    return div()
+      .flex_none()
+      .h(11)
+      .line_height(11)
+      .text_size(11)
+      .font_semibold()
+      .text_color(sketchColor(t, row.color))
+      .child(row.digit);
+  }
+  if (row.bar) {
+    return h_flex()
+      .flex_none()
+      .h(3)
+      .rounded(2)
+      .overflow_hidden()
+      .children(row.bar.map((part) => div().flex_none().w(px(part.w)).h(3).bg(sketchColor(t, part.color))));
+  }
+  if (row.progress !== undefined) {
+    return div()
+      .flex_none()
+      .relative()
+      .w_full()
+      .h(4)
+      .rounded(2)
+      .bg(t.border)
+      .when(row.progress > 0, (el) =>
+        el.child(div().absolute().left(0).top(0).h(4).w(px(row.progress)).rounded(2).bg(sketchColor(t, row.color))),
+      );
+  }
+  if (row.cells) {
+    return h_flex()
+      .flex_none()
+      .gap(3)
+      .children(row.cells.map((part, index) => line(part, index ? t.border : t.dim)));
+  }
+  if (row.strip) {
+    return h_flex()
+      .flex_none()
+      .gap(2)
+      .children(row.strip.map((color) => div().flex_none().size(4).rounded(1).bg(sketchColor(t, color))));
+  }
+  if (row.dot) {
+    return h_flex()
+      .flex_none()
+      .gap(4)
+      .items_center()
+      .child(div().flex_none().size(6).rounded_full().bg(sketchColor(t, row.dot)))
+      .child(line(row.line ?? 0.5, t.dim));
+  }
+  const lead = (() => {
+    const color = sketchColor(t, row.color ?? "line");
+    switch (row.lead) {
+      case "dot":
+        return div().flex_none().size(4).rounded_full().bg(color);
+      case "ring":
+        return div().flex_none().size(5).rounded_full().border_1().border_color(color);
+      case "face":
+        return div().flex_none().size(5).rounded_full().bg(t.muted);
+      case "box":
+        return div().flex_none().size(5).rounded(1).border_1().border_color(t.dim);
+      case "boxOn":
+        return div().flex_none().size(5).rounded(1).bg(t.accent);
+      default:
+        return null;
+    }
+  })();
+  return h_flex()
+    .flex_none()
+    .w_full()
+    .gap(3)
+    .items_center()
+    .when(Boolean(lead), (el) => el.child(lead))
+    .child(line(row.line * (lead ? 0.8 : 1) * (row.tag ? 0.75 : 1), t.dim))
+    .when(Boolean(row.tag), (el) =>
+      el.child(div().flex_1()).child(div().flex_none().w(8).h(3).rounded(2).bg(sketchColor(t, row.tag))),
+    );
+}
+
+/**
+ * The small drawing of a widget beside its type or preset in Add widget (DashToday's `.th`):
+ * lines for a list, a big number over a bar for a number, and so on. A Blank's is an empty dashed
+ * frame with a plus.
+ * @param {object} t The theme.
+ * @param {object[]} rows The drawing's rows, from widget-edit.js `sketchOf`.
+ * @param {{ blank?: boolean, faded?: boolean }} [options] `blank` draws a Blank's; `faded` a
+ *   preset that can't be added here.
+ * @returns {object} The sketch, 52×34.
+ */
+function Sketch(t, rows, { blank = false, faded = false } = {}) {
+  const frame = v_flex()
+    .flex_none()
+    .w(SKETCH.w)
+    .h(SKETCH.h)
+    .p(SKETCH.pad)
+    .gap(3)
+    .rounded(5)
+    .border_1()
+    .border_color(t.border)
+    .bg(t.canvas)
+    .overflow_hidden()
+    .when(faded, (el) => el.opacity(0.45));
+  if (blank) {
+    return frame
+      .border_dashed()
+      .bg(t.background)
+      .items_center()
+      .justify_center()
+      .child(div().text_size(13).text_color(t.dim).child("+"));
+  }
+  // Number sketches sit their number on top; lists spread their lines down the frame.
+  return frame.when(rows.length < 4, (el) => el.justify_center()).children(rows.map((row) => sketchRow(t, row)));
+}
 
 /** The tag Add widget shows after a type that reads one workspace, or is the account's or optional. */
 const TYPE_TAGS = { milestone: "Workspace", action: "Workspace", repoList: "Account", today: "Optional" };
@@ -543,44 +694,53 @@ export function AddWidgetPanel({
           : state.asks
             ? "asks for a workspace"
             : null;
-    return h_flex()
-      .id(`${id}-p-${presetId}`)
-      .w_full()
-      .min_h(30)
-      .pl(14)
-      .gap(8)
-      .items_center()
-      .child(
-        div()
-          .flex_1()
-          .min_w(0)
-          .truncate()
-          .text_size(12)
-          .text_color(disabled ? t.dim : t.foreground)
-          .child(preset.name),
-      )
-      .when(Boolean(status), (el) =>
-        el.child(
-          div()
-            .flex_none()
-            .max_w(150)
-            .truncate()
-            .text_size(11)
-            .text_color(here.length && !disabled ? t.done : t.dim)
-            .child(status),
-        ),
-      )
-      .when(!disabled, (el) =>
-        el.child(
-          Button(
-            t,
-            `${id}-add-${presetId}`,
-            here.length ? "Add another" : "Add",
-            (cx) => add(presetWidget(presetId, config, ws), cx),
-            { tooltip: `Add ${preset.name} at ${sized(preset.size)}` },
+    return (
+      h_flex()
+        .id(`${id}-p-${presetId}`)
+        .w_full()
+        .py(3)
+        .pl(14)
+        .gap(8)
+        .items_center()
+        .child(Sketch(t, sketchOf(preset.type, presetId), { faded: disabled }))
+        // The name, and under it whether it's here or why it can't be added: beside the sketch
+        // there's no room for both on one line.
+        .child(
+          v_flex()
+            .flex_1()
+            .min_w(0)
+            .gap(1)
+            .child(
+              div()
+                .truncate()
+                .text_size(12)
+                .text_color(disabled ? t.dim : t.foreground)
+                .child(preset.name),
+            )
+            .when(Boolean(status), (el) =>
+              el.child(
+                div()
+                  .id(`${id}-s-${presetId}`)
+                  .truncate()
+                  .text_size(11)
+                  .text_color(here.length && !disabled ? t.done : t.dim)
+                  .tooltip(status)
+                  .child(status),
+              ),
+            ),
+        )
+        .when(!disabled, (el) =>
+          el.child(
+            Button(
+              t,
+              `${id}-add-${presetId}`,
+              here.length ? "Add another" : "Add",
+              (cx) => add(presetWidget(presetId, config, ws), cx),
+              { tooltip: `Add ${preset.name} at ${sized(preset.size)}` },
+            ),
           ),
-        ),
-      );
+        )
+    );
   };
 
   /** A type's Blank: the type with no source, which opens its settings at Source. */
@@ -597,10 +757,11 @@ export function AddWidgetPanel({
     return h_flex()
       .id(`${id}-blank-${type}`)
       .w_full()
-      .min_h(30)
+      .py(3)
       .pl(14)
       .gap(8)
       .items_center()
+      .child(Sketch(t, [], { blank: true }))
       .child(
         div()
           .flex_1()
@@ -630,7 +791,7 @@ export function AddWidgetPanel({
       .w_full()
       .px(8)
       .py(7)
-      .gap(8)
+      .gap(10)
       .items_center()
       .rounded(7)
       .cursor_pointer()
@@ -643,6 +804,7 @@ export function AddWidgetPanel({
         if (!searching) onToggleType?.(type, cx);
       })
       .on_key_down(pressOnKey((cx) => !searching && onToggleType?.(type, cx)))
+      .child(Sketch(t, sketchOf(type)))
       .child(
         v_flex()
           .flex_1()
@@ -1738,14 +1900,17 @@ export class WidgetSettings {
   /**
    * Draws the panel: the header, then (on All repos, when a workspace is needed) the Workspace
    * field first, Name, Source, Show, the size limits, and the footer with Change type…, Cancel
-   * and Save.
+   * and Save. Opened over Add widget, its header starts with a back arrow to it.
    * @param {{ id: string, t?: object, onSave(widget: object, cx: object): void, onCancel(cx: object): void,
-   *   onOpenFilter?(widget: object, cx: object): void }} props `onSave` gets the cleaned widget
-   *   (its size may have changed with its type: re-place it with dashboard-grid.js's `resize`);
-   *   `onOpenFilter` gets the draft as a widget, for the filter dialog (then call `takeSearch`).
+   *   onOpenFilter?(widget: object, cx: object): void, back?: string, onClose?(cx: object): void }} props
+   *   `onSave` gets the cleaned widget (its size may have changed with its type: re-place it with
+   *   dashboard-grid.js's `resize`); `onOpenFilter` gets the draft as a widget, for the filter
+   *   dialog (then call `takeSearch`). `back` names the panel under this one ("Add widget"): the
+   *   header then starts with a back arrow, which cancels like Cancel and Esc, and × calls
+   *   `onClose` (closing both) in place of `onCancel`.
    * @returns {object} The panel.
    */
-  render({ id, t = theme(), onSave, onCancel, onOpenFilter }) {
+  render({ id, t = theme(), onSave, onCancel, onOpenFilter, back, onClose }) {
     const type = this.draft.type;
     const spec = TYPES[type];
     const kind = this.kind();
@@ -1754,6 +1919,10 @@ export class WidgetSettings {
     const cancel = (cx) => {
       this.release(cx);
       onCancel?.(cx);
+    };
+    const close = (cx) => {
+      this.release(cx);
+      (back && onClose ? onClose : onCancel)?.(cx);
     };
     const save = (cx) => {
       const widget = this.widget();
@@ -1826,6 +1995,15 @@ export class WidgetSettings {
       .w_full()
       .gap(8)
       .items_start()
+      .when(Boolean(back), (el) =>
+        el.child(
+          IconButton(`${id}-back`, null, (cx) => cancel(cx), {
+            mark: div().text_size(14).child("←"),
+            tooltip: `Back to ${back}, without saving (Esc)`,
+            label: "Back",
+          }),
+        ),
+      )
       .child(
         v_flex()
           .flex_1()
@@ -1841,8 +2019,8 @@ export class WidgetSettings {
           ),
       )
       .child(
-        IconButton(`${id}-close`, ICONS.close, (cx) => cancel(cx), {
-          tooltip: "Close without saving (Esc)",
+        IconButton(`${id}-close`, ICONS.close, (cx) => close(cx), {
+          tooltip: back ? `Close, and ${back} with it, without saving` : "Close without saving (Esc)",
           label: "Close",
         }),
       );

@@ -163,6 +163,143 @@ export function typeSummary(type, here) {
 }
 
 /**
+ * The small drawing beside each type and preset in Add widget (DashToday's `.th`), as data that
+ * widget-panels.js draws: rows from top to bottom, each one of
+ * - `{ line, lead?, tag?, color? }`: a line `line` of the width long (0–1); `lead` puts a mark
+ *   before it ("dot", "ring", "face", "box", "boxOn"), `tag` a short coloured chip after it;
+ * - `{ digit, color }`: a big number;
+ * - `{ bar: [{ w, color }] }`: a bar in coloured parts, `w` of the width each;
+ * - `{ progress, color }`: a track filled `progress` of the way;
+ * - `{ cells: [w, ...] }`: a table row's cells;
+ * - `{ dot, line }`: a status dot and a short line, an action's last run;
+ * - `{ strip: [color, ...] }`: an action's runs, oldest first.
+ * Colours are roles the drawing maps to the theme: "line", "accent", "done", "blocked",
+ * "warning", "working", "cyan", "blue" and "fg".
+ */
+const TYPE_SKETCHES = {
+  prList: [{ line: 0.6 }, { line: 1 }, { line: 0.8 }, { line: 0.7 }],
+  issueList: [{ line: 0.5 }, { line: 1 }, { line: 1 }, { line: 0.6 }],
+  repoList: [
+    { cells: [0.45, 0.2, 0.2] },
+    { cells: [0.35, 0.2, 0.2] },
+    { cells: [0.5, 0.2, 0.2] },
+    { cells: [0.3, 0.2, 0.2] },
+  ],
+  milestone: [{ progress: 0.7, color: "done" }, { line: 1 }, { line: 0.4 }],
+  today: [
+    { line: 0.55, lead: "boxOn" },
+    { line: 0.8, lead: "box" },
+    { line: 0.45, lead: "box" },
+  ],
+  statistics: [
+    { digit: "7", color: "fg" },
+    {
+      bar: [
+        { w: 0.3, color: "blocked" },
+        { w: 0.4, color: "warning" },
+        { w: 0.3, color: "line" },
+      ],
+    },
+  ],
+  count: [{ digit: "2", color: "blocked" }, { bar: [{ w: 0.5, color: "blocked" }] }],
+  action: [{ dot: "done", line: 0.5 }, { strip: ["done", "done", "blocked", "done", "done", "done"] }],
+};
+
+/**
+ * A count preset's drawing: its number and a short bar, in its colour.
+ * @param {string} digit The number drawn.
+ * @param {string} color Its colour's role.
+ * @param {number} w How long the bar is (0–1).
+ * @returns {object[]} The drawing's rows.
+ */
+const countSketch = (digit, color, w) => [{ digit, color }, { bar: [{ w, color }] }];
+
+/**
+ * A statistics preset's drawing: its number over a bar in its parts' colours.
+ * @param {string} digit The number drawn.
+ * @param {Array<[number, string]>} parts Each part's length (0–1) and colour's role.
+ * @returns {object[]} The drawing's rows.
+ */
+const statisticsSketch = (digit, parts) => [{ digit, color: "fg" }, { bar: parts.map(([w, color]) => ({ w, color })) }];
+
+/** Each preset's drawing, a variation of its type's; a preset missing here draws its type's. */
+const PRESET_SKETCHES = {
+  reviews: [
+    { line: 0.5, tag: "warning" },
+    { line: 0.7, tag: "done" },
+    { line: 0.45, tag: "working" },
+    { line: 0.6, tag: "done" },
+  ],
+  myPrs: [{ line: 0.6, tag: "done" }, { line: 0.45, tag: "blocked" }, { line: 0.7, tag: "done" }, { line: 0.5 }],
+  openPrs: [
+    { line: 0.6, lead: "face" },
+    { line: 0.8, lead: "face" },
+    { line: 0.5, lead: "face" },
+    { line: 0.7, lead: "face" },
+  ],
+  waitingOnCi: [
+    { line: 0.6, lead: "dot", color: "working" },
+    { line: 0.8, lead: "dot", color: "working" },
+    { line: 0.5, lead: "dot", color: "working" },
+  ],
+  mine: [
+    { line: 0.3, lead: "dot", color: "accent" },
+    { line: 0.9 },
+    { line: 0.7 },
+    { line: 0.35, lead: "dot", color: "working" },
+  ],
+  inFlight: [
+    { line: 0.7, lead: "face", tag: "working" },
+    { line: 0.5, lead: "face", tag: "accent" },
+    { line: 0.8, lead: "face", tag: "working" },
+  ],
+  unassigned: [
+    { line: 0.7, lead: "ring", color: "warning" },
+    { line: 0.5, lead: "ring", color: "warning" },
+    { line: 0.8, lead: "ring", color: "warning" },
+  ],
+  triage: countSketch("5", "warning", 0.4),
+  customer: countSketch("3", "cyan", 0.6),
+  yourFailingPrs: countSketch("2", "blocked", 0.5),
+  reviewCount: countSketch("3", "accent", 0.45),
+  myPrsCount: countSketch("4", "done", 0.6),
+  mineCount: countSketch("6", "blue", 0.7),
+  openBugs: statisticsSketch("7", [
+    [0.3, "blocked"],
+    [0.4, "warning"],
+    [0.3, "line"],
+  ]),
+  myPrsByDecision: statisticsSketch("4", [
+    [0.5, "done"],
+    [0.25, "blocked"],
+    [0.25, "line"],
+  ]),
+  mineByStatus: statisticsSketch("6", [
+    [0.3, "accent"],
+    [0.3, "working"],
+    [0.4, "done"],
+  ]),
+  nightly: TYPE_SKETCHES.action,
+  redBranches: [{ dot: "blocked", line: 0.5 }, { bar: [{ w: 0.7, color: "blocked" }] }],
+  deploy: [{ dot: "done", line: 0.6 }, { strip: ["done", "done", "done", "done", "done", "done"] }],
+  release: [{ dot: "accent", line: 0.4 }, { strip: ["done", "done", "done", "working"] }],
+  milestone: TYPE_SKETCHES.milestone,
+  noMilestone: [{ progress: 0, color: "line" }, { line: 0.8 }, { line: 0.6 }],
+  today: TYPE_SKETCHES.today,
+  repos: TYPE_SKETCHES.repoList,
+};
+
+/**
+ * The drawing beside a type, or one of its presets, in Add widget.
+ * @param {string} type The type.
+ * @param {string | null} [presetId] A preset of it, or null for the type's own.
+ * @returns {object[]} The drawing's rows (see `TYPE_SKETCHES`); empty for a type it doesn't know.
+ */
+export function sketchOf(type, presetId = null) {
+  return (presetId && PRESET_SKETCHES[presetId]) || TYPE_SKETCHES[type] || [];
+}
+
+/**
  * An empty source of a kind, as a Blank widget's settings start it (or a kind switch in them).
  * @param {string} kind The source kind.
  * @param {"*" | string | object} scope The layout's scope: a search looks at the shown workspace

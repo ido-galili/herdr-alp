@@ -197,6 +197,8 @@ const KeepPress = (child) =>
  *   it alone).
  * - `undoNote` (string, optional): "Added Milestone", "Removed Milestone" or "Tidied up"; the bar
  *   shows it with "· Undo", which calls `onUndo(cx)`.
+ * - `narrowHint` (string, optional): what the narrow edit bar says in place of "Widen the tab to
+ *   arrange side by side", as when the edit pane is what leaves the grid 2 columns.
  * - Callbacks, each with the event's context last:
  *   `onChange(layout, cx)` after every move, resize, removal or Tidy up (the new wide layout);
  *   `onOpenSettings(id, cx)` (gear, or ↵);
@@ -778,7 +780,14 @@ export class DashboardView {
           .w_full()
           .items_center()
           .gap(8)
-          .child(div().flex_1().min_w(0).truncate().text_color(t.dim).child("Widen the tab to arrange side by side"))
+          .child(
+            div()
+              .flex_1()
+              .min_w(0)
+              .truncate()
+              .text_color(t.dim)
+              .child(this.props.narrowHint ?? "Widen the tab to arrange side by side"),
+          )
           .child(buttons),
       );
   }
