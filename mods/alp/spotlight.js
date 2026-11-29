@@ -5,7 +5,7 @@
 import { div } from "gpui-kit";
 import { h_flex, v_flex, Popup } from "gpui-base";
 import { theme } from "herdr";
-import { Bar, Chip, daysUntil, formatDate, statusColor, warningColor } from "./ui.js";
+import { Bar, Chip, TYPE, daysUntil, formatDate, statusColor, warningColor } from "./ui.js";
 
 const WEEK_DAYS = 7;
 
@@ -59,11 +59,11 @@ export function MilestoneMenu(
       onToggle(cx);
     })
     .when(Boolean(tooltip) && !open, (el) => el.tooltip(tooltip))
-    .text_size(12)
+    .text_size(TYPE.body)
     .text_color(t.foreground)
     .child(div().font_medium().child(label))
-    .when(Boolean(tag), (el) => el.child(div().text_size(11.5).text_color(t.dim).child(`· ${tag}`)))
-    .child(div().text_size(11.5).text_color(t.dim).child("▾"));
+    .when(Boolean(tag), (el) => el.child(div().text_size(TYPE.small).text_color(t.dim).child(`· ${tag}`)))
+    .child(div().text_size(TYPE.small).text_color(t.dim).child("▾"));
   if (!open) return trigger;
   const list = v_flex()
     .id(`${id}-list`)
@@ -84,7 +84,7 @@ export function MilestoneMenu(
               .px(8)
               .pt(index ? 6 : 2)
               .pb(2)
-              .text_size(11.5)
+              .text_size(TYPE.small)
               .font_medium()
               .text_color(t.dim)
               .child(row.heading)
@@ -107,23 +107,25 @@ export function MilestoneMenu(
                     h_flex()
                       .gap(6)
                       .items_baseline()
-                      .text_size(12)
+                      .text_size(TYPE.body)
                       .text_color(row.key === picked ? t.accent : t.foreground)
                       .child(div().font_medium().child(row.title))
-                      .when(Boolean(row.tag), (el) => el.child(div().text_size(11.5).text_color(t.dim).child(row.tag))),
+                      .when(Boolean(row.tag), (el) =>
+                        el.child(div().text_size(TYPE.small).text_color(t.dim).child(row.tag)),
+                      ),
                   )
                   .when(Boolean(row.sub), (el) =>
                     el.child(
                       div()
                         .truncate()
-                        .text_size(11.5)
+                        .text_size(TYPE.small)
                         .text_color(row.subColor ?? t.dim)
                         .child(row.sub),
                     ),
                   ),
               )
               .when(Boolean(row.right), (el) =>
-                el.child(div().flex_none().text_size(11.5).text_color(t.dim).child(row.right)),
+                el.child(div().flex_none().text_size(TYPE.small).text_color(t.dim).child(row.right)),
               ),
       ),
     );
@@ -212,7 +214,7 @@ export function ProgressBand(t, config, shown) {
     h_flex()
       .gap(8)
       .items_center()
-      .text_size(11.5)
+      .text_size(TYPE.small)
       .child(div().flex_none().text_color(t.dim).child(title))
       .child(div().flex_1())
       .when(Boolean(right), (el) => el.child(div().min_w(0).truncate().text_color(right.color).child(right.text)));

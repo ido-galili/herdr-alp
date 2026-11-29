@@ -34,6 +34,7 @@ import {
   Note,
   Row,
   TextButton,
+  TYPE,
   Toggle,
   ago,
   formatDate,
@@ -417,7 +418,14 @@ function Heading(t, group) {
  * @returns {object} The footer.
  */
 function Footer(t, more) {
-  return div().flex_none().h(LINE.footer).mt(LINE.gap).px(6).text_size(11.5).text_color(t.dim).child(moreWords(more));
+  return div()
+    .flex_none()
+    .h(LINE.footer)
+    .mt(LINE.gap)
+    .px(6)
+    .text_size(TYPE.small)
+    .text_color(t.dim)
+    .child(moreWords(more));
 }
 
 /**
@@ -477,13 +485,15 @@ function Frame(widget, opts, { extras = [], note = null, outline = null, body, l
             .flex_none()
             .max_w(260)
             .truncate()
-            .text_size(12.5)
+            .text_size(TYPE.cardTitle)
             .font_semibold()
             .text_color(t.foreground)
             .child(titleOf(widget, opts)),
         )
         .children(lead.filter(Boolean))
-        .when(Boolean(note), (el) => el.child(div().min_w(0).truncate().text_size(11.5).text_color(t.dim).child(note)))
+        .when(Boolean(note), (el) =>
+          el.child(div().min_w(0).truncate().text_size(TYPE.small).text_color(t.dim).child(note)),
+        )
         .child(div().flex_1())
         .children(extras.filter(Boolean)),
     )
@@ -595,7 +605,7 @@ const ErrorLine = (opts) =>
     .flex_none()
     .h(16)
     .truncate()
-    .text_size(11.5)
+    .text_size(TYPE.small)
     .text_color(opts.t.blocked)
     .child(`Refresh failed: ${opts.result.error}`);
 
@@ -735,7 +745,7 @@ function TileFrame(
         .h(TILE.label)
         .when(corner.length > 0 && !beside, (el) => el.pr(24 * corner.length))
         .truncate()
-        .text_size(11.5)
+        .text_size(TYPE.small)
         .text_color(t.dim)
         .child(titleOf(widget, opts)),
     )
@@ -748,7 +758,7 @@ function TileFrame(
         .child(
           div()
             .flex_none()
-            .text_size(20)
+            .text_size(TYPE.title)
             .font_semibold()
             .text_color(color ?? t.foreground)
             .child(value),
@@ -758,7 +768,7 @@ function TileFrame(
     .when(line != null && line !== "", (el) =>
       el.child(
         typeof line === "string"
-          ? div().h(TILE.line).truncate().text_size(11.5).text_color(t.muted).child(line)
+          ? div().h(TILE.line).truncate().text_size(TYPE.small).text_color(t.muted).child(line)
           : div().h(TILE.line).min_w(0).child(line),
       ),
     );
@@ -834,14 +844,14 @@ function tileState(widget, opts) {
     return TileFrame(widget, opts, {
       value: "–",
       color: t.dim,
-      line: div().truncate().text_size(11.5).text_color(t.blocked).child(`GitHub: ${opts.result.error}`),
+      line: div().truncate().text_size(TYPE.small).text_color(t.blocked).child(`GitHub: ${opts.result.error}`),
     });
   }
   const fix = missingFix(widget, opts);
   return TileFrame(widget, opts, {
     value: "–",
     color: t.dim,
-    line: div().truncate().text_size(11.5).text_color(t.dim).child(fix.words),
+    line: div().truncate().text_size(TYPE.small).text_color(t.dim).child(fix.words),
     press: fix.press,
   });
 }
@@ -861,7 +871,7 @@ function TileLine(t, text, right, color) {
     .min_w(0)
     .gap(6)
     .items_center()
-    .text_size(11.5)
+    .text_size(TYPE.small)
     .child(
       div()
         .flex_1()
@@ -906,7 +916,7 @@ export function count(widget, options) {
               .map((row) => TileLine(t, row.title, row.updatedAt ? ago(now - row.updatedAt) : null)),
           )
       : data.query
-        ? div().text_size(11.5).text_color(t.dim).child(data.query)
+        ? div().text_size(TYPE.small).text_color(t.dim).child(data.query)
         : null;
   }
   return TileFrame(widget, opts, {
@@ -966,7 +976,7 @@ function StatBars(t, data, values, counts, words) {
           .min_w(0)
           .gap(8)
           .items_center()
-          .text_size(11.5)
+          .text_size(TYPE.small)
           .child(div().flex_none().w("38%").min_w(0).truncate().text_color(t.foreground).child(words(value)))
           .child(
             div()
@@ -1043,7 +1053,7 @@ export function statistics(widget, options) {
     // much was counted when it isn't everything.
     return TileFrame(widget, opts, {
       value: String(data.total ?? 0),
-      line: partial ? div().truncate().text_size(11).text_color(t.dim).child(partial) : "",
+      line: partial ? div().truncate().text_size(TYPE.small).text_color(t.dim).child(partial) : "",
       more: values.length ? StatBars(t, data, values, counts, words) : null,
       url: data.url,
       github: seeAll(data.total),
@@ -1052,7 +1062,7 @@ export function statistics(widget, options) {
   }
   return TileFrame(widget, opts, {
     value: String(data.total ?? 0),
-    after: partial && opts.w >= 2 ? div().text_size(11).text_color(t.dim).child(partial) : null,
+    after: partial && opts.w >= 2 ? div().text_size(TYPE.small).text_color(t.dim).child(partial) : null,
     line: strip ?? "",
     more: chips,
     url: data.url,
@@ -1116,7 +1126,7 @@ function RunStrip(opts, runs) {
       div()
         .flex_none()
         .ml(4)
-        .text_size(11)
+        .text_size(TYPE.small)
         .text_color(t.dim)
         .child(`last ${runs.length} run${runs.length === 1 ? "" : "s"}`),
     );
@@ -1210,7 +1220,7 @@ export function action(widget, options) {
     color: look.color,
     after: data.at
       ? div()
-          .text_size(11.5)
+          .text_size(TYPE.small)
           .text_color(t.dim)
           .truncate()
           .child(tall && opts.w >= 2 ? `${formatDate(data.at)}, ${formatTime(data.at)}` : formatTime(data.at))
@@ -1225,7 +1235,9 @@ export function action(widget, options) {
             .children(tall ? lines : lines.slice(0, 3))
             .when(earlier.length > 0, (el) =>
               el
-                .child(div().h(TILE.row).flex().items_end().text_size(11).text_color(t.dim).child("Earlier runs"))
+                .child(
+                  div().h(TILE.row).flex().items_end().text_size(TYPE.small).text_color(t.dim).child("Earlier runs"),
+                )
                 .children(earlier.map((run, index) => RunLine(opts, run, index))),
             )
         : null,
@@ -1247,7 +1259,7 @@ function CompactBand(t, shown, now) {
   if (shown.none) {
     return div()
       .h(16)
-      .text_size(11.5)
+      .text_size(TYPE.small)
       .text_color(t.muted)
       .child(`${shown.openCount ?? shown.open?.length ?? 0} open issues without a milestone`);
   }
@@ -1262,7 +1274,7 @@ function CompactBand(t, shown, now) {
         .h(16)
         .min_w(0)
         .gap(6)
-        .text_size(11.5)
+        .text_size(TYPE.small)
         .child(div().flex_none().text_color(t.muted).child(`${shown.closed} of ${shown.total} closed`))
         .child(div().min_w(0).truncate().text_color(due.color).child(`· ${due.text}`)),
     )
@@ -1423,7 +1435,7 @@ export function TodayRow(opts, item) {
     .px(6)
     .items_center()
     .rounded(6)
-    .text_size(12)
+    .text_size(TYPE.body)
     .when(Boolean(url), (el) =>
       el
         .cursor_pointer()
@@ -1444,13 +1456,13 @@ export function TodayRow(opts, item) {
       el.child(
         div()
           .flex_none()
-          .text_size(11.5)
+          .text_size(TYPE.small)
           .text_color(t.dim)
           .child(`${shortRepo(item.repo)}#${item.number}`),
       ),
     )
     .children([prStanding(t, item)].filter(Boolean))
-    .when(days > 0, (el) => el.child(div().flex_none().text_size(11.5).text_color(t.dim).child(`${days}d`)))
+    .when(days > 0, (el) => el.child(div().flex_none().text_size(TYPE.small).text_color(t.dim).child(`${days}d`)))
     .children(item.kind === "todo" ? [] : rowButtons(opts, item, true));
 }
 
@@ -1520,7 +1532,7 @@ const REPO_COLUMNS = [
  * @returns {object} The cell.
  */
 const Cell = (width, content, color) =>
-  div().flex_none().w(width).truncate().text_size(11.5).text_color(color).child(content);
+  div().flex_none().w(width).truncate().text_size(TYPE.small).text_color(color).child(content);
 
 /**
  * A Repository list (Repos): one row per repository in scope, most recently pushed first. Under
@@ -1554,7 +1566,7 @@ export function repoList(widget, options) {
         .px(6)
         .gap(8)
         .items_center()
-        .child(div().flex_1().min_w(0).text_size(11.5).text_color(t.dim).child("Repository"))
+        .child(div().flex_1().min_w(0).text_size(TYPE.small).text_color(t.dim).child("Repository"))
         .children(columns.map((column) => Cell(column.w, column.title, t.dim)));
     }
     const repo = line.item;
@@ -1571,7 +1583,7 @@ export function repoList(widget, options) {
       .gap(8)
       .items_center()
       .rounded(6)
-      .text_size(12)
+      .text_size(TYPE.body)
       .when(Boolean(url), (el) =>
         el
           .cursor_pointer()
@@ -1595,7 +1607,9 @@ export function repoList(widget, options) {
             .text_color(idle ? t.dim : t.foreground)
             .child(shortRepo(repo.repo)),
         )
-        .when(Boolean(counts), (el) => el.child(div().flex_none().text_size(11.5).text_color(t.muted).child(counts)))
+        .when(Boolean(counts), (el) =>
+          el.child(div().flex_none().text_size(TYPE.small).text_color(t.muted).child(counts)),
+        )
         .child(div().flex_none().size(8).rounded(4).bg(look.color));
     }
     const cells = {

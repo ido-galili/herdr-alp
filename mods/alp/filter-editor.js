@@ -32,7 +32,7 @@ import {
   withStored,
 } from "./filter-picker.js";
 import { toggleTerm } from "./search-terms.js";
-import { ICONS, IconButton, Toggle } from "./ui.js";
+import { ICONS, IconButton, TYPE, Toggle } from "./ui.js";
 import { searchChips, workspaceChoices } from "./widget-edit.js";
 import { Button, Field, FilterTrigger, PanelFrame, Pills, Section, TextField, releaseLater } from "./widget-panels.js";
 
@@ -396,7 +396,7 @@ export class FilterEditor {
                   cx.notify();
                 },
               )
-            : div().text_size(11.5).text_color(t.dim).child("No workspace has a board yet."),
+            : div().text_size(TYPE.small).text_color(t.dim).child("No workspace has a board yet."),
         ),
         Field(t, "Filter", this.text(t, id, "boardFilter"), {
           hint: "In the Board's syntax: milestone:@next, no:milestone, assignee:@me, status:…",
@@ -494,7 +494,7 @@ export class FilterEditor {
             .border_color(t.border)
             .bg(t.background)
             .when(!names.length, (el) =>
-              el.child(div().px(6).py(4).text_size(11.5).text_color(t.dim).child("No workspaces yet.")),
+              el.child(div().px(6).py(4).text_size(TYPE.small).text_color(t.dim).child("No workspaces yet.")),
             )
             .children(
               names.map((name, index) =>
@@ -504,7 +504,7 @@ export class FilterEditor {
                   .px(6)
                   .items_center()
                   .rounded(5)
-                  .text_size(12)
+                  .text_size(TYPE.body)
                   .text_color(name === named ? t.accent : t.foreground)
                   .cursor_pointer()
                   .hover((style) => style.bg(t.hover))
@@ -545,7 +545,7 @@ export class FilterEditor {
       .gap(4)
       .child(
         div()
-          .text_size(11.5)
+          .text_size(TYPE.small)
           .font_medium()
           .text_color(t.muted)
           .child(count ? `${usedLabel(count)}:` : this.isNew ? "Not used yet" : "Not used"),
@@ -579,11 +579,11 @@ export class FilterEditor {
                       .flex_1()
                       .min_w(0)
                       .truncate()
-                      .text_size(11.5)
+                      .text_size(TYPE.small)
                       .text_color(t.foreground)
                       .child(here ? `${row.line} · this one` : row.line),
                   )
-                  .child(div().flex_none().text_size(10.5).text_color(t.dim).child(row.kind));
+                  .child(div().flex_none().text_size(TYPE.small).text_color(t.dim).child(row.kind));
               }),
             ),
         ),
@@ -591,7 +591,7 @@ export class FilterEditor {
       .when(count > 1, (el) =>
         el.child(
           div()
-            .text_size(11)
+            .text_size(TYPE.small)
             .text_color(t.dim)
             .child(`Saving changes all ${count}. To change only one, use Duplicate and edit.`),
         ),
@@ -622,7 +622,7 @@ export class FilterEditor {
           .bg(t.background)
           .when(!choices.length, (el) =>
             el.child(
-              div().px(6).py(4).text_size(11.5).text_color(t.dim).child("No other filter returns the same kind."),
+              div().px(6).py(4).text_size(TYPE.small).text_color(t.dim).child("No other filter returns the same kind."),
             ),
           )
           .children(
@@ -634,7 +634,7 @@ export class FilterEditor {
                 .gap(6)
                 .items_center()
                 .rounded(5)
-                .text_size(12)
+                .text_size(TYPE.body)
                 .text_color(filter.id === this.replaceWith ? t.accent : t.foreground)
                 .cursor_pointer()
                 .hover((style) => style.bg(t.hover))
@@ -666,14 +666,14 @@ export class FilterEditor {
       .bg(t.background)
       .child(
         div()
-          .text_size(12)
+          .text_size(TYPE.body)
           .font_semibold()
           .text_color(t.foreground)
           .child(`${this.draft.name || "This filter"} is used by ${count} ${count === 1 ? "widget" : "widgets"}`),
       )
       .child(
         div()
-          .text_size(11.5)
+          .text_size(TYPE.small)
           .text_color(t.dim)
           .child(
             `It can't be removed while they use it. Move ${count === 1 ? "it" : "them"} to another ${RETURNS_LABELS[this.draft.returns] ?? ""} filter first.`,
@@ -768,7 +768,7 @@ export class FilterEditor {
           .gap(2)
           .child(
             div()
-              .text_size(13.5)
+              .text_size(TYPE.heading)
               .font_semibold()
               .text_color(t.foreground)
               .child(this.isNew ? "New filter" : "Edit filter"),
@@ -777,7 +777,7 @@ export class FilterEditor {
             h_flex()
               .gap(5)
               .items_center()
-              .text_size(11.5)
+              .text_size(TYPE.small)
               .text_color(t.dim)
               .when(this.builtin, (el) => el.child(svg(ICONS.lock).size(10).flex_none()))
               .child(`${whose} · ${kind}${edited ? " · edited" : ""}`),
@@ -791,7 +791,7 @@ export class FilterEditor {
       );
     const body = [];
     if (this.gone()) {
-      body.push(div().text_size(12).text_color(t.dim).child("This filter was removed meanwhile."));
+      body.push(div().text_size(TYPE.body).text_color(t.dim).child("This filter was removed meanwhile."));
     } else {
       // Remove's replace step goes first, where it is seen.
       if (this.removing) body.push(this.replaceBox(t, id, onRemove));
@@ -826,7 +826,7 @@ export class FilterEditor {
     if (this.message) {
       body.push(
         div()
-          .text_size(11.5)
+          .text_size(TYPE.small)
           .text_color(this.message.error ? t.blocked : t.done)
           .child(this.message.text),
       );
@@ -848,7 +848,7 @@ export class FilterEditor {
                 .px(6)
                 .items_center()
                 .rounded(6)
-                .text_size(11.5)
+                .text_size(TYPE.small)
                 .text_color(t.blocked)
                 .cursor_pointer()
                 .hover((style) => style.bg(t.hover))

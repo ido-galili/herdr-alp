@@ -28,7 +28,7 @@ import { theme } from "herdr";
 import { DEFAULT_FEATURE_TYPES, DEFAULT_PRIORITIES, DEFAULT_STATUSES, guessRoles } from "./defaults.js";
 import { toggleTerm } from "./search-terms.js";
 import { ACTION_RUNS_DEFAULT, resolveSource } from "./sources.js";
-import { ICONS, IconButton, Toggle, pressOnKey, warningColor } from "./ui.js";
+import { ICONS, IconButton, TYPE, Toggle, pressOnKey, warningColor } from "./ui.js";
 import { filterFromSource, newFilterId, saveFilter, sourceOf, usedBy, withSourceOf } from "./filters.js";
 import {
   RETURNS_LABELS,
@@ -188,7 +188,7 @@ export function TextField(
   t,
   id,
   state,
-  { text = "", placeholder = "", onMount, onStale, highlight = false, height = 28, size = 12 } = {},
+  { text = "", placeholder = "", onMount, onStale, highlight = false, height = 28, size = TYPE.body } = {},
 ) {
   const frame = (el) =>
     el
@@ -245,7 +245,7 @@ export function Button(t, id, label, press, { kind = "plain", tooltip, icon } = 
     .gap(5)
     .items_center()
     .rounded(6)
-    .text_size(11.5)
+    .text_size(TYPE.small)
     .font_medium()
     .cursor_pointer()
     .tab_index(0)
@@ -308,7 +308,7 @@ export function Pills(t, id, options, current, onPick, { highlight = false } = {
           .border_1()
           .border_color(on ? t.accent : t.border)
           .bg(on ? t.selected : t.background)
-          .text_size(11.5)
+          .text_size(TYPE.small)
           .text_color(on ? t.foreground : t.dim)
           .cursor_pointer()
           .hover((style) => style.text_color(t.foreground))
@@ -371,7 +371,7 @@ export function Stepper(t, id, value, { min, max, step = 1, suffix = "" }, onCha
       .rounded(5)
       .border_1()
       .border_color(t.border)
-      .text_size(12)
+      .text_size(TYPE.body)
       .text_color(enabled ? t.foreground : t.dim)
       .when(enabled, (el) =>
         el
@@ -391,7 +391,7 @@ export function Stepper(t, id, value, { min, max, step = 1, suffix = "" }, onCha
     .child(
       div()
         .min_w(22)
-        .text_size(12)
+        .text_size(TYPE.body)
         .text_color(t.foreground)
         .child(`${value}${suffix ? ` ${suffix}` : ""}`),
     )
@@ -416,7 +416,7 @@ export function Field(t, label, control, { note, hint, highlight = false } = {})
       h_flex()
         .gap(6)
         .items_center()
-        .text_size(11.5)
+        .text_size(TYPE.small)
         .child(
           div()
             .flex_none()
@@ -435,7 +435,7 @@ export function Field(t, label, control, { note, hint, highlight = false } = {})
         ),
     )
     .child(control)
-    .when(Boolean(hint), (el) => el.child(div().text_size(11).text_color(t.dim).child(hint)));
+    .when(Boolean(hint), (el) => el.child(div().text_size(TYPE.small).text_color(t.dim).child(hint)));
 }
 
 /**
@@ -449,7 +449,7 @@ export function Section(t, title, children) {
   return v_flex()
     .w_full()
     .gap(10)
-    .child(div().text_size(10.5).font_semibold().text_color(t.dim).child(title.toUpperCase()))
+    .child(div().text_size(TYPE.small).font_semibold().text_color(t.dim).child(title.toUpperCase()))
     .children(children.filter(Boolean));
 }
 
@@ -524,14 +524,14 @@ export function FilterTrigger(
         .flex_1()
         .min_w(0)
         .truncate()
-        .text_size(12)
+        .text_size(TYPE.body)
         .text_color(dim ? t.dim : t.foreground)
         .child(label),
     )
     .child(
       div()
         .flex_none()
-        .text_size(10)
+        .text_size(TYPE.small)
         .text_color(t.dim)
         .child(open ? "▲" : "▼"),
     );
@@ -581,12 +581,12 @@ export function FilterMenu(t, id, { groups, find = null, onPick, onNew }) {
           .flex_1()
           .min_w(0)
           .truncate()
-          .text_size(12)
+          .text_size(TYPE.body)
           .text_color(entry.current ? t.accent : t.foreground)
           .child(entry.name),
       )
       .when(entry.edited, (el) =>
-        el.child(div().flex_none().text_size(10.5).text_color(warningColor(t)).child("edited")),
+        el.child(div().flex_none().text_size(TYPE.small).text_color(warningColor(t)).child("edited")),
       )
       .when(kinds.size > 1, (el) =>
         el.child(
@@ -595,13 +595,13 @@ export function FilterMenu(t, id, { groups, find = null, onPick, onNew }) {
             .px(4)
             .rounded(3)
             .bg(t.canvas)
-            .text_size(10)
+            .text_size(TYPE.small)
             .text_color(t.dim)
             .child(RETURNS_LABELS[entry.returns] ?? entry.returns),
         ),
       )
-      .when(entry.current, (el) => el.child(div().flex_none().text_size(11).text_color(t.accent).child("✓")))
-      .child(div().flex_none().text_size(10.5).text_color(t.dim).child(entry.usedLabel));
+      .when(entry.current, (el) => el.child(div().flex_none().text_size(TYPE.small).text_color(t.accent).child("✓")))
+      .child(div().flex_none().text_size(TYPE.small).text_color(t.dim).child(entry.usedLabel));
   return v_flex()
     .id(`${id}-list`)
     .w_full()
@@ -613,7 +613,7 @@ export function FilterMenu(t, id, { groups, find = null, onPick, onNew }) {
     .bg(t.background)
     .when(Boolean(find), (el) => el.child(div().pb(2).child(find)))
     .when(!groups.length, (el) =>
-      el.child(div().px(6).py(4).text_size(11.5).text_color(t.dim).child("No filter matches.")),
+      el.child(div().px(6).py(4).text_size(TYPE.small).text_color(t.dim).child("No filter matches.")),
     )
     .children(
       groups.map((group) =>
@@ -621,7 +621,14 @@ export function FilterMenu(t, id, { groups, find = null, onPick, onNew }) {
           .w_full()
           .gap(1)
           .child(
-            div().px(6).pt(6).pb(2).text_size(10).font_semibold().text_color(t.dim).child(group.label.toUpperCase()),
+            div()
+              .px(6)
+              .pt(6)
+              .pb(2)
+              .text_size(TYPE.small)
+              .font_semibold()
+              .text_color(t.dim)
+              .child(group.label.toUpperCase()),
           )
           .children(group.rows.map(row)),
       ),
@@ -641,7 +648,7 @@ export function FilterMenu(t, id, { groups, find = null, onPick, onNew }) {
           .border_color(t.border)
           .cursor_pointer()
           .tab_index(0)
-          .text_size(12)
+          .text_size(TYPE.body)
           .text_color(t.accent)
           .hover((style) => style.bg(t.hover))
           .focus((style) => style.bg(t.hover))
@@ -700,10 +707,10 @@ export function SaveChoice(t, id, { mode, onMode, nameField, here = "Stays on th
               .border_color(on ? t.accent : t.input)
               .when(on, (el) => el.child(div().size(6).rounded_full().bg(t.accent))),
           )
-          .child(div().text_size(12).font_medium().text_color(t.foreground).child(title)),
+          .child(div().text_size(TYPE.body).font_medium().text_color(t.foreground).child(title)),
       )
       .when(on && Boolean(extra), (el) => el.child(extra))
-      .child(div().text_size(11).text_color(t.dim).child(line));
+      .child(div().text_size(TYPE.small).text_color(t.dim).child(line));
   };
   return v_flex()
     .w_full()
@@ -942,16 +949,18 @@ export function AddWidgetPanel({
               .child(
                 div()
                   .flex_none()
-                  .text_size(12.5)
+                  .text_size(TYPE.cardTitle)
                   .font_semibold()
                   .text_color(blocked ? t.dim : t.foreground)
                   .child(spec.label),
               )
               .when(Boolean(tag), (el) =>
-                el.child(div().flex_none().px(5).rounded(4).bg(t.canvas).text_size(10.5).text_color(t.dim).child(tag)),
+                el.child(
+                  div().flex_none().px(5).rounded(4).bg(t.canvas).text_size(TYPE.small).text_color(t.dim).child(tag),
+                ),
               ),
           )
-          .child(div().truncate().text_size(11).text_color(t.dim).child(typeSummary(type, here))),
+          .child(div().truncate().text_size(TYPE.small).text_color(t.dim).child(typeSummary(type, here))),
       )
       .child(
         div()
@@ -959,19 +968,19 @@ export function AddWidgetPanel({
           .px(5)
           .rounded(4)
           .bg(t.canvas)
-          .text_size(10.5)
+          .text_size(TYPE.small)
           .text_color(t.muted)
           .child(sized(spec.sizes.default)),
       )
       .when(added === type && !blocked, (el) =>
-        el.child(div().flex_none().text_size(11).text_color(t.done).child("Added ✓")),
+        el.child(div().flex_none().text_size(TYPE.small).text_color(t.done).child("Added ✓")),
       )
       .child(
         blocked
           ? div()
               .id(`${id}-once-${type}`)
               .flex_none()
-              .text_size(11)
+              .text_size(TYPE.small)
               .text_color(t.dim)
               .tooltip("Today shows once per view, and this one has it")
               .child("Once per view")
@@ -986,11 +995,11 @@ export function AddWidgetPanel({
       .flex_1()
       .min_w(0)
       .gap(2)
-      .child(div().text_size(13.5).font_semibold().text_color(t.foreground).child("Add widget"))
+      .child(div().text_size(TYPE.heading).font_semibold().text_color(t.foreground).child("Add widget"))
       .child(
         div()
           .truncate()
-          .text_size(11.5)
+          .text_size(TYPE.small)
           .text_color(t.dim)
           .child(`to ${viewName} · ${scopeName(scope)}`),
       ),
@@ -1002,7 +1011,7 @@ export function AddWidgetPanel({
     return v_flex()
       .w_full()
       .gap(2)
-      .child(div().px(8).pb(2).text_size(10.5).font_semibold().text_color(t.dim).child(group.label.toUpperCase()))
+      .child(div().px(8).pb(2).text_size(TYPE.small).font_semibold().text_color(t.dim).child(group.label.toUpperCase()))
       .children(types.map(typeRow));
   }).filter(Boolean);
   const body = [
@@ -1024,10 +1033,10 @@ export function AddWidgetPanel({
     }),
     ...(groups.length
       ? groups
-      : [div().px(8).text_size(11.5).text_color(t.dim).child(`No type is called "${query}".`)]),
+      : [div().px(8).text_size(TYPE.small).text_color(t.dim).child(`No type is called "${query}".`)]),
     div()
       .px(8)
-      .text_size(11)
+      .text_size(TYPE.small)
       .text_color(t.dim)
       .child(
         "A new widget lands in the first free spot where it fits, with a filter that works, and its settings open at Filter. Any type can be added again; Today once per view.",
@@ -1621,7 +1630,9 @@ export class WidgetSettings {
             .border_color(t.border)
             .bg(t.background)
             .when(!choices.length, (el) =>
-              el.child(div().px(6).py(4).text_size(11.5).text_color(t.dim).child("No workspace can feed this widget.")),
+              el.child(
+                div().px(6).py(4).text_size(TYPE.small).text_color(t.dim).child("No workspace can feed this widget."),
+              ),
             )
             .children(
               choices.map((name, index) =>
@@ -1631,7 +1642,7 @@ export class WidgetSettings {
                   .px(6)
                   .items_center()
                   .rounded(5)
-                  .text_size(12)
+                  .text_size(TYPE.body)
                   .text_color(name === named ? t.accent : t.foreground)
                   .cursor_pointer()
                   .hover((style) => style.bg(t.hover))
@@ -2008,12 +2019,15 @@ export class WidgetSettings {
       );
     } else if (kind === "branches") {
       parts.push(
-        div().text_size(11.5).text_color(t.dim).child("Every default branch in scope, by its checks: nothing to set."),
+        div()
+          .text_size(TYPE.small)
+          .text_color(t.dim)
+          .child("Every default branch in scope, by its checks: nothing to set."),
       );
     } else {
       parts.push(
         div()
-          .text_size(11.5)
+          .text_size(TYPE.small)
           .text_color(t.dim)
           .child(`${KIND_LABELS[kind] ?? "Its own data"}: nothing to set.`),
       );
@@ -2316,7 +2330,7 @@ export class WidgetSettings {
                 { hint: "The last runs, as a strip; with room, the earlier ones as a list too." },
               ),
             ]
-          : [div().text_size(11.5).text_color(t.dim).child("Nothing to choose: it shows each red branch.")];
+          : [div().text_size(TYPE.small).text_color(t.dim).child("Nothing to choose: it shows each red branch.")];
       case "milestone": {
         // The board's statuses: the workspace the source names, else the one on show.
         const named = this.source().workspace;
@@ -2451,7 +2465,7 @@ export class WidgetSettings {
         this.text(t, id, "name"),
         this.renamed() || this.making?.mode === "save" || savedFilterId(this.draft.source)
           ? div()
-              .text_size(11)
+              .text_size(TYPE.small)
               .text_color(t.dim)
               .child(
                 this.renamed()
@@ -2474,7 +2488,7 @@ export class WidgetSettings {
     body.push(
       Section(t, "Size", [
         div()
-          .text_size(11.5)
+          .text_size(TYPE.small)
           .text_color(t.dim)
           .child(
             `${sized(spec.sizes.min)} to ${sized(spec.sizes.max)} · now ${sized(this.draft)}. Drag its corner to resize.`,
@@ -2499,8 +2513,11 @@ export class WidgetSettings {
                   cx.notify();
                 },
               )
-            : div().text_size(11.5).text_color(t.dim).child("No other type takes this source."),
-          div().text_size(11).text_color(t.dim).child("Keeps the name and the filter, and switches the drawing."),
+            : div().text_size(TYPE.small).text_color(t.dim).child("No other type takes this source."),
+          div()
+            .text_size(TYPE.small)
+            .text_color(t.dim)
+            .child("Keeps the name and the filter, and switches the drawing."),
         ]),
       );
     }
@@ -2522,11 +2539,11 @@ export class WidgetSettings {
           .flex_1()
           .min_w(0)
           .gap(2)
-          .child(div().text_size(13.5).font_semibold().text_color(t.foreground).child("Widget settings"))
+          .child(div().text_size(TYPE.heading).font_semibold().text_color(t.foreground).child("Widget settings"))
           .child(
             div()
               .truncate()
-              .text_size(11.5)
+              .text_size(TYPE.small)
               .text_color(t.dim)
               .child(
                 (this.draft.name?.trim() || fallback) === spec.label
@@ -2559,7 +2576,7 @@ export class WidgetSettings {
       )
       .child(div().flex_1())
       .when(parts.length > 0, (el) =>
-        el.child(div().flex_none().text_size(11).text_color(t.dim).child(`${parts.length} changed`)),
+        el.child(div().flex_none().text_size(TYPE.small).text_color(t.dim).child(`${parts.length} changed`)),
       )
       .child(Button(t, `${id}-cancel`, "Cancel", (cx) => cancel(cx)))
       .child(
@@ -2630,7 +2647,7 @@ export function RenameField({ id, value, onCommit, onCancel }) {
         TextField(t, id, entry?.state ?? null, {
           text: value ?? "",
           height: 22,
-          size: 12,
+          size: TYPE.body,
           highlight: true,
           onStale: () => fields.delete(id),
           onMount: (cx) =>
