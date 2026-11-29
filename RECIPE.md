@@ -81,25 +81,28 @@ in `alp-view`, shown from the pinned tab; it also opens as a tab with
   - `account`: your GitHub as a whole. `repos` is `"all"` (every repository you own,
     collaborate on or reach through an organization, archived ones only with `archived`, less
     `exclude`) or a list of `owner/name`. Also the Claude prompts (`launch.issue`, `launch.pr`,
-    with `{repo}` and `{number}`), each repository's local clone (`folders`), and the @me
-    searches of your lists on the Overview (`queries.review`, `queries.mine`, `queries.myPrs`).
-  - `workspaces`: each a `repo`, a project `board` (`owner`, `number`, `statusField`,
-    `iterationField`, on a user or an organization), or both, with its own `statuses`,
-    `inFlight` (its `statuses`, `excludeTypes` and Team in flight's `filter`), `mineHidden`, `queries.triage`, `bugs`,
-    `spotlight` (the Milestone widget's issues), `customer`, `nightly` and `boardView`.
+    with `{repo}` and `{number}`) and each repository's local clone (`folders`).
+  - `workspaces`: each a `name`, a `repo`, a project `board` (`owner`, `number`, `statusField`,
+    `iterationField`, on a user or an organization), or both, the board's `statuses` in board
+    order (read from the board; the Board's columns and the widgets' status groups follow
+    them), and `priorityField` (the issue field read as the priority, default `Priority`).
+    Nothing else: what a widget lists is its own (`dashboards`), a Board view's filter its own
+    (`views`).
   - `files`: the Files editor's auto save (`autoSave`: `off`, `afterDelay` or `onFocusChange`;
     `autoSaveDelay` in ms, 200–60000, default 1000).
   - `dashboards`: the edited dashboard layouts, by view id (`dashboard` is the Overview) and
     then by scope (`"*"` for All repos, else the workspace's name), each a list of widgets
     `{ id, type, preset?, name?, source?, show?, x, y, w, h }` (cells on the 4-column grid).
-    Only edited layouts are written: a missing one is the default layout, built from the
-    searches above. A widget of a type Alp doesn't know is skipped and kept in the file. Edit
+    Only edited layouts are written: a missing one is the default layout, its widgets with
+    their presets' built-in searches (`defaults.js`). A widget of a type Alp doesn't know is
+    skipped and kept in the file. Edit
     mode's Done, Reset to default and a widget's filter write it, one layout at a time; renaming
     a workspace in Settings moves its layouts to the new name.
   - `views`: Alp's tabs, in order (`views.js`), each `{ id, name, layout }` and its layout's
     own settings: a `dashboard` its `switch` (true: a layout per workspace and the workspace
     switch; false: one layout, `"*"`), a `board` its `workspace` (missing: the shown one) and
-    `boardView` (`query`, `statuses`, over the workspace's), a `table` its `source` (a widget's
+    `boardView` (`query`, `statuses`; a part left out is the default, `iteration:@current` and
+    every status), a `table` its `source` (a widget's
     `{ kind: "search", query }` or `{ kind: "board", workspace, filter }`), `columns` (ids, Title
     first) and `sort` (`{ by, dir }` or null), a `herds` its `herds` (`mode`: `map` or `cards`;
     `spaces`: `"all"` or space names). No key means the three starting views, Overview
@@ -110,6 +113,21 @@ in `alp-view`, shown from the pinned tab; it also opens as a tab with
   - No file means `account.repos: "all"` and no workspaces. A file in the earlier one-repo
     shape (top-level `repo` and `project`) reads as one workspace, its `launch.folder` as that
     repository's folder.
+  - A file from before the widgets carried their searches (`migrate.js`, run by
+    `normalizeConfig` on every load, a no-op once done): the account's `queries` and a
+    workspace's `queries`, `bugs`, `customer`, `nightly`, `inFlight`, `mineHidden`, `spotlight`
+    and `boardView` (and an old `notStarted`). For each Overview scope with no saved layout whose
+    widgets those change (compared with what the built-in defaults give: an in-flight or hidden
+    status list with what `guessRoles` reads from the board's status names), the default layout
+    is written out with them, Last night's run included when `nightly` named a workflow. Saved
+    layouts' Team in flight, Issue list and Milestone widgets that name no statuses, hidden
+    groups (on All repos every board's together) or Milestone choices take the workspace's. The
+    Board filter goes into the Board views without one: each kept to that workspace, and the
+    starting Board (and any Board view on the shown workspace) the first tuned workspace's; a
+    second workspace tuned differently gets a Board view of its own after the starting Board
+    ("<name> board", kept to it). `bugs.priorityField` becomes `priorityField`. Then the old keys
+    go, and `loadSettings` writes the file once through `saveSettings` (so `settings.json.bak`
+    keeps the old one); a copy that lost the race to write leaves it to the next load.
 
 - **What you see**, top to bottom on the `canvas` background, 18px padding, cards with 10px
   radius and a 1px `border`:
@@ -268,10 +286,12 @@ in `alp-view`, shown from the pinned tab; it also opens as a tab with
     equal columns when the tab is at least 1000px wide, else one column in the same order. A
     widget the workspace has no part for is left out and its row's other widget takes the width:
     without a board no Team in flight; with only a board no tiles and no Milestone. The parts:
-    - Four tiles, in one row when the tab is at least 1000px wide, else two by two: open bugs by
-      priority (total, a strip and a chip per priority, counted from the priority issue field),
-      triage bugs, open customer issues (any label whose name contains `customer.labelMatch`,
-      named under the count), and the last nightly run (a failed one outlines its tile in `blocked`).
+    - Three tiles, in one row when the tab is at least 1000px wide: open bugs by priority
+      (total, a strip and a chip per priority, counted from the workspace's `priorityField`),
+      triage bugs, and open customer issues (any label whose name contains the widget's
+      `source.labelMatch`, `customer` by default, named under the count). A file migrated with a
+      nightly workflow has the last nightly run as a fourth (a failed one outlines its tile in
+      `blocked`); Add widget › Action process adds one.
     - Your lists (below), narrowed to the workspace: review requests and your PRs in its
       repository, your issues in it or on its board. A workspace with only a board narrows to the
       repositories its board's items are in (and your issues on its board). Their counts are the
@@ -279,7 +299,7 @@ in `alp-view`, shown from the pinned tab; it also opens as a tab with
       name when the workspace has one.
     - The nightly tile: "Success", "Failure" or "Running" for the last run, its local start date
       and time ("Tue 17 Nov, 06:05"), then one line per
-      `nightly.checks` entry (deploy, unit, API and E2E tests) with an outcome chip. A check
+      `source.checks` entry (deploy, unit, API and E2E tests) with an outcome chip. A check
       matches jobs by name, a step inside them, or every job except some.
     - Milestone: one milestone, picked in its header ("v2.4 · next ▾"): Next, which
       moves on by itself, any open milestone by due date (overdue ones in `blocked`, undated
@@ -293,38 +313,38 @@ in `alp-view`, shown from the pinned tab; it also opens as a tab with
         creation) to the due date, and the due date and days left over its right end; its
         tooltip has the counts and dates. "By status": a strip of board-status segments with a
         chip per status (Open and Closed with no board).
-      - "Issues": its open issues with a priority value, a `spotlight.labels` label or a
-        `spotlight.featureTypes` type, most urgent first, then by feature type. Each row shows
+      - "Issues": its open issues with a priority value, one of its `show.labels` or one of its
+        `show.featureTypes` (Epic, Story, Improvement), most urgent first by `show.priorities`
+        (Blocker, Critical, Major, Minor), then by feature type. Each row shows
         its issue type beside the number, then an epic's "X of Y" sub-issues, its status, and
         its assignee or an Unassigned flag (no priority or label chip). The rows scroll inside
         the widget, and "5 more ↓" says how many are below.
-      - The issues in `spotlight.holdStatus`, under that status's name; left out when there
-        are none or no board.
+      - The issues in its `show.holdStatus` (unset: the board's status named like "hold", else
+        On Hold; `""` for none), under that status's name; left out when there are none or no
+        board.
   - With a board, Team in flight (full width, between the Milestone row and your PRs and
-    issues): the board's open issues in the configured statuses, grouped in
-    board order, the longest in their status first, scrolling inside the widget. Its
-    filter (`inFlight.filter`, the Board's syntax, default `milestone:@next`) narrows them on
+    issues): the board's open issues in its `show.statuses` (unset: the statuses between not
+    started and done, by their names), grouped in board order, the longest in their status
+    first, scrolling inside the widget. Its filter (`source.filter`, the Board's syntax, default
+    `milestone:@next`) narrows them on
     what is loaded: `milestone:@next` (the open milestone due soonest; with none known, every
     milestone), `milestone:v2.4,v2.5`, `no:milestone`, `assignee:lena-k,tobi-s`, `no:assignee`,
     each negatable with "-"; other terms are kept and ignored. The header says it in words
     ("next milestone · v2.4") and ends in the filter icon: the dialog's Milestone chips (Next
     milestone, each open milestone, No milestone, Any milestone) and People chips (whoever has
-    an issue in flight, Unassigned). Settings › Card filters lists it for every workspace with
-    a board.
+    an issue in flight, Unassigned).
     Chips for assignee (or Unassigned), milestone, days in status and each linked PR's review
     state. An item from another repository than the workspace's names it in a chip.
-  - **Board**: a workspace's board items that match its filter (`boardView.query`, the board's
-    own filter syntax, default `iteration:@current`) and its ticked statuses
-    (`boardView.statuses`, the Show on board ticks in Settings), up to 500. The Workspace
+  - **Board**: a workspace's board items that match the view's filter (`boardView.query`, the
+    board's own filter syntax, default `iteration:@current`) and its ticked statuses
+    (`boardView.statuses`, the Columns chips; none for every status), up to 500. The Workspace
     dropdown lists the workspaces with a board; with none, an "Add a board" button opens the
     board picker in Settings.
     - On the header, the filter in words ("Filter: current iteration · 5 columns") opens the
       filter dialog with chips for Type, Columns and People and the board filter itself, with a
-      count of the cards it shows. "Save for this board" writes `boardView.query` and
-      `boardView.statuses`; a filter GitHub refuses shows its error in the dialog, unsaved, and
-      the last good board stays. That is the starting Board view (`board`, without a
-      `boardView` of its own). Any other Board view lays its own `boardView` over the
-      workspace's (`view-state.js` `boardFor`); its dialog's Save fetches the board with the
+      count of the cards it shows; a filter GitHub refuses shows its error in the dialog, unsaved,
+      and the last good board stays. Every Board view, the starting one too, lays its own
+      `boardView` over the default (`view-state.js` `boardFor`); its dialog's Save fetches the board with the
       filter (a refused one stays in the dialog) and keeps it as the view's draft, and Discard
       and Save (`accent`) show beside the filter while it differs. Its board is fetched apart
       (`loadBoardView` with that filter, the last 8 kept), and moves on it work as on the
@@ -366,18 +386,19 @@ in `alp-view`, shown from the pinned tab; it also opens as a tab with
   - **Your lists**, on the Overview (above), the same three cards on All repos and narrowed on a
     workspace:
     - Waiting for your review (author, review decision, age, checks, Pin, Review), then Your
-      open PRs: your open, non-draft PRs (`queries.myPrs`) with the review decision, checks and
+      open PRs: your open, non-draft PRs (its `source.query`) with the review decision, checks and
       age (Pin, Review).
     - Your issues grouped by status (Pin, Start). An issue's
       status comes from the first of its boards that a workspace is on, read with that
       workspace's status field; the groups follow the workspaces' status order, and an issue is
-      hidden when its status is in its workspace's `mineHidden`. Issues on no workspace's board
+      hidden when its status is in the widget's `show.hideGroups` (unset: its board's first
+      not-started status and its done and on-hold ones, by name). Issues on no workspace's board
       go under "No status".
     - Every row names its repository in a chip after the number. Each card has a GitHub mark
       ("Open the list on GitHub") and a filter icon.
     - The pin is "Pin to Today" (lit in `accent`, "Unpin from Today", once the item is on the
       Today list in Basecamp's Today tab). The Claude button is the Claude mark, faded at rest;
-      with no prompt set it is a dashed outline whose click opens Settings in place. Icon
+      with no prompt set it is a dashed outline whose click opens Settings › Agents › Claude in place. Icon
       buttons stay 22px icons on hover and Tab focus; a button's word ("Review", "Start",
       "Pin", "Unpin", "Set prompt") leads its tooltip ("Review: Open a Claude tab running …").
   - **The filter dialog**: one editor for every widget's filter, a Herdr dialog over the dimmed
@@ -387,38 +408,35 @@ in `alp-view`, shown from the pinned tab; it also opens as a tab with
     a widget, Save writes its `source.query` (Customer issues: `source.labelMatch`; a board
     widget: `source.filter`) into its layout at once, writing a default layout whole first, and
     fetches only that widget again. From a widget's settings panel it changes the draft
-    instead. From Settings › Card filters it writes that settings key. Cancel, Esc or a click
+    instead. Cancel, Esc or a click
     outside drop the edit; the widget only ever shows the saved filter.
   - **Settings** (in place of the view, or the settings copy): the settings file as a form. A
-    side list picks the page and only the page scrolls: **You** (GitHub, Local folders, Claude
-    buttons, Card filters, Files), then "Workspace: <name>" per workspace and "+ Add
+    side list picks the page and only the page scrolls: **You** (GitHub, Agents, Files), then
+    "Workspace: <name>" per workspace and "+ Add
     workspace", then **Alp** (Views, Updates), with "Reload choices" (reads GitHub and your disk
     again) at its foot. A save bar
     stays at the bottom: "2 unsaved changes" in `warning`, Revert, Save. A save sets
     `shared("alp.settingsStamp")`, and every other copy fetches again. Nothing is written until
     Save, which writes over the version it read (or refuses, when the file changed on disk:
     Revert loads it) and keeps the previous file as `settings.json.bak`.
-    - GitHub: All my repos (with Include archived) or Only the ones I pick, then a checklist of
-      your repositories (30px rows, scrolling after 12): the checkbox puts one in or out of
-      scope, badges for private, archived and fork.
-    - Local folders: each repository's folder with Folder… (the system folder picker) and ×.
-      Clones found on disk (an `origin` on github.com, under `~/projects`, `~/code`, `~/src` and
-      the like, 4 levels deep) are offered with "Use ~/path", or all at once.
-    - Claude buttons: the issue and PR prompts.
-    - Card filters: the searches the default layouts read, in one list (Waiting for your
-      review, Your open PRs and Your issues under "Your GitHub", then each workspace's Open
-      bugs, Triage bugs and Open PRs), each with Edit,
-      which opens the filter dialog; its Save writes at once and the save bar stays in step.
+    - GitHub and Agents have tabs under their title, drawn like the view bar (34px, the
+      icon and the label in 12.5px medium, the shown one underlined in `accent`, over a 1px
+      `border` line; `settings-view.js` `tabStrip`, the tabs listed in `PAGE_TABS`). Each page's
+      tab is remembered per copy (`localStorage` `alp.settingsTabs`).
+    - GitHub › Repositories: All my repos (with Include archived) or Only the ones I pick, then
+      the chips of the ones picked (or left out) and a dropdown that adds them.
+    - GitHub › Local folders: each repository's folder with Change (the system folder picker)
+      and ×. Clones found on disk (an `origin` on github.com, under `~/projects`, `~/code`,
+      `~/src` and the like, 4 levels deep) are offered with Use, or all at once.
+    - Agents › Claude: the issue and PR prompts.
     - Files: auto save, Off, After a delay (with the delay) or When you leave the file.
-    - A workspace: Name, Repository and Project board (dropdowns: your repositories; the boards
-      linked to the repository, then every open board on your account and organizations), then
-      folds, each with a line saying what it is set to: Board columns (the Status and Iteration
-      fields and a row per status, from the board in board order: Means In flight / Other
-      and Show on board; "More per-status options…" adds hidden from Your issues and on
-      hold), Nightly (the workflow, from the repository's workflows, its branch and the runs
-      that count; its checks read only, edited in the file), Bugs and triage, Milestone issues
-      and Customer issues. Picking a board takes its statuses and guesses their roles from their
-      names. "Remove workspace" asks for a second click.
+    - A workspace: Name, Repository (a dropdown of your repositories), the repository's Local
+      folder (the same as GitHub › Local folders: Use, Change, × or Choose…), Project board (the
+      boards linked to the repository, then every open board on your account and
+      organizations), the board's Status field (when it has more than one) and Iteration field,
+      its Statuses as chips in board order (with "Use the board's statuses" when the board's
+      differ), and the Priority field. Picking a board takes its statuses. A note says what each
+      widget lists is in its own settings. "Remove workspace" asks for a second click.
     - **Alp › Views**: the views in order, 32px rows (striped), each with its layout's icon, its
       name and its layout's name, and **Restore default views** (the primary button), which puts
       back any starting view missing from the draft (its default settings, at its old place:
@@ -525,8 +543,10 @@ in `alp-view`, shown from the pinned tab; it also opens as a tab with
       earlier" button under the herd.
     - A background session that no tab shows has a "Link a tab" button ("Unlink tab" once
       linked); the picker opens below its card.
-- **Built from:** `config.js` (settings, defaults, the one-repo upgrade), `queries.js` (the
-  GraphQL documents: `ACCOUNT` for the repositories and @me searches, `WORKSPACE_REPO` and
+- **Built from:** `config.js` (settings, the one-repo upgrade), `defaults.js` (the built-in
+  searches, priorities and Board filter, and `guessRoles`), `migrate.js` (the move of an older
+  file's searches into the widgets and views), `queries.js` (the
+  GraphQL documents: `ACCOUNT_REPOS` for the repositories, `WORKSPACE_REPO` and
   `WORKSPACE_BOARD` per workspace, the board through `repositoryOwner(login:) … on
   ProjectV2Owner` so user boards work, `DISCOVER`, `REPO_BOARDS` and `BOARD_FIELD_LIST` for
   Settings), `data.js` (`gh api graphql`, `gh api` for workflow runs and jobs; the account and
