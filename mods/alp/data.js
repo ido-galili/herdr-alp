@@ -18,7 +18,7 @@ import {
   pickStates,
 } from "./queries.js";
 import { reviewFields } from "./re-review.js";
-import { focusIssues, onHoldOf } from "./widget-layout.js";
+import { typeCounts } from "./widget-layout.js";
 
 const DAY = 86400000;
 const BUG_PAGES = 10;
@@ -189,27 +189,20 @@ export function milestoneIssue(ws, issue) {
 }
 
 /**
- * What the Milestone card shows of a set of issues: the counts by board status (with a board,
- * else open and closed), the open ones, and the issues it lists and those on hold by the default
- * choices (null without a board, where nothing can be on hold). A Milestone widget lists them by
- * its own choices, from `open` (widget-layout.js `milestoneView`).
+ * What the Milestone widget draws of a set of issues: the counts by board status (with a board,
+ * else open and closed), for its By status bar, and by issue type, closed of total, for its By
+ * type bars (widget-layout.js `typeCounts`; none when the repository has no issue types). Read
+ * from the issues fetched (a milestone's first 100).
  * @param {object} ws The workspace.
  * @param {object[]} issues The issues, from `milestoneIssue`.
- * @returns {{ byStatus: Record<string, number>, open: object[], issues: object[],
- *   onHold: object[] | null }}
+ * @returns {{ byStatus: Record<string, number>, byType: Array<{ type: string, total: number,
+ *   closed: number }> }}
  */
 export function milestoneParts(ws, issues) {
   const byStatus = {};
   const bucket = (issue) => (ws.board ? (issue.status ?? "No status") : issue.closed ? "Closed" : "Open");
   for (const issue of issues) byStatus[bucket(issue)] = (byStatus[bucket(issue)] ?? 0) + 1;
-  const open = issues.filter((issue) => !issue.closed);
-  const holdStatus = guessRoles(ws.statuses).holdStatus;
-  return {
-    byStatus,
-    open,
-    issues: focusIssues(open, { holdStatus: ws.board ? holdStatus : "" }),
-    onHold: ws.board ? onHoldOf(open, holdStatus) : null,
-  };
+  return { byStatus, byType: typeCounts(issues) };
 }
 
 /**

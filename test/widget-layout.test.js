@@ -31,7 +31,8 @@ const {
   linesHeight,
   listLayout,
   longestInStatus,
-  milestoneColumns,
+  MILESTONE,
+  milestoneLayout,
   milestonePick,
   milestoneView,
   moreWords,
@@ -43,11 +44,15 @@ const {
   rowsForBody,
   scopeRepo,
   sourceWorkspace,
+  statLines,
   statValues,
+  statusOrder,
   tileLines,
   todaySections,
+  typeCounts,
 } = await import("../mods/alp/widget-layout.js");
-const { TILE_ROWS_MAX, tileHeightFor, tileRows } = await import("../mods/alp/tile-layout.js");
+const { TILE, TILE_ROWS_MAX, runsLines, tileHeightFor, tileInside, tileRows } =
+  await import("../mods/alp/tile-layout.js");
 
 /**
  * Plain rows, as a PR list's lines.
@@ -475,13 +480,21 @@ describe("issue lists", () => {
 });
 
 describe("milestones", () => {
-  const issue = (number, status) => ({ number, status, assignees: [] });
   const data = {
     next: "v2.4",
     noMilestone: { count: 3 },
     list: [
-      { title: "v2.3", overdue: true, issues: [issue(1, "Todo")], onHold: [] },
-      { title: "v2.4", issues: [issue(2, "Todo"), issue(3, "In Progress")], onHold: [issue(4, "On Hold")] },
+      { title: "v2.3", overdue: true, total: 1, closed: 0, byStatus: { Todo: 1 }, byType: [] },
+      {
+        title: "v2.4",
+        total: 4,
+        closed: 1,
+        byStatus: { Done: 1, Todo: 2, "In Progress": 1 },
+        byType: [
+          { type: "Bug", total: 3, closed: 1 },
+          { type: "Story", total: 1, closed: 0 },
+        ],
+      },
     ],
   };
 
@@ -493,24 +506,17 @@ describe("milestones", () => {
     assert.equal(milestonePick({ source: { kind: "milestone", pick: "v2.3" } }, null), null);
   });
 
-  it("show the next one, or the one picked, with its issues then those on hold", () => {
+  it("show the next one, or the one picked", () => {
     const next = milestoneView(data, null);
     assert.equal(next.state, "shown");
     assert.equal(next.shown.title, "v2.4");
-    assert.deepEqual(
-      next.groups.map((group) => [group.title, group.items.length]),
-      [
-        ["Issues", 2],
-        ["On hold", 1],
-      ],
-    );
-    assert.equal(next.total, 3);
+    assert.equal(next.next.title, "v2.4");
     assert.equal(milestoneView(data, "v2.3").shown.title, "v2.3");
     assert.equal(milestoneView(data, "gone").shown.title, "v2.4");
   });
 
   it("show No milestone's parts, or wait for them", () => {
-    const parts = { openCount: 3, issues: [issue(5, null)], onHold: null, byStatus: {} };
+    const parts = { openCount: 3, byStatus: { Todo: 3 }, byType: [] };
     const none = milestoneView(parts, "");
     assert.equal(none.state, "shown");
     assert.equal(none.shown.none, true);
@@ -523,16 +529,81 @@ describe("milestones", () => {
     assert.equal(milestoneView({ list: [data.list[0]], next: null, noMilestone: { count: 0 } }, null).state, "no-next");
   });
 
-  it("go side by side by status at 4 columns when the workspace has a board", () => {
-    const view = milestoneView(data, null);
+  it("count issues by type, closed of total, the most first, and none without types", () => {
+    const issue = (type, closed = false) => ({ type, closed });
+    const issues = [
+      issue("Task", true),
+      issue("Bug"),
+      issue("Bug", true),
+      issue("Story"),
+      issue(null, true),
+      issue("Bug"),
+      issue("Story", true),
+    ];
+    assert.deepEqual(typeCounts(issues), [
+      { type: "Bug", total: 3, closed: 1 },
+      { type: "Story", total: 2, closed: 1 },
+      { type: "Task", total: 1, closed: 1 },
+    ]);
+    assert.deepEqual(typeCounts([issue(null), issue(undefined)]), []);
+    assert.deepEqual(typeCounts(undefined), []);
+  });
+
+  it("order By status as the board does, then the others, those with issues only", () => {
+    assert.deepEqual(statusOrder({ Done: 2, QA: 0, Todo: 1, Odd: 1 }, ["Todo", "QA", "Done"]), ["Todo", "Done", "Odd"]);
+    assert.deepEqual(statusOrder(undefined, ["Todo"]), []);
+  });
+
+  it("lay out Progress and By status at 2 rows, and By type with section titles from 3", () => {
+    const v24 = data.list[1];
+    const statuses = ["Todo", "In Progress", "Done"];
+    const small = milestoneLayout(v24, 2, statuses);
+    assert.equal(small.titled, false);
+    assert.deepEqual(small.statuses, ["Todo", "In Progress", "Done"]);
+    assert.deepEqual(small.types, []);
+    const progress = MILESTONE.line + MILESTONE.lineGap + MILESTONE.progress;
+    const status = MILESTONE.status + MILESTONE.chipsGap + MILESTONE.chips;
+    assert.equal(small.height, progress + MILESTONE.sectionGap + status);
+    assert.ok(small.height <= bodyHeight(2), "2×2 holds Progress and By status");
+    const tall = milestoneLayout(v24, 3, statuses);
+    assert.equal(tall.titled, true);
     assert.deepEqual(
-      milestoneColumns(view, WEB, { groupBy: "status" }).map((group) => group.title),
-      ["Todo", "In Progress", "On hold"],
+      tall.types.map((each) => each.type),
+      ["Bug", "Story"],
     );
-    assert.deepEqual(
-      milestoneColumns(view, CORE, { groupBy: "status" }).map((group) => group.title),
-      ["Issues", "On hold"],
-    );
+    const titled = MILESTONE.line + MILESTONE.lineGap + MILESTONE.status;
+    const types = MILESTONE.line + 2 * (MILESTONE.typeGap + MILESTONE.type);
+    assert.equal(tall.height, progress + titled + types + 2 * MILESTONE.titledGap);
+    // Three types fit 3 rows, as the design draws v2.4 (Bug, Story, Task).
+    const three = { ...v24, byType: [...v24.byType, { type: "Task", total: 1, closed: 0 }] };
+    assert.ok(milestoneLayout(three, 3, statuses).height <= bodyHeight(3));
+    // Without issue types By type is left out.
+    assert.deepEqual(milestoneLayout({ ...v24, byType: [] }, 3, statuses).types, []);
+  });
+
+  it("lay out No milestone as its count, then its statuses and types", () => {
+    const none = { none: true, openCount: 6, byStatus: { Todo: 4, Backlog: 2 }, byType: [{ type: "Bug", total: 2 }] };
+    const layout = milestoneLayout(none, 3, ["Backlog", "Todo"]);
+    assert.deepEqual(layout.statuses, ["Backlog", "Todo"]);
+    assert.equal(layout.types.length, 1);
+    const titled = MILESTONE.line + MILESTONE.lineGap + MILESTONE.status;
+    const types = MILESTONE.line + MILESTONE.typeGap + MILESTONE.type;
+    assert.equal(layout.height, MILESTONE.line + titled + types + 2 * MILESTONE.titledGap);
+  });
+
+  it("fit their height to their bars: 2 rows, and 3 once By type comes in", () => {
+    const widget = { type: "milestone", w: 2, h: 2, source: { kind: "milestone" } };
+    const config = { workspaces: [{ name: "Website", repo: "acme/web", statuses: ["Todo", "In Progress", "Done"] }] };
+    const context = { config, workspace: config.workspaces[0] };
+    const bare = { ...data, list: data.list.map((each) => ({ ...each, byType: [] })) };
+    assert.equal(contentRows(widget, { data: bare }, 2, context), 2);
+    assert.equal(contentRows(widget, { data }, 2, context), 3);
+    const many = {
+      ...data,
+      list: [{ ...data.list[1], byType: ["A", "B", "C", "D", "E"].map((type) => ({ type, total: 1, closed: 0 })) }],
+    };
+    assert.equal(contentRows(widget, { data: many }, 2, context), 4);
+    assert.equal(contentRows(widget, undefined, 2, context), 2);
   });
 });
 
@@ -597,18 +668,44 @@ describe("Today and the Repository list", () => {
 });
 
 describe("number tiles", () => {
+  it("add up to one grid row exactly: label, number and line, or a Count card's label and number", () => {
+    assert.equal(tileInside(1), cellHeight(1) - 2 * TILE.padY - 2 * TILE.border);
+    assert.equal(TILE.label + TILE.value + TILE.line, tileInside(1));
+    assert.ok(TILE.label + TILE.count <= tileInside(1), "a Count card's 36 px number fits under its label");
+    // Small words get boxes 16 px high or more, so nothing in them is cut.
+    for (const box of [TILE.label, TILE.line, TILE.row]) assert.ok(box >= 16);
+  });
+
   it("fit no lines under the number at 1 row, and more with each row", () => {
     assert.equal(tileRows(1), 0);
-    assert.deepEqual([2, 3, 4, 5, 6].map(tileRows), [3, 8, 12, 16, 20]);
+    assert.deepEqual([2, 3, 4, 5, 6].map(tileRows), [4, 8, 12, 16, 20]);
     assert.equal(TILE_ROWS_MAX, tileRows(6));
+    // The lines tileRows counts fit the tile's inside, under its label, number and line.
+    for (const h of [2, 3, 4, 5, 6]) {
+      const lines = tileRows(h);
+      const used = TILE.label + TILE.value + TILE.line + TILE.moreGap + lines * TILE.row + (lines - 1) * TILE.rowGap;
+      assert.ok(used <= tileInside(h), `${h} rows high`);
+    }
   });
 
   it("need the fewest rows that hold their lines", () => {
     assert.equal(tileHeightFor(0), 1);
     assert.equal(tileHeightFor(1), 2);
-    assert.equal(tileHeightFor(3), 2);
-    assert.equal(tileHeightFor(4), 3);
+    assert.equal(tileHeightFor(4), 2);
+    assert.equal(tileHeightFor(5), 3);
     assert.equal(tileHeightFor(20), 6);
+  });
+
+  it("give an Action process's Last runs the lines its strip takes", () => {
+    assert.equal(runsLines(), 3);
+    assert.ok(runsLines() * (TILE.row + TILE.rowGap) >= TILE.runs + TILE.rowGap);
+  });
+
+  it("count a Statistics chart's lines: a bar per value, or the stacked bar over its legend", () => {
+    assert.equal(statLines({ chart: "bars" }, 5, 2), 5);
+    assert.equal(statLines({ chart: "stacked" }, 5, 2), 4, "the bar, then 3 legend rows in 2 columns");
+    assert.equal(statLines({ chart: "stacked" }, 5, 1), 6, "one column at 1 wide");
+    assert.equal(statLines({ chart: "stacked" }, 0, 2), 0);
   });
 
   it("draw a Statistics card's values in the field's order, or the most first", () => {
@@ -623,28 +720,34 @@ describe("contentRows (fit height)", () => {
   it("fits a Count card to the rows it counts, 20 at most, and one row with nothing to list", () => {
     const count = (n, show = {}) => contentRows({ type: "count", w: 1, h: 1, show }, { data: { count: n } });
     assert.equal(count(0), 1);
-    assert.equal(count(3), 2);
+    assert.equal(count(4), 2);
     assert.equal(count(5), 3);
     assert.equal(count(500), 6);
     assert.equal(count(5, { wide: "none" }), 1);
     assert.equal(tileHeightFor(tileLines({ type: "count", show: {} }, { count: 500 })), 6);
   });
 
-  it("fits a Statistics card to a bar per value", () => {
+  it("fits a Statistics card to a bar per value, or to its stacked bar and legend", () => {
     const widget = { type: "statistics", w: 1, h: 1, show: {} };
     const data = {
       total: 9,
-      counts: { P0: 1, P1: 0, P2: 3, P3: 4, Unset: 1 },
-      order: ["P0", "P1", "P2", "P3", "Unset"],
+      counts: { P0: 1, P1: 0, P2: 3, P3: 4, Unset: 1, P4: 2 },
+      order: ["P0", "P1", "P2", "P3", "P4", "Unset"],
     };
-    assert.equal(tileLines(widget, data), 4);
+    assert.equal(tileLines(widget, data), 5);
     assert.equal(contentRows(widget, { data }), 3);
     assert.equal(contentRows(widget, { data: { total: 0, counts: {}, order: [] } }), 1);
+    const stacked = { ...widget, show: { chart: "stacked" } };
+    assert.equal(tileLines(stacked, data, 2), 4, "the bar and 3 rows of a 2-column legend");
+    assert.equal(contentRows(stacked, { data }, 2), 2);
+    assert.equal(contentRows(stacked, { data }, 1), 3, "one legend column at 1 wide");
   });
 
-  it("fits an Action process to its run strip and its checks, and a red-branches one to its branches", () => {
-    const run = { overall: "success", checks: [{ name: "a" }, { name: "b" }] };
+  it("fits an Action process to its checks over Last runs, and a red-branches one to its branches", () => {
+    const run = { overall: "success", checks: [{ name: "a" }] };
     assert.equal(contentRows({ type: "action", w: 1, h: 1, source: { kind: "workflow" } }, { data: run }), 2);
+    const two = { ...run, checks: [{ name: "a" }, { name: "b" }] };
+    assert.equal(contentRows({ type: "action", w: 1, h: 1, source: { kind: "workflow" } }, { data: two }), 3);
     const five = { ...run, checks: Array.from({ length: 5 }, (_, n) => ({ name: `c${n}` })) };
     assert.equal(contentRows({ type: "action", w: 2, h: 2, source: { kind: "workflow" } }, { data: five }), 3);
     const repos = [{ checks: "FAILURE" }, { checks: "SUCCESS" }, { checks: "ERROR" }];

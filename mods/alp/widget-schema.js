@@ -16,7 +16,6 @@
 // and migrate.js reads them to move an older file's searches.
 
 import {
-  DEFAULT_FEATURE_TYPES,
   DEFAULT_PRIORITIES,
   DEFAULT_PRIORITY_FIELD,
   DEFAULT_QUERIES,
@@ -69,20 +68,22 @@ const sizes = (min, max, fallback) => ({ min: size(...min), max: size(...max), d
  *   a list keeps only the open issues in those statuses, in that order, as Team in flight does),
  *   `excludeTypes` (issue types left out; null for none), `sort` (null: the source's order;
  *   "inStatus": the longest in their status first).
- * - count: `line` (the words under the number; null for the widget's own), `wide` (what it lists
- *   with room, 2 beside the number at 2×1 or as many as fit under it from 2 rows high: "oldest",
- *   "newest" or "none"), `redAbove` (a number, or null for never red).
+ * - count: `wide` (what it lists with room, 2 beside the number at 2×1 or as many as fit under
+ *   it from 2 rows high: "oldest", "newest" or "none"), `redAbove` (a number, or null for never
+ *   red). Its number stands alone: a stored `line` (the words an older card had under it) is
+ *   ignored.
  * - statistics: `by` (`{ kind: "field", field }`, `{ kind: "labelPrefix", prefix }`,
  *   `{ kind: "status" }`, `{ kind: "reviewDecision" }`, `{ kind: "assignee" }`, or null for no
  *   breakdown), `values` (the order to show them in; null for the field's own), `order`
- *   ("field" or "count"), `redWhen` (values that turn it red above 0).
- * - action: `runs` (how many past runs it fetches from 2 rows high: the strip, then the earlier
- *   ones as a list when there is room).
- * - milestone: `groupBy` ("status" or null), `closed` ("hidden" or "bottom"), and what it lists
- *   under Issues: the open issues with a priority, one of `labels` or one of `featureTypes`, the
- *   most urgent first by `priorities` (null: defaults.js's), then by feature type; those in
- *   `holdStatus` apart, under On hold (null: the board's status named like "hold", else "On
- *   Hold"; "" for none).
+ *   ("field" or "count"), `redWhen` (values that turn it red above 0), `chart` (how it draws the
+ *   breakdown from 2 rows high: "bars", a bar per value, or "stacked", one stacked bar and a
+ *   legend; at 1 row a thin strip either way). A card added from Add widget starts "stacked"
+ *   (`defaultShow`); a stored one without `chart` reads "bars", as it drew before.
+ * - action: `runs` (how many past runs it fetches for the "Last runs" strip at its bottom edge,
+ *   from 2 rows high).
+ * - milestone: nothing to show or hide: its bars (Progress, By status, and from 3 rows By type)
+ *   are always there. The Show options an older Milestone listed its issues by (`groupBy`,
+ *   `closed`, `labels`, `featureTypes`, `priorities`, `holdStatus`) are ignored.
  * - today: `sections` (todos, prs, issues), `done` ("untilTomorrow" or "hide").
  * - repoList: `columns` (issues, prs, checks, pushed, local), `activeOnly`.
  */
@@ -122,16 +123,17 @@ export const TYPES = {
     filters: ["prs", "issues"],
     defaultFilter: "reviews",
     sources: ["search"],
-    showDefaults: { line: null, wide: "oldest", redAbove: null },
+    showDefaults: { wide: "oldest", redAbove: null },
   },
   statistics: {
     label: "Statistics card",
     sizes: sizes([1, 1], [2, 6], [1, 1]),
     filters: ["prs", "issues", "items"],
     defaultFilter: "mine",
-    defaultShow: { by: { kind: "status" } },
+    // A new card starts stacked; a stored one without `chart` keeps its bars (the default).
+    defaultShow: { by: { kind: "status" }, chart: "stacked" },
     sources: ["search", "board"],
-    showDefaults: { by: null, values: null, order: "field", redWhen: [] },
+    showDefaults: { by: null, values: null, order: "field", redWhen: [], chart: "bars" },
   },
   action: {
     label: "Action process",
@@ -148,14 +150,7 @@ export const TYPES = {
     // No `pick` is Next, which moves on by itself.
     defaultSource: { kind: "milestone" },
     sources: ["milestone"],
-    showDefaults: {
-      groupBy: "status",
-      closed: "hidden",
-      labels: [],
-      featureTypes: [...DEFAULT_FEATURE_TYPES],
-      priorities: null,
-      holdStatus: null,
-    },
+    showDefaults: {},
   },
   today: {
     label: "Today",
@@ -315,7 +310,6 @@ export const PRESETS = [
     size: [1, 1],
     needs: "repo",
     source: () => search(DEFAULT_SEARCHES.triage, "workspace"),
-    show: () => ({ line: "waiting for triage" }),
   }),
   preset({
     id: "customer",
@@ -334,7 +328,7 @@ export const PRESETS = [
     size: [1, 1],
     // Red checks counted your PRs (the Your open PRs search) whose checks fail.
     source: (config, ws) => search(DEFAULT_SEARCHES.failingPrs, accountWhere(ws)),
-    show: () => ({ line: "with failing checks", redAbove: 0 }),
+    show: () => ({ redAbove: 0 }),
   }),
   preset({
     id: "reviewCount",
@@ -342,7 +336,6 @@ export const PRESETS = [
     name: "Review requests",
     size: [1, 1],
     source: (config, ws) => search(DEFAULT_QUERIES.review, accountWhere(ws)),
-    show: () => ({ line: "waiting on you" }),
   }),
   preset({
     id: "myPrsCount",
@@ -357,7 +350,6 @@ export const PRESETS = [
     name: "Assigned issues",
     size: [1, 1],
     source: (config, ws) => search(DEFAULT_QUERIES.mine, accountWhere(ws)),
-    show: () => ({ line: "open, assigned to you" }),
   }),
   // Statistics card
   preset({
@@ -519,7 +511,7 @@ export function widgetName(widget, filters) {
 /**
  * A new widget of a type, as Add widget adds it: at its default size, not placed yet (`x`, `y`
  * 0, no `id`), on its type's default filter (`{ filter }`) or default source, with the type's
- * `defaultShow` (Statistics: by board status) when it has one.
+ * `defaultShow` (Statistics: by board status, the stacked chart) when it has one.
  * @param {string} type The widget type.
  * @returns {{ type: string, source: object, show?: object, x: number, y: number, w: number, h: number }}
  *   The widget.

@@ -330,8 +330,8 @@ describe("sourceKey and collectSpecs", () => {
     const config = settings();
     const card = (w, h, show) => ({ ...searchWidget("count", "is:issue label:triage"), w, h, show });
     const rows = (widget) => resolveSource(widget, CORE, config).rows;
-    assert.deepEqual(rows(card(1, 2)), { first: 3, order: "oldest" });
-    assert.deepEqual(rows(card(2, 2)), { first: 3, order: "oldest" });
+    assert.deepEqual(rows(card(1, 2)), { first: 4, order: "oldest" });
+    assert.deepEqual(rows(card(2, 2)), { first: 4, order: "oldest" });
     assert.deepEqual(rows(card(2, 3, { wide: "newest" })), { first: 8, order: "newest" });
     assert.deepEqual(rows(card(1, 6)), { first: 20, order: "oldest" });
     assert.equal(rows(card(2, 4, { wide: "none" })), undefined);

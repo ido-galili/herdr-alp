@@ -25,7 +25,7 @@
 import { div } from "gpui-kit";
 import { h_flex, v_flex, Input, InputState } from "gpui-base";
 import { theme } from "herdr";
-import { DEFAULT_FEATURE_TYPES, DEFAULT_PRIORITIES, DEFAULT_STATUSES, guessRoles } from "./defaults.js";
+import { DEFAULT_STATUSES, guessRoles } from "./defaults.js";
 import { toggleTerm } from "./search-terms.js";
 import { ACTION_RUNS_DEFAULT, resolveSource } from "./sources.js";
 import {
@@ -41,6 +41,7 @@ import {
   Pills,
   TYPE,
   Toggle,
+  lined,
   pressOnKey,
   warningColor,
 } from "./ui.js";
@@ -75,7 +76,7 @@ import {
   whereOf,
   workspaceChoices,
 } from "./widget-edit.js";
-import { FRAME, milestoneFocus } from "./widget-layout.js";
+import { FRAME } from "./widget-layout.js";
 import { TYPES, canAdd } from "./widget-schema.js";
 
 /** A deep copy of plain JSON data. */
@@ -584,10 +585,8 @@ function sketchRow(t, row) {
   const px = (part) => Math.max(2, Math.round(part * SKETCH_INNER));
   const line = (part, color) => div().flex_none().w(px(part)).h(3).rounded(2).bg(color);
   if (row.digit !== undefined) {
-    return div()
+    return lined(div(), 11)
       .flex_none()
-      .h(11)
-      .line_height(11)
       .text_size(11)
       .font_semibold()
       .text_color(sketchColor(t, row.color))
@@ -915,14 +914,10 @@ const FIELD_KEYS = [
   "branch",
   "jobs",
   "title",
-  "line",
   "field",
   "prefix",
   "redWhen",
   "excludeTypes",
-  "labels",
-  "featureTypes",
-  "priorities",
   "find",
   "filterName",
 ];
@@ -936,14 +931,10 @@ const PLACEHOLDERS = {
   branch: "main",
   jobs: "Every job; or names, comma-separated",
   title: "A milestone's title, such as v2.5",
-  line: "The widget's own words",
   field: "Priority",
   prefix: "area/",
   redWhen: "P0, Blocker",
   excludeTypes: "None; or issue types, such as Epic, Story",
-  labels: "None; or labels, such as product-prioritized",
-  featureTypes: "Epic, Story, Improvement",
-  priorities: "Blocker, Critical, Major, Minor",
   find: "Find a filter",
   filterName: "Name it, such as Stale PRs",
 };
@@ -1178,8 +1169,6 @@ export class WidgetSettings {
           .join(", ");
       case "title":
         return source.pick && source.pick !== "next" ? source.pick : "";
-      case "line":
-        return show.line ?? "";
       case "field":
         return show.by?.kind === "field" ? (show.by.field ?? "") : "";
       case "prefix":
@@ -1188,12 +1177,6 @@ export class WidgetSettings {
         return (show.redWhen ?? []).join(", ");
       case "excludeTypes":
         return (show.excludeTypes ?? []).join(", ");
-      case "labels":
-        return (show.labels ?? []).join(", ");
-      case "featureTypes":
-        return (show.featureTypes ?? DEFAULT_FEATURE_TYPES).join(", ");
-      case "priorities":
-        return (show.priorities ?? DEFAULT_PRIORITIES).join(", ");
       default:
         return "";
     }
@@ -1237,9 +1220,6 @@ export class WidgetSettings {
       case "title":
         if (text.trim()) this.setSource({ pick: text.trim() });
         break;
-      case "line":
-        this.setShow({ line: text.trim() || null });
-        break;
       case "field":
         this.setShow({ by: { kind: "field", field: text.trim() } });
         break;
@@ -1252,15 +1232,6 @@ export class WidgetSettings {
       case "excludeTypes": {
         const types = splitList(text);
         this.setShow({ excludeTypes: types.length ? types : null });
-        break;
-      }
-      case "labels":
-      case "featureTypes":
-        this.setShow({ [key]: splitList(text) });
-        break;
-      case "priorities": {
-        const priorities = splitList(text);
-        this.setShow({ priorities: priorities.length ? priorities : null });
         break;
       }
     }
@@ -2020,9 +1991,6 @@ export class WidgetSettings {
       }
       case "count":
         return [
-          Field(t, "Line", this.text(t, id, "line"), {
-            hint: 'Your words under the number, such as "waiting on you".',
-          }),
           Field(
             t,
             "With room, list",
@@ -2101,6 +2069,20 @@ export class WidgetSettings {
           Field(t, "Turn red when", this.text(t, id, "redWhen"), {
             hint: "Values that turn it red above 0, comma-separated.",
           }),
+          Field(
+            t,
+            "Chart",
+            Pills(
+              `${id}-chart`,
+              [
+                { value: "bars", label: "By value", tooltip: "A bar per value, as long as its count" },
+                { value: "stacked", label: "Stacked", tooltip: "One bar in parts, with a legend" },
+              ],
+              show.chart,
+              pick("chart"),
+            ),
+            { hint: "From 2 rows high. At 1 row it is a thin strip either way." },
+          ),
         ];
       }
       case "action":
@@ -2116,64 +2098,17 @@ export class WidgetSettings {
                   { min: 2, max: 30, suffix: "runs" },
                   pick("runs"),
                 ),
-                { hint: "The last runs, as a strip; with room, the earlier ones as a list too." },
+                { hint: "Last runs, as a strip along the widget's bottom edge." },
               ),
             ]
           : [div().text_size(TYPE.small).text_color(t.dim).child("Nothing to choose: it shows each red branch.")];
-      case "milestone": {
-        // The board's statuses: the workspace the source names, else the one on show.
-        const named = this.source().workspace;
-        const ws =
-          (named && this.config?.workspaces?.find((each) => each.name === named)) ||
-          scopeWorkspace(this.scope, this.config);
-        const focus = milestoneFocus(this.draft, ws);
-        const holds = [
-          ...(ws?.board ? ws.statuses : []).map((status) => ({ value: status, label: status })),
-          { value: "", label: "None" },
-        ];
+      case "milestone":
         return [
-          Field(
-            t,
-            "Group by",
-            Pills(
-              `${id}-group`,
-              [
-                { value: "status", label: "Board status" },
-                { value: null, label: "None" },
-              ],
-              show.groupBy,
-              pick("groupBy"),
-            ),
-          ),
-          Field(
-            t,
-            "Closed",
-            Pills(
-              `${id}-closed`,
-              [
-                { value: "hidden", label: "Hidden" },
-                { value: "bottom", label: "At the bottom" },
-              ],
-              show.closed,
-              pick("closed"),
-            ),
-          ),
-          Field(t, "Labels", this.text(t, id, "labels"), {
-            hint: "Its open issues with one of these labels are listed under Issues, as are those with a priority.",
-          }),
-          Field(t, "Feature types", this.text(t, id, "featureTypes"), {
-            hint: "Issue types always listed, in this order.",
-          }),
-          Field(t, "Priorities", this.text(t, id, "priorities"), { hint: "Most urgent first, comma-separated." }),
-          ...(ws?.board
-            ? [
-                Field(t, "On hold", Pills(`${id}-hold`, holds, focus.holdStatus, pick("holdStatus")), {
-                  hint: "Issues in this status are listed apart, under On hold.",
-                }),
-              ]
-            : []),
+          div()
+            .text_size(TYPE.small)
+            .text_color(t.dim)
+            .child("Nothing to choose: it draws its progress, its issues by status and, from 3 rows high, by type."),
         ];
-      }
       case "today":
         return [
           Field(t, "Sections", Toggles(`${id}-sec`, TODAY_SECTIONS, show.sections, list("sections"))),
