@@ -22,7 +22,7 @@
 // (sources.js). The results are kept by source in cache.json, so Alp draws at once when it opens.
 
 import { View, div, image, svg } from "gpui-kit";
-import { h_flex, v_flex, Popup, ScrollHandle } from "gpui-base";
+import { h_flex, v_flex, ScrollHandle } from "gpui-base";
 import {
   checking,
   exec,
@@ -31,7 +31,6 @@ import {
   readTextFile,
   run,
   setShared,
-  settings,
   shared,
   spaces,
   theme,
@@ -147,13 +146,13 @@ import {
 import { addedFocus, withName } from "./widget-edit.js";
 import { contentRows, renderWidget } from "./widgets.js";
 import {
+  Button,
   Card,
+  Dropdown,
   FilterIcon,
   ICONS,
-  IconButton,
-  LinkLabel,
   Note,
-  TextButton,
+  TYPE,
   ago,
   announceBackgroundTab,
   fillPrompt,
@@ -1854,10 +1853,14 @@ export default class AlpView extends View {
   pinFor(prefix) {
     return (item) => {
       const pinned = this.focus.has(item.kind, item.repo, item.number);
-      return IconButton(
-        `${prefix}-pin-${item.repo}#${item.number}`,
-        ICONS.pin,
-        (cx) => {
+      return Button(`${prefix}-pin-${item.repo}#${item.number}`, {
+        variant: "icon",
+        size: "sm",
+        icon: ICONS.pin,
+        label: pinned ? "Unpin" : "Pin",
+        tooltip: pinned ? "Unpin from Today" : "Pin to Today",
+        color: pinned ? theme().accent : undefined,
+        onPress: (cx) => {
           if (pinned) this.focus.remove(pickId(item.kind, item.repo, item.number));
           else {
             this.focus.add({
@@ -1872,12 +1875,7 @@ export default class AlpView extends View {
           }
           this.persist(cx);
         },
-        {
-          tooltip: pinned ? "Unpin from Today" : "Pin to Today",
-          color: pinned ? theme().accent : undefined,
-          label: pinned ? "Unpin" : "Pin",
-        },
-      );
+      });
     };
   }
 
@@ -2660,7 +2658,7 @@ export default class AlpView extends View {
 
   /**
    * The view bar, in the header where the tabs were: a tab per view, its menu, New view and
-   * "⌄ N more" (view-bar.js).
+   * "▾ N more" (view-bar.js).
    * @param {object} t The theme.
    * @param {boolean} narrow Whether New view shrinks to its +.
    * @param {number} room About how wide the bar is, until it has measured itself.
@@ -2707,34 +2705,31 @@ export default class AlpView extends View {
       .border_1()
       .border_color(t.border)
       .bg(t.background)
-      .text_size(12)
+      .text_size(TYPE.body)
       .child(div().min_w(0).truncate().text_color(t.foreground).child(`Deleted "${deleted.name}"`))
       .child(div().text_color(t.dim).child("·"))
       .child(
-        div()
-          .id("view-undo")
-          .flex_none()
-          .px(4)
-          .rounded(4)
-          .font_semibold()
-          .text_color(t.accent)
-          .cursor_pointer()
-          .hover((style) => style.bg(t.hover))
-          .tooltip("Put the view back where it was")
-          .on_click((_event, cx) => this.undoDeleteView(cx))
-          .child("Undo"),
+        Button("view-undo", {
+          label: "Undo",
+          variant: "text",
+          size: "sm",
+          color: t.accent,
+          tooltip: "Put the view back where it was",
+          onPress: (cx) => this.undoDeleteView(cx),
+        }),
       )
       .child(div().flex_1())
       .child(
-        IconButton(
-          "view-deleted-close",
-          ICONS.close,
-          (cx) => {
+        Button("view-deleted-close", {
+          variant: "icon",
+          size: "sm",
+          icon: ICONS.close,
+          tooltip: "Hide this",
+          onPress: (cx) => {
             this.deleted = null;
             cx.notify();
           },
-          { tooltip: "Hide this" },
-        ),
+        }),
       );
   }
 
@@ -2813,38 +2808,32 @@ export default class AlpView extends View {
     const age = fetchedAt ? Date.now() - fetchedAt : null;
     const stale = age != null && age > STALE_AFTER;
     const when = age == null ? null : age < 60000 ? "Updated just now" : `Updated ${ago(age)} ago`;
-    return h_flex()
-      .id("refresh")
-      .flex_none()
-      .h(24)
-      .px(6)
-      .gap(4)
-      .items_center()
-      .rounded(5)
-      .text_size(11.5)
-      .cursor_pointer()
-      .hover((style) => style.bg(t.hover))
-      .on_click((_event, cx) => {
+    const tooltip =
+      stale && !busy
+        ? `${showWhen ? "" : `${when}. `}Over 2 hours old: Refresh fetches it again`
+        : !busy && Boolean(when) && !showWhen
+          ? when
+          : undefined;
+    return Button("refresh", {
+      variant: "text",
+      size: "sm",
+      tooltip,
+      onPress: (cx) => {
         if (!busy) onRefresh(cx);
-      })
-      .when(Boolean(when) && !busy && showWhen, (el) =>
-        el.child(
-          div()
-            .text_color(stale ? warningColor(t) : t.dim)
-            .child(`${when} ·`),
-        ),
-      )
-      .child(
+      },
+      children: [
+        when && !busy && showWhen
+          ? div()
+              .text_color(stale ? warningColor(t) : t.dim)
+              .child(`${when} ·`)
+          : null,
         div()
           .font_medium()
           // Without "Updated 3h ago", Refresh itself turns orange when the data is old.
           .text_color(stale && !busy && !showWhen ? warningColor(t) : t.accent)
           .child(busy ? "Refreshing…" : "Refresh"),
-      )
-      .when(stale && !busy, (el) =>
-        el.tooltip(`${showWhen ? "" : `${when}. `}Over 2 hours old: Refresh fetches it again`),
-      )
-      .when(!stale && !busy && Boolean(when) && !showWhen, (el) => el.tooltip(when));
+      ],
+    }).gap(4);
   }
 
   /**
@@ -2858,34 +2847,20 @@ export default class AlpView extends View {
   settingsButton(t, label = true) {
     const changes = this.settings.changeCount();
     const warn = warningColor(t);
-    return h_flex()
-      .id("open-settings")
-      .flex_none()
-      .h(24)
-      .px(9)
-      .gap(6)
-      .items_center()
-      .rounded(6)
-      .border_1()
-      .border_color(changes ? warn : t.border)
-      .text_size(11.5)
-      .text_color(t.foreground)
-      .cursor_pointer()
-      .hover((style) => style.bg(t.hover))
-      .on_click((_event, cx) => this.openSettings({}, cx))
-      .child(
-        svg(ICONS.settings)
-          .size(12)
-          .flex_none()
-          .text_color(changes && !label ? warn : t.muted),
-      )
-      .when(label, (el) => el.child("Settings"))
-      .when(label && changes > 0, (el) => el.child(div().text_color(warn).child(`· ${changes} unsaved`)))
-      .tooltip(changes ? "Settings, with your edits not saved yet" : "Alp settings");
+    return Button("open-settings", {
+      label: label ? "Settings" : undefined,
+      size: "sm",
+      icon: ICONS.settings,
+      iconColor: changes && !label ? warn : t.muted,
+      outline: changes ? warn : undefined,
+      tooltip: changes ? "Settings, with your edits not saved yet" : "Alp settings",
+      children: [label && changes > 0 ? div().text_color(warn).child(`· ${changes} unsaved`) : null],
+      onPress: (cx) => this.openSettings({}, cx),
+    });
   }
 
   /**
-   * The header. In a view: the llama and "Alp", the view bar (a tab per view, New view, and "⌄ N
+   * The header. In a view: the llama and "Alp", the view bar (a tab per view, New view, and "▾ N
    * more" for those that don't fit), "Updated · Refresh" and Settings; a narrow tab drops their
    * words before it cuts off a button, and New view shrinks to its +. On a Herds view, Refresh
    * reads the sessions again; elsewhere it fetches from GitHub. With Settings in place: "Back to
@@ -2894,7 +2869,7 @@ export default class AlpView extends View {
    * @returns {object} The header row.
    */
   header(t) {
-    const title = (text) => div().text_size(18).font_semibold().text_color(t.foreground).child(text);
+    const title = (text) => div().text_size(TYPE.title).font_semibold().text_color(t.foreground).child(text);
     if (this.tab === SETTINGS_TAB) {
       return h_flex()
         .items_center()
@@ -2910,23 +2885,10 @@ export default class AlpView extends View {
         .border_b_1()
         .border_color(t.border)
         .child(
-          h_flex()
-            .id("settings-back")
-            .flex_none()
-            .h(26)
-            .pl(7)
-            .pr(10)
-            .gap(6)
-            .items_center()
-            .rounded(6)
-            .bg(t.hover)
-            .text_size(12.5)
-            .text_color(t.foreground)
-            .cursor_pointer()
-            .hover((style) => style.bg(t.selected))
-            .on_click((_event, cx) => this.closeSettings(cx))
-            .child(div().text_color(t.muted).child("←"))
-            .child(`Back to ${this.view()?.name ?? "Overview"}`),
+          Button("settings-back", {
+            children: [div().text_color(t.muted).child("←"), `Back to ${this.view()?.name ?? "Overview"}`],
+            onPress: (cx) => this.closeSettings(cx),
+          }).text_size(TYPE.cardTitle),
         )
         .child(title("Alp settings"));
     }
@@ -2940,7 +2902,7 @@ export default class AlpView extends View {
     const busy = herds ? this.herdsLoading : this.loading;
     // A narrow tab drops words before it cuts off a button: first "Updated 3m ago ·" (its
     // tooltip keeps it) and New view's label, then Settings' label. Views that don't fit go
-    // into the bar's "⌄ N more".
+    // into the bar's "▾ N more".
     const room = unzoomed(this.width) - 36;
     const fit = { when: room >= HEADER_FULL, settingsLabel: room >= HEADER_NO_WHEN };
     const right = (fit.when ? 170 : 70) + (fit.settingsLabel ? 90 : 34);
@@ -2982,76 +2944,19 @@ export default class AlpView extends View {
     const key = board ? "board" : "overview";
     const shownName = board?.shown ?? this.shownWorkspace()?.name ?? ALL_REPOS;
     const shown = workspaces.find((ws) => ws.name === shownName) ?? null;
-    const options = board ? [] : [{ name: ALL_REPOS, label: "All repos", ws: null }];
-    for (const ws of workspaces) options.push({ name: ws.name, label: ws.name, ws });
-    const open = this.pickerOpen === key;
-    const trigger = h_flex()
-      .id(`ws-pick-${key}`)
-      .h(28)
-      .px(10)
-      .gap(8)
-      .items_center()
-      .rounded(7)
-      .border_1()
-      .border_color(open ? t.accent : t.border)
-      .bg(t.background)
-      .cursor_pointer()
-      .hover((style) => style.border_color(t.input))
-      .on_click((_event, cx) => {
-        // A press here while open already closed the list (outside it): don't open it again.
-        const justClosed = Date.now() - (this.pickerClosedAt ?? 0) < 400;
-        this.pickerOpen = open || justClosed ? null : key;
-        cx.notify();
-      })
-      .text_size(12)
-      .text_color(t.foreground)
-      .child(shown?.name ?? "All repos")
-      .child(div().text_size(11.5).text_color(t.dim).child("▾"));
-    const list = v_flex()
-      .id(`ws-list-${key}`)
-      .mt(32)
-      .min_w(240)
-      .p(4)
-      .gap(2)
-      .rounded(8)
-      .border_1()
-      .border_color(t.border)
-      .bg(t.background)
-      .shadow_lg()
-      .on_mouse_down_out((_event, cx) => {
-        if (this.pickerOpen !== key) return;
-        this.pickerOpen = null;
-        this.pickerClosedAt = Date.now();
-        cx.notify();
-      })
-      .children(
-        options.map((option) =>
-          v_flex()
-            .id(`ws-${key}-${option.name || "all"}`)
-            .px(8)
-            .py(5)
-            .rounded(5)
-            .cursor_pointer()
-            .hover((style) => style.bg(t.hover))
-            .when(option.name === shownName, (el) => el.bg(t.selected))
-            .on_click((_event, cx) => {
-              this.pickerOpen = null;
-              this.selectWorkspace(option.name, cx);
-            })
-            .child(
-              div()
-                .text_size(12)
-                .text_color(option.name === shownName ? t.accent : t.foreground)
-                .child(option.label),
-            )
-            .child(div().text_size(11.5).text_color(t.dim).child(scopeLine(option.ws))),
-        ),
-      );
-    return h_flex()
-      .gap(10)
-      .items_center()
-      .child(div().text_size(12).text_color(t.dim).child("Workspace"))
-      .child(open ? Popup.new(`ws-popup-${key}`, trigger).anchor("top_left").content(list) : trigger);
+    const options = board ? [] : [{ value: ALL_REPOS, label: "All repos", note: scopeLine(null) }];
+    for (const ws of workspaces) options.push({ value: ws.name, label: ws.name, note: scopeLine(ws) });
+    return Dropdown(`ws-pick-${key}`, {
+      prefix: "Workspace",
+      options,
+      value: shownName,
+      label: shown?.name ?? "All repos",
+      open: this.pickerOpen === key,
+      onOpenChange: (open) => {
+        this.pickerOpen = open ? key : null;
+      },
+      onPick: (name, cx) => this.selectWorkspace(name, cx),
+    });
   }
 
   /**
@@ -3070,9 +2975,16 @@ export default class AlpView extends View {
       .items_center()
       .cursor_pointer()
       .on_click((_event, cx) => this.openSettings({ workspace }, cx))
-      .child(div().text_size(12).text_color(t.dim).child(text))
+      .child(div().text_size(TYPE.body).text_color(t.dim).child(text))
       .child(
-        div().text_size(12).font_medium().text_color(t.accent).child(LinkLabel(ICONS.settings, "Open Settings →")),
+        Button(`${id}-open`, {
+          label: "Open Settings →",
+          variant: "text",
+          size: "sm",
+          icon: ICONS.settings,
+          color: t.accent,
+          onPress: (cx) => this.openSettings({ workspace }, cx),
+        }),
       );
   }
 
@@ -3123,35 +3035,34 @@ export default class AlpView extends View {
           .min_w(0)
           .gap(3)
           .child(
-            div().text_size(13).font_semibold().text_color(t.foreground).child("This is every repo you can reach."),
+            div()
+              .text_size(TYPE.subheading)
+              .font_semibold()
+              .text_color(t.foreground)
+              .child("This is every repo you can reach."),
           )
           .child(
             div()
-              .text_size(12)
+              .text_size(TYPE.body)
               .text_color(t.muted)
               .child("Add a workspace to see one team's board, bugs and milestones."),
           ),
       )
       .child(
-        h_flex()
-          .id("first-run-add")
-          .flex_none()
-          .h(28)
-          .px(12)
-          .items_center()
-          .rounded(6)
-          .bg(t.accent)
-          .text_size(12)
-          .font_semibold()
-          .text_color(t.accent_foreground ?? t.background)
-          .cursor_pointer()
-          .hover((style) => style.opacity(0.85))
-          .on_click((_event, cx) => this.addWorkspace({ picker: "ws-repo" }, cx))
-          .child(LinkLabel(ICONS.settings, "Add a workspace")),
+        Button("first-run-add", {
+          label: "Add a workspace",
+          variant: "primary",
+          icon: ICONS.settings,
+          onPress: (cx) => this.addWorkspace({ picker: "ws-repo" }, cx),
+        }),
       )
       .child(
-        TextButton("first-run-dismiss", "Not now", dismiss, {
+        Button("first-run-dismiss", {
+          label: "Not now",
+          variant: "text",
+          size: "sm",
           tooltip: "Hide this; Settings adds a workspace any time",
+          onPress: dismiss,
         }),
       );
   }
@@ -3233,33 +3144,22 @@ export default class AlpView extends View {
    * @returns {object[]} The two buttons.
    */
   draftButtons(t, id) {
-    const button = (key, label, primary, press, tooltip) =>
-      h_flex()
-        .id(`view-${key}-${id}`.replace(/[^\w-]/g, "_"))
-        .flex_none()
-        .h(24)
-        .px(9)
-        .items_center()
-        .rounded(6)
-        .text_size(11.5)
-        .font_medium()
-        .cursor_pointer()
-        .when(primary, (el) =>
-          el
-            .bg(t.accent)
-            .text_color(t.accent_foreground ?? t.background)
-            .hover((style) => style.opacity(0.85)),
-        )
-        .when(!primary, (el) => el.text_color(t.muted).hover((style) => style.bg(t.hover).text_color(t.foreground)))
-        .tooltip(tooltip)
-        .on_click((_event, cx) => {
-          cx.stop_propagation();
-          press(cx);
-        })
-        .child(label);
+    const key = (name) => `view-${name}-${id}`.replace(/[^\w-]/g, "_");
     return [
-      button("discard", "Discard", false, (cx) => this.discardViewDraft(id, cx), "Go back to the view's saved filter"),
-      button("save", "Save", true, (cx) => this.saveViewDraft(id, cx), "Save this filter in the view"),
+      Button(key("discard"), {
+        label: "Discard",
+        variant: "quiet",
+        size: "sm",
+        tooltip: "Go back to the view's saved filter",
+        onPress: (cx) => this.discardViewDraft(id, cx),
+      }),
+      Button(key("save"), {
+        label: "Save",
+        variant: "primary",
+        size: "sm",
+        tooltip: "Save this filter in the view",
+        onPress: (cx) => this.saveViewDraft(id, cx),
+      }),
     ];
   }
 
@@ -3425,7 +3325,7 @@ export default class AlpView extends View {
       unsaved: isUnsaved(view, draft),
       config,
       wide,
-      width: this.width / (Number(settings().zoom) || 1) - 36,
+      width: unzoomed(this.width) - 36,
       ctx: { ...this.widgetContext(ALL_SCOPE), now: Date.now() },
       onDraft: (next, cx) => {
         this.setDraft(view.id, tableDraft(this.viewById(view.id) ?? view, next, this.config));
@@ -3970,7 +3870,7 @@ export default class AlpView extends View {
       v_flex()
         .id("dash-pane")
         .flex_none()
-        .w(Math.min(PANE_WIDTH, this.width / (Number(settings().zoom) || 1)))
+        .w(Math.min(PANE_WIDTH, unzoomed(this.width)))
         .h_full()
         .min_h(0)
         // A card with the page's own 18 px margin on the right and at the bottom, so it lines up
@@ -4136,7 +4036,7 @@ export default class AlpView extends View {
       .w_full()
       .gap(14)
       .on_size_change((size) => {
-        this.aboveGridHeight = size.height / (Number(settings().zoom) || 1);
+        this.aboveGridHeight = unzoomed(size.height);
       })
       .child(edit ? this.dashView.editBar(props) : this.workspaceRow(t, view));
     if (edit?.error) above = above.child(Note(`Not saved: ${edit.error}`, t.blocked));
@@ -4306,7 +4206,7 @@ export default class AlpView extends View {
       });
     }
     const top = this.aboveGridHeight + 14 + box.top;
-    const screen = this.height / (Number(settings().zoom) || 1);
+    const screen = unzoomed(this.height);
     return { top, height: Math.max(40, Math.min(box.height, screen - 80)) };
   }
 
@@ -4378,7 +4278,7 @@ export default class AlpView extends View {
       .id("alp-header")
       .w_full()
       .on_size_change((size) => {
-        this.headerHeight = size.height / (Number(settings().zoom) || 1);
+        this.headerHeight = unzoomed(size.height);
       })
       .child(this.header(t));
     let content = v_flex()
@@ -4412,8 +4312,8 @@ export default class AlpView extends View {
           // the header, the card's padding, the toolbar and the gaps); in full tab, all the room
           // under the toolbar. Herds takes the key's row off both while the key shows. The size
           // comes in px at the app's zoom; heights take unzoomed px.
-          canvasHeight: Math.max(260, this.height / (settings().zoom || 1) - 36 - 32 - 14 - 28 - 26 - 12),
-          fullHeight: Math.max(300, this.height / (settings().zoom || 1) - 36 - 26 - 12),
+          canvasHeight: Math.max(260, unzoomed(this.height) - 36 - 32 - 14 - 28 - 26 - 12),
+          fullHeight: Math.max(300, unzoomed(this.height) - 36 - 26 - 12),
         }),
       );
     } else {
@@ -4423,8 +4323,12 @@ export default class AlpView extends View {
             "settings",
             "Settings",
             [
-              TextButton("open-settings-card", "Open Settings", (cx) => this.openSettings({}, cx), {
+              Button("open-settings-card", {
+                label: "Open Settings",
+                variant: "text",
+                size: "sm",
                 icon: ICONS.settings,
+                onPress: (cx) => this.openSettings({}, cx),
               }),
             ],
             Note(this.configError, t.blocked),
