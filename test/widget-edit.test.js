@@ -128,8 +128,9 @@ test("a new widget's settings open at Filter, or at Workspace for one that reads
 test("Change type offers only the types that take the same source", () => {
   const count = { id: "w1", type: "count", source: { kind: "search", query: "is:issue" } };
   assert.deepEqual(compatibleTypes(count), ["prList", "issueList", "statistics"]);
+  // A board filter: a PR list (its PRs), a Statistics or a Count card (its items).
   const board = { id: "w2", type: "issueList", source: { kind: "board", filter: "" } };
-  assert.deepEqual(compatibleTypes(board), ["statistics"]);
+  assert.deepEqual(compatibleTypes(board), ["prList", "statistics", "count"]);
   assert.deepEqual(compatibleTypes({ id: "w3", type: "action", source: { kind: "branches" } }), []);
   // A Blank: whatever shares a kind with its type.
   assert.deepEqual(compatibleTypes({ type: "issueList" }), ["prList", "statistics", "count"]);
@@ -139,7 +140,11 @@ test("Change type offers only the types that take the same source", () => {
     "prList",
     "statistics",
   ]);
-  assert.deepEqual(compatibleTypes({ id: "w6", type: "issueList", source: { filter: "inFlight" } }), ["statistics"]);
+  assert.deepEqual(compatibleTypes({ id: "w6", type: "issueList", source: { filter: "inFlight" } }), [
+    "prList",
+    "statistics",
+    "count",
+  ]);
 });
 
 test("Change type keeps the name and the source, resets Show and fits the size", () => {
@@ -168,11 +173,10 @@ test("Change type keeps the name and the source, resets Show and fits the size",
     [changeType({ ...list, w: 4, h: 5 }, "count").w, changeType({ ...list, w: 4, h: 5 }, "count").h],
     [2, 5],
   );
-  // A source the new type doesn't take is dropped.
-  assert.equal(
-    changeType({ type: "issueList", source: { kind: "board", filter: "" }, w: 2, h: 3 }, "prList").source,
-    undefined,
-  );
+  // A source the new type doesn't take is dropped; a board filter stays on a PR list.
+  const onBoard = { type: "issueList", source: { kind: "board", filter: "" }, w: 2, h: 3 };
+  assert.equal(changeType(onBoard, "milestone").source, undefined);
+  assert.deepEqual(changeType(onBoard, "prList").source, onBoard.source);
   // A saved filter stays when the new type can draw it, and goes when it can't.
   assert.deepEqual(changeType({ type: "count", source: { filter: "mine" }, w: 1, h: 1 }, "issueList").source, {
     filter: "mine",

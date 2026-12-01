@@ -26,6 +26,8 @@ import { h_flex, v_flex, ScrollHandle } from "gpui-base";
 import {
   checking,
   exec,
+  focused,
+  layout,
   panes,
   props,
   readTextFile,
@@ -39,6 +41,7 @@ import {
   writeTextFile,
 } from "herdr";
 import { Avatars } from "./avatars.js";
+import { backTooltip, goBack, pinnedShown } from "./back-to-terminal.js";
 import { BoardState } from "./board-state.js";
 import { Board, COLUMN_PADDING, MoveToast, NoBoard } from "./board-view.js";
 import {
@@ -2860,9 +2863,124 @@ export default class AlpView extends View {
   }
 
   /**
+   * Whether this copy is the Alp layout's, in place of the terminals: its block drags the window
+   * (`window_drag`, with `props.windowDrag`), since the tab bar that did goes away while it shows.
+   * A press reaches the block only from the header's blank parts (`dragArea`); every other press
+   * stops at the root, and the header's controls keep theirs (`keepPress`).
+   * @returns {boolean}
+   */
+  windowDrag() {
+    return Boolean(props()?.windowDrag) && !props()?.overlay && this.tab !== SETTINGS_TAB;
+  }
+
+  /**
+   * A part of the header whose blank room drags the window, in the Alp layout's copy: its press
+   * is marked so the root lets it through to the block.
+   * @param {object} el The element.
+   * @returns {object} The element.
+   */
+  dragArea(el) {
+    return this.windowDrag()
+      ? el.on_mouse_down("left", () => {
+          this.dragPress = true;
+        })
+      : el;
+  }
+
+  /**
+   * A part of the header with controls, in the Alp layout's copy: its presses don't drag the window.
+   * @param {object} el The element.
+   * @returns {object} The element.
+   */
+  keepPress(el) {
+    return this.windowDrag() ? el.on_mouse_down("left", (_event, cx) => cx.stop_propagation()) : el;
+  }
+
+  /**
+   * "Back to terminal", at the header's end while Alp shows in place of the terminals: a text
+   * button (no fill, no frame) with the terminal icon. The terminals show again, on the terminal
+   * you came from (Herdr's focus stayed on it), as the sidebar's Alp entry does when clicked
+   * again; the tooltip names it. Only in the Alp layout's copy while it shows; an Alp tab in a
+   * space has none.
+   * @returns {object | null} The button, or null for none.
+   */
+  backButton() {
+    if (!this.windowDrag() || !pinnedShown(layout())) return null;
+    return Button("back-terminal", {
+      label: "Back to terminal",
+      variant: "text",
+      size: "sm",
+      icon: ICONS.terminal,
+      tooltip: backTooltip(focused(), panes(), spaces()),
+      keepPress: true,
+      onPress: () => goBack(run),
+    });
+  }
+
+  /**
+   * The window's minimize, maximize and close, at the header's end in the Alp layout's copy where
+   * the system draws none (Linux, Windows): the tab bar that has them goes away while Alp shows.
+   * The same drawings as the tab bar's.
+   * @param {object} t The theme.
+   * @returns {object | null} The buttons, or null for none.
+   */
+  windowButtons(t) {
+    const w = window();
+    if (!this.windowDrag() || !w?.buttons) return null;
+    const windows = w.platform === "windows";
+    /**
+     * One of the three, a small icon button.
+     * @param {string} id Its id.
+     * @param {string} tooltip What it does.
+     * @param {string | null} icon Its drawing, or null for `glyph`.
+     * @param {string} glyph The words drawn without an icon.
+     * @param {string} command The window command it runs.
+     * @returns {object}
+     */
+    const button = (id, tooltip, icon, glyph, command) =>
+      Button(id, {
+        variant: "icon",
+        size: "sm",
+        icon: icon ?? undefined,
+        mark: icon ? undefined : div().text_size(TYPE.body).child(glyph),
+        tooltip,
+        keepPress: true,
+        onPress: () => run(command),
+      });
+    return h_flex()
+      .flex_none()
+      .items_center()
+      .gap(2)
+      .child(
+        button("window-minimize", "Minimize", windows ? "mods/alp-tabs/win-min.svg" : null, "−", "window.minimize"),
+      )
+      .child(
+        button(
+          "window-maximize",
+          w.maximized ? "Restore" : "Maximize",
+          windows ? `mods/alp-tabs/${w.maximized ? "win-restore" : "win-max"}.svg` : null,
+          "□",
+          "window.maximize",
+        ),
+      )
+      .child(
+        button(
+          "window-close",
+          "Close",
+          windows ? "mods/alp-tabs/win-close.svg" : "mods/pane/close.svg",
+          "",
+          "window.close",
+        ),
+      );
+  }
+
+  /**
    * The header. In a view: the llama and "Alp", the view bar (a tab per view, New view, and "▾ N
-   * more" for those that don't fit), "Updated · Refresh" and Settings; a narrow tab drops their
-   * words before it cuts off a button, and New view shrinks to its +. On a Herds view, Refresh
+   * more" for those that don't fit), "Updated · Refresh", Settings, then in the Alp layout's copy
+   * "Back to terminal" (`backButton`) and, where the system draws none, the
+   * window's buttons (`windowButtons`); a narrow tab drops their
+   * words before it cuts off a button, and New view shrinks to its +. In the Alp layout's copy its
+   * blank room drags the window. On a Herds view, Refresh
    * reads the sessions again; elsewhere it fetches from GitHub. With Settings in place: "Back to
    * <view>" and "Alp settings". The settings copy shows its title alone.
    * @param {object} t The theme.
@@ -2890,12 +3008,16 @@ export default class AlpView extends View {
         .border_b_1()
         .border_color(t.border)
         .child(
-          Button("settings-back", {
-            children: [div().text_color(t.muted).child("←"), `Back to ${this.view()?.name ?? "Overview"}`],
-            onPress: (cx) => this.closeSettings(cx),
-          }).text_size(TYPE.cardTitle),
+          this.keepPress(
+            Button("settings-back", {
+              children: [div().text_color(t.muted).child("←"), `Back to ${this.view()?.name ?? "Overview"}`],
+              onPress: (cx) => this.closeSettings(cx),
+            }).text_size(TYPE.cardTitle),
+          ),
         )
-        .child(title("Alp settings"));
+        .child(title("Alp settings"))
+        .child(div().flex_1())
+        .children([this.backButton(), this.windowButtons(t)].filter(Boolean));
     }
     const layout = this.view()?.layout;
     const herds = layout === "herds";
@@ -2910,7 +3032,9 @@ export default class AlpView extends View {
     // into the bar's "▾ N more".
     const room = unzoomed(this.width) - 36;
     const fit = { when: room >= HEADER_FULL, settingsLabel: room >= HEADER_NO_WHEN };
-    const right = (fit.when ? 170 : 70) + (fit.settingsLabel ? 90 : 34);
+    const back = this.backButton();
+    const buttons = this.windowButtons(t);
+    const right = (fit.when ? 170 : 70) + (fit.settingsLabel ? 90 : 34) + (back ? 130 : 0) + (buttons ? 84 : 0);
     return (
       h_flex()
         .items_center()
@@ -2921,16 +3045,20 @@ export default class AlpView extends View {
           h_flex().flex_none().items_center().gap(9).child(image(ICONS.llama).size(30).flex_none()).child(title("Alp")),
         )
         // The llama takes 39 px more than the title did.
-        .child(this.viewBarFor(t, !fit.when, Math.max(120, room - 99 - right)))
+        .child(this.keepPress(this.viewBarFor(t, !fit.when, Math.max(120, room - 99 - right))))
         .child(
-          h_flex()
-            .flex_none()
-            .items_center()
-            .gap(8)
-            .child(
-              this.updated(t, fetchedAt, busy, (cx) => (herds ? this.reloadHerds(cx) : this.refresh(cx)), fit.when),
-            )
-            .child(this.settingsButton(t, fit.settingsLabel)),
+          this.keepPress(
+            h_flex()
+              .flex_none()
+              .items_center()
+              .gap(8)
+              .child(
+                this.updated(t, fetchedAt, busy, (cx) => (herds ? this.reloadHerds(cx) : this.refresh(cx)), fit.when),
+              )
+              .child(this.settingsButton(t, fit.settingsLabel))
+              .when(Boolean(back), (el) => el.child(back))
+              .when(Boolean(buttons), (el) => el.child(buttons)),
+          ),
         )
     );
   }
@@ -4243,6 +4371,13 @@ export default class AlpView extends View {
       .relative()
       .size_full()
       .bg(t.canvas)
+      // In the Alp layout's copy, only a press on the header's blank room drags the window.
+      .when(this.windowDrag(), (el) =>
+        el.on_mouse_down("left", (_event, cx) => {
+          if (!this.dragPress) cx.stop_propagation();
+          this.dragPress = false;
+        }),
+      )
       .on_size_change((size, cx) => {
         if (Math.abs(size.width - this.width) > 1 || Math.abs(size.height - this.height) > 1) {
           this.width = size.width;
@@ -4257,12 +4392,14 @@ export default class AlpView extends View {
     if (this.tab === SETTINGS_TAB || this.inSettings) {
       return root
         .child(
-          div()
-            .flex_none()
-            .px(18)
-            .pt(18)
-            .pb(this.inSettings ? 0 : 10)
-            .child(this.header(t)),
+          this.dragArea(
+            div()
+              .flex_none()
+              .px(18)
+              .pt(18)
+              .pb(this.inSettings ? 0 : 10)
+              .child(this.header(t)),
+          ),
         )
         .child(this.settingsView(cx));
     }
@@ -4284,13 +4421,15 @@ export default class AlpView extends View {
     const wide = unzoomed(this.width) >= WIDE;
     // The Herds canvas in full tab hides the header too: the canvas takes the whole tab.
     const fullCanvas = layout === "herds" && this.herdsCanvas.full;
-    const header = div()
-      .id("alp-header")
-      .w_full()
-      .on_size_change((size) => {
-        this.headerHeight = unzoomed(size.height);
-      })
-      .child(this.header(t));
+    const header = this.dragArea(
+      div()
+        .id("alp-header")
+        .w_full()
+        .on_size_change((size) => {
+          this.headerHeight = unzoomed(size.height);
+        })
+        .child(this.header(t)),
+    );
     let content = v_flex()
       .w_full()
       .p(18)

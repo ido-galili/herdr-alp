@@ -376,9 +376,9 @@ test("filtersFor offers each type only what it can draw, and each type has its d
   const stored = [ESCALATIONS, { id: "f2", name: "Stale PRs", returns: "prs", query: "is:pr" }];
   /** The ids of the filters a type is offered. */
   const ids = (type) => filtersFor(stored, type).map((filter) => filter.id);
-  assert.deepEqual(ids("prList"), ["reviews", "myPrs", "failingPrs", "waitingOnCi", "openPrs", "f2"]);
+  assert.deepEqual(ids("prList"), ["reviews", "myPrs", "failingPrs", "waitingOnCi", "openPrs", "inFlight", "f2"]);
   assert.deepEqual(ids("issueList"), ["mine", "triage", "customer", "openBugs", "unassigned", "inFlight", "f3k9"]);
-  assert.deepEqual(ids("count"), [...BUILTIN_IDS.filter((id) => id !== "inFlight"), "f3k9", "f2"]);
+  assert.deepEqual(ids("count"), [...BUILTIN_IDS, "f3k9", "f2"]);
   assert.deepEqual(ids("statistics"), [...BUILTIN_IDS, "f3k9", "f2"]);
   assert.deepEqual(ids("table"), [...BUILTIN_IDS, "f3k9", "f2"]);
   assert.deepEqual(ids("board"), ["inFlight"]);

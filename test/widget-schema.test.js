@@ -133,7 +133,9 @@ test("TYPES describes the eight WIDGET_TYPES, with their size limits", () => {
   };
   // The number types grow as tall as a list; their widths stay 1 or 2.
   for (const type of ["count", "statistics", "action"]) assert.equal(limits(type), "1x1-2x6");
-  for (const type of ["prList", "issueList", "repoList", "milestone"]) assert.equal(limits(type), "2x2-4x6");
+  for (const type of ["prList", "issueList", "repoList"]) assert.equal(limits(type), "2x2-4x6");
+  // A Milestone can be 1 column wide.
+  assert.equal(limits("milestone"), "1x2-4x6");
   assert.equal(limits("today"), "2x2-4x4");
   assert.deepEqual(TYPES.today.sizes.default, { w: 4, h: 2 });
 });
@@ -399,7 +401,10 @@ test("a Count card has no line under its number, and a Milestone no list options
     assert.equal("line" in presetWidget(id, { workspaces: [] }, null).show, false, id);
   }
   assert.deepEqual(TYPES.milestone.showDefaults, {});
-  assert.deepEqual(TYPES.milestone.sizes.min, { w: 2, h: 2 });
+  assert.deepEqual(TYPES.milestone.sizes.min, { w: 1, h: 2 });
+  assert.deepEqual(TYPES.milestone.sizes.default, { w: 2, h: 3 });
+  // A stored 1-wide Milestone stays 1 wide.
+  assert.equal(validateWidget({ id: "m", type: "milestone", x: 3, y: 0, w: 1, h: 2 }).w, 1);
 });
 
 test("newWidgetId is short and new to the layout", () => {

@@ -12,7 +12,7 @@ import { exec, home, notify, panes, readTextFile, run, setShared, shared, spaces
 import { FocusFile, daysSinceAdded, today } from "./focus-file.js";
 
 const STAMP_KEY = "alp.focusStamp";
-/** Asks the pinned Alp to show Settings in place: keep in step with mods/alp/main.js. */
+/** Asks Alp, in place of the terminals, to show Settings: keep in step with mods/alp/main.js. */
 const OPEN_SETTINGS_KEY = "alp.openSettings";
 /** The Alp layout's work stack and the block Alp is pinned in. */
 const WORK_STACK = "work-stack";

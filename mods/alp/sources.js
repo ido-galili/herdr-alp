@@ -26,7 +26,11 @@
 //   search · issues     `{ rows, count, query, url }`: issue rows as `cardRows` shapes them (`mine`)
 //   search · breakdown  `{ by, total, read, counts, order, query, url }`: `counts` by value, `order`
 //                       the values to draw in, "Unset" for none; paged like `bugsByPriority()`
-//   board               `loadBoardView()`'s `{ filter, total, items, meta }` with `byStatus`
+//   board               `loadBoardView()`'s `{ filter, total, items, meta }` with `byStatus`: an
+//                       Issue list's, a Count card's (it counts `total`) and a Statistics card's
+//   board · prs         a PR list's `{ filter, total, rows, count, url }`: the board's PRs only (no
+//                       issues or drafts), each with a PR row's fields (`tableItem`: author,
+//                       checks, age, its review fields), and `url`, the board's page with the filter
 //   workflow            `nightly()`'s `{ overall, checks, url, at }`, or null with no qualifying run.
 //                       From 2 rows high the spec has `runs: N` and the data
 //                       `runs: [{ conclusion, at, url }]` too: the last N qualifying runs, newest first
@@ -298,14 +302,16 @@ function resolveSearch(widget, source, shown, config, known) {
 
 /**
  * A board source's spec: the workspace's board items matching the filter, in the board's syntax.
+ * An Issue list, a Count card and a Statistics card share one plain spec; a PR list asks for the
+ * board's PRs (`as: "prs"`), a Table view for the `table: true` flavour.
  * @param {{ workspace?: string, filter?: string }} source The source.
  * @param {object | null} shown The shown workspace.
  * @param {object} config The settings.
  * @param {object} known What the loaded data says.
- * @param {boolean} [table] For a Table view: the `table: true` flavour, with every field it shows.
+ * @param {string} [type] The widget's type, or "table" for a Table view.
  * @returns {object} The spec, or why it can't be fetched.
  */
-function resolveBoard(source, shown, config, known, table = false) {
+function resolveBoard(source, shown, config, known, type) {
   const ws = sourceWorkspace(source.workspace, shown, config);
   if (ws.missing) return ws;
   if (!ws.board) return missing("board", `${ws.name} has no board.`);
@@ -315,7 +321,8 @@ function resolveBoard(source, shown, config, known, table = false) {
   const filled = fillTokens(filter, { repos, next: ws.repo ? known.next?.[ws.name] : null });
   const spec = { kind: "board", workspace: ws.name, filter: filled.text };
   if (filled.needsNext) spec.repo = ws.repo;
-  if (table) {
+  if (type === "prList") spec.as = "prs";
+  if (type === "table") {
     spec.table = true;
     spec.priorityField = priorityFieldOf(ws, config);
   }
@@ -400,7 +407,7 @@ export function resolveSource(widget, scope, config, known = {}) {
     case "search":
       return resolveSearch(widget, source, shown, config, known);
     case "board":
-      return resolveBoard(source, shown, config, known, widget.type === "table");
+      return resolveBoard(source, shown, config, known, widget.type);
     case "workflow":
       return resolveWorkflow(widget, source, shown, config);
     case "branches":
@@ -831,6 +838,8 @@ export async function loadOne(spec, config, { memo = new Map() } = {}) {
       const { text: filter } = await fillAtFetch(spec, spec.filter, lookups);
       const board = await data.loadBoardView({ ...ws, boardView: { query: filter, statuses: [] } });
       if (spec.table) return withByStatus(await withTableFields(data, ws, board, spec.priorityField), ws);
+      if (spec.as === "prs")
+        return boardPrs(board, (prs) => withTableFields(data, ws, prs, priorityFieldOf(ws, config)));
       return withByStatus(board, ws);
     }
     case "workflow":
@@ -1142,6 +1151,23 @@ async function withTableFields(data, ws, board, priorityField) {
   return { ...board, items, url: boardPage(result.owner?.projectV2?.url ?? null, board.filter) };
 }
 
+/**
+ * A board's PRs as a PR list reads them: its issues and drafts left out, the PRs given a PR row's
+ * fields by `withFields` (fetched by id, or made up in the demo). With no PRs nothing is fetched.
+ * @param {object} board `loadBoardView()`'s result.
+ * @param {(board: object) => Promise<object>} withFields Gives a board result (its items the PRs)
+ *   back with every item's fields and the board's `url`.
+ * @returns {Promise<{ filter: string, total: number, rows: object[], count: number, url: string | null }>}
+ *   `rows` the PRs in the board's order, `count` how many there are, `total` every item the
+ *   filter matched.
+ * @throws {Error} With GitHub's message when the fields can't be fetched.
+ */
+export async function boardPrs(board, withFields) {
+  const prs = board.items.filter((item) => item.kind === "pr");
+  const filled = prs.length ? await withFields({ ...board, items: prs }) : { items: [], url: null };
+  return { filter: board.filter, total: board.total, rows: filled.items, count: prs.length, url: filled.url ?? null };
+}
+
 /** Made-up people for the demo's table fields that its data leaves out. */
 const DEMO_PEOPLE = ["mara-v", "lena-k", "tobi-s", "demo-lead"];
 
@@ -1293,16 +1319,19 @@ export async function demoFetcher(spec, config) {
       const board = demo.demoBoardView({ ...ws, boardView: { query: filter, statuses: [] } });
       if (!board) throw new Error(`The demo has no board for ${ws.name}.`);
       const since = demo.demoBoardSince(board, model.workspaces[ws.name]);
-      if (spec.table) {
+      /** The board's items with every table field, made up as `withTableFields` would fetch them. */
+      const withFields = async (board) => {
         const pool = new Map(demoTablePool(demo, model, config).map((row) => [`${row.repo}#${row.number}`, row]));
         const now = Date.now();
-        const items = since.items.map((item) => ({
+        const items = board.items.map((item) => ({
           ...demoTableRow({ ...pool.get(`${item.repo}#${item.number}`), ...item }, config, now),
           status: item.status,
         }));
-        const url = boardPage(`https://github.com/orgs/${ws.board.owner}/projects/${ws.board.number}`, since.filter);
-        return withByStatus({ ...since, items, url }, ws);
-      }
+        const url = boardPage(`https://github.com/orgs/${ws.board.owner}/projects/${ws.board.number}`, board.filter);
+        return { ...board, items, url };
+      };
+      if (spec.table) return withByStatus(await withFields(since), ws);
+      if (spec.as === "prs") return boardPrs(since, withFields);
       return withByStatus(since, ws);
     }
     case "workflow": {

@@ -40,6 +40,32 @@ function find(node, id) {
 // The sidebar's rail goes by its width, not a flag: dragging its edge narrows it too.
 const narrow = () => (find(layout(), "sidebar")?.size?.px ?? Infinity) < 160;
 
+/**
+ * Whether Alp shows in place of the terminals (the Alp layout's `work-stack` on `alp-view`, from
+ * the sidebar's Alp entry): no space is drawn active then, the Alp entry is the one lit.
+ * @returns {boolean}
+ */
+const alpShown = () => find(layout(), "work-stack")?.active === "alp-view";
+
+/**
+ * Whether a space is drawn active: the shown one, unless Alp shows in its place.
+ * @param {{ active: boolean }} w The space.
+ * @returns {boolean}
+ */
+const lit = (w) => w.active && !alpShown();
+
+/**
+ * Goes to a space. While Alp shows in place of the terminals, the terminals come back first, so
+ * the space you came from (which Herdr still holds as selected) shows in one click, and so does
+ * any other.
+ * @param {string} id The space.
+ * @returns {void}
+ */
+function selectSpace(id) {
+  if (alpShown()) run("layout.select", { stack: "work-stack", child: "work-body" });
+  run("space.select", { id });
+}
+
 // Where a space is now: its first terminal's live folder, else where it was made.
 // `ps`: panes(), read once by the caller (each read copies every pane).
 function place(s, ps) {
@@ -763,7 +789,7 @@ export default class Spaces extends View {
   }
 
   row({ w, i, g, tree }, t) {
-    const on = w.active;
+    const on = lit(w);
     const fromIndex = this.pressed === null ? -1 : spaces().findIndex((s) => s.id === this.pressed);
     const colors = shared("space.colors") ?? {};
     const color = colors[w.id] ?? "ansi6";
@@ -811,7 +837,7 @@ export default class Spaces extends View {
         if (from !== null && over === w.id && from !== w.id) {
           const index = spaces().findIndex((s) => s.id === w.id);
           if (index !== -1) run("space.move", { id: from, index: index + 1 });
-        } else if (from === w.id) run("space.select", { id: w.id });
+        } else if (from === w.id) selectSpace(w.id);
         cx.notify();
       })
       .on_mouse_down("right", () => this.menu(w))
@@ -859,7 +885,7 @@ export default class Spaces extends View {
       ? svg("mods/workspace-chrome/branch.svg")
           .size(13)
           .flex_none()
-          .text_color(w.active ? t.foreground : t.dim)
+          .text_color(lit(w) ? t.foreground : t.dim)
       : h_flex()
           .size(20)
           .flex_none()
@@ -881,9 +907,9 @@ export default class Spaces extends View {
         .items_center()
         .cursor_pointer()
         .tooltip(w.name)
-        .when(w.active, (el) => el.bg(t.selected))
-        .when(!w.active, (el) => el.hover((s) => s.bg(t.hover)))
-        .on_click(() => run("space.select", { id: w.id }))
+        .when(lit(w), (el) => el.bg(t.selected))
+        .when(!lit(w), (el) => el.hover((s) => s.bg(t.hover)))
+        .on_click(() => selectSpace(w.id))
         .child(
           div()
             .relative()
@@ -898,7 +924,7 @@ export default class Spaces extends View {
                   .size(9)
                   .rounded_full()
                   .border(2)
-                  .border_color(w.active ? t.selected : t.chrome)
+                  .border_color(lit(w) ? t.selected : t.chrome)
                   .bg(tone(t, w.status)),
               ),
             ),

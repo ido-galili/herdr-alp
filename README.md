@@ -20,7 +20,7 @@ What's inside:
 | `mods/alp-usage-limits/` | sidebar block: session (5h) and weekly (7d) usage, with time to reset |
 | `mods/alp-pane-agent/` | pane header: icon, name, folder, model/effort/context chips, worktree, branch, status, split/zoom/close |
 | `mods/alp-files/` | Files: Basecamp's file tree, and the editor a file opens in, as a pane beside the terminals: `ctrl-s` saves, edits survive switching files, and a file another program changed asks before it's overwritten (Herdr's `files`, cloned) |
-| `mods/alp-chrome/` | sidebar brand row and footer: Herdr's `workspace-chrome`, with a 60px rail whose unfold button sits at the top |
+| `mods/alp-chrome/` | sidebar brand row, the Alp entry between the usage limits and Spaces (Alp in place of the terminals, and back) and the footer: Herdr's `workspace-chrome`, with a 60px rail whose unfold button sits at the top |
 | `mods/alp-spaces/` | sidebar spaces list: Herdr's `spaces`, with each space's avatar on the folded rail |
 | `mods/alp-agents/` | sidebar agents list: grouped or priority views, sub-agents under their parent, each Space shown by its avatar |
 | `mods/alp/` | Alp, a team lead's start-of-day tab, in views you can add, rename, reorder and delete, each a Dashboard, a Board, a Table or Herds: an Overview of all your repos or one workspace, a dashboard of widgets you can move, resize, add and remove (bugs by priority, triage, customer issues, nightly, Waiting for your review, Your open PRs, Your issues, milestone, team in flight, Today, repositories), a Board, Herds (sessions and their agents), plain tables of issues and PRs, and Settings |
@@ -28,7 +28,7 @@ What's inside:
 | `mods/alp-daypack/` | Today: Basecamp's tab with the Today list (the issues and PRs you Pin to Today in Alp, and the todos you type there), grouped or filtered by repo |
 | `mods/alp-runs/` | Runs: Basecamp's Run tab (the runs in Alp's config, `.herdr/alp.json` and your own, each with a play button, and an import from VS Code) and the bottom panel with each run's output and the Runs list |
 | `mods/alp-status/` | the status bar: Herdr's, with a Runs button that shows or hides the bottom panel |
-| `mods/alp-tabs/` | the tab bar: an Alp tab pinned before the space's tabs, then the tabs, +, and the Basecamp button |
+| `mods/alp-tabs/` | the tab bar: the space's tabs, +, and the Basecamp button; it goes away with the terminals while Alp shows |
 | `plugins/alp/` | Claude Code plugin that writes the status files the mods read |
 | `schema/alp.schema.json` | the JSON schema for Alp's config files |
 | `RECIPE.md` | the brief to rebuild it from scratch (herdr.dev format) |
@@ -93,9 +93,12 @@ Restart running Claude sessions after installing or changing the plugin.
 ## Alp
 
 In an alp cooperative, the senn works the herd. The `alp` mod is the team lead's view of the
-whole alp; it shows as **Alp**. Its tab is pinned first in the tab bar, before the space's tabs,
-and belongs to no space. Click it and Alp takes the whole work area in place of the terminals.
-Click it again, pick a tab, open one or switch spaces to get the terminals back. It can also open as a tab of its own in a space:
+whole alp; it shows as **Alp**. Its entry sits in the sidebar between the usage limits and Spaces,
+with a line above and below it (on the folded rail, its icon alone), and belongs to no space. Click it and Alp takes the whole work
+column in place of the terminals and their tab bar; the entry stays lit while it shows, and Alp's
+header row drags the window. Click it again, or "Back to terminal" at the end of Alp's header (their
+tooltip names the terminal), to go back to the terminal you were in, in its tab and space, or pick a
+space or a tab to get the terminals back there. It can also open as a tab of its own in a space:
 
 ```sh
 herdr-app do tab.new '{"mod":"alp","name":"Alp"}'
@@ -150,7 +153,7 @@ the Overview starts on all your repositories, with a card that offers to add a w
 
 - **Overview:** your GitHub as a whole, or one workspace, picked from the Workspace dropdown on
   top (each row in its list says what that workspace covers). It is a dashboard: a grid of
-  widgets, 4 columns on a wide tab and 2 on a narrow one (under 1000 px; the narrow grid is the
+  widgets, 4 columns on a wide tab and 2 on a narrow one (under 960 px; the narrow grid is the
   wide one in reading order, never saved apart). All repos and each workspace have a layout of
   their own. Until you edit one, it is the layout Alp ships for that scope, described below, with
   its searches read from your settings, so it looks as the Overview always did. A widget that
@@ -192,8 +195,8 @@ the Overview starts on all your repositories, with a card that offers to add a w
     puts the type on the grid with a filter that works (a PR list and a Count card on Waiting
     for your review, an Issue list and a Statistics card on Your issues, an Action process on the
     default branches' checks, a Milestone on Next) and opens its settings at **Filter**. The
-    grid takes the width the pane leaves and shows 4 columns only when that is 1000 px or more,
-    else 2 until you close the pane; on a tab under 1000 px the pane lies over the grid's right
+    grid takes the width the pane leaves and shows 4 columns only when that is 960 px or more,
+    else 2 until you close the pane; on a tab under 960 px the pane lies over the grid's right
     side instead. A widget's settings open in the same pane; opened from Add widget, they take its
     place with a ← back to it. A new widget lands in the first free spot its size fits (a gap counts), with a purple
     ring, and the tab scrolls to it. Any widget can be added twice,

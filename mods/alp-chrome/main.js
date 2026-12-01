@@ -1,16 +1,26 @@
-// The sidebar's brand row and footer: Herdr's workspace-chrome, with Alp's rail. The
-// footer is Settings alone: Add machine is in the Spaces "+" menu (alp-spaces).
+// The sidebar's brand row, its Alp entry and its footer: Herdr's workspace-chrome, with Alp's
+// rail. The footer is Settings alone: Add machine is in the Spaces "+" menu (alp-spaces).
+//
+// The Alp entry ({ alp } props), between the usage limits and Spaces, shows Alp in place of the terminals (the
+// layout's `work-stack` swaps to its `alp-view`, the space's tab bar with the terminals) and is
+// lit while it shows, as the active space's row is. Clicked again, it goes back to the terminal
+// you were in: the stack swaps back, and Herdr's focus, which stayed on it, shows it. Going to another tab or space while Alp shows (a space in
+// the sidebar, a key) shows the terminals again too. On the rail it's Alp's icon alone.
 //
 // Folded, the sidebar is a RAIL px wide rail. On macOS the traffic lights fill the brand
 // row, so the rail puts the unfold button under them and grows the brand block to fit,
-// with a line under it. Props: { footer } draws the footer instead; { block } the brand
-// block's layout node id (default "brand"); { height } its unfolded px (default 46).
+// with a line under it. Props: { footer } draws the footer instead, { alp } the Alp entry;
+// { block } the brand block's layout node id (default "brand"); { height } its unfolded px
+// (default 46).
 
 import { View, div, image, svg } from "gpui-kit";
 import { h_flex, v_flex } from "gpui-base";
-import { theme, run, props, window, shared, setShared, updates, layout } from "herdr";
+import { theme, run, props, window, shared, setShared, updates, layout, focused, panes, spaces } from "herdr";
+import { ALP_VIEW, WORK_STACK, backTooltip, goBack, pinnedShown } from "./back-to-terminal.js";
 
 const RAIL = 60;
+// Alp's llama, from the Alp mod: a colour picture, so it's drawn with image() and never tinted.
+const ALP_ICON = "mods/alp/alp.png";
 // The traffic lights' row, then the unfold button's 28px cell and its bottom padding.
 const RAIL_BRAND = 40 + 28 + 8;
 
@@ -58,9 +68,58 @@ export default class WorkspaceChrome extends View {
       .on_click(action)
       .child(label);
   }
+  /**
+   * The Alp entry: Alp's icon and "Alp", lit while Alp shows in place of the terminals. A click
+   * shows Alp, or goes back to the terminal you were in (Herdr's focus stayed on it); the tooltip
+   * names it. It shows the terminals again when another tab or space is picked while Alp shows.
+   * @param {Record<string, string>} t The theme.
+   * @param {boolean} collapsed Whether the sidebar is the rail.
+   * @returns {object}
+   */
+  alpEntry(t, collapsed) {
+    const on = pinnedShown(layout());
+    const space = spaces().find((each) => each.active);
+    const where = `${space?.id}:${space?.tabs?.find((tab) => tab.active)?.id}`;
+    const moved = this.where !== undefined && where !== this.where;
+    this.where = where;
+    if (on && moved) goBack(run);
+    const tip = on ? backTooltip(focused(), panes(), spaces()) : "Show Alp";
+    const press = () => (on ? goBack(run) : run("layout.select", { stack: WORK_STACK, child: ALP_VIEW }));
+    // Between the usage limits (whose own 1px `border` line is over it) and Spaces: a 1px `border`
+    // line under it sets it apart from the Spaces list.
+    return v_flex()
+      .size_full()
+      .bg(t.chrome)
+      .px(8)
+      .justify_center()
+      .border_b(1)
+      .border_color(t.border)
+      .text_size(13)
+      .when(collapsed, (el) => el.px(0).items_center())
+      .child(
+        h_flex()
+          .id("alp-entry")
+          .h(28)
+          .px(8)
+          .gap(9)
+          .items_center()
+          .rounded(8)
+          .when(collapsed, (el) => el.w(32).px(0).justify_center())
+          .text_color(on ? t.foreground : t.muted)
+          .when(on, (el) => el.bg(t.selected))
+          .when(!on, (el) => el.hover((s) => s.bg(t.hover).text_color(t.foreground)))
+          .cursor_pointer()
+          .tooltip(tip)
+          .on_click(press)
+          .child(image(ALP_ICON).size(16).flex_none())
+          .when(!collapsed, (el) => el.child("Alp")),
+      );
+  }
+
   render() {
     const t = theme();
     const collapsed = narrow();
+    if (props()?.alp) return this.alpEntry(t, collapsed);
     if (props()?.footer) {
       const row = (id, icon, label, dim, action) =>
         h_flex()

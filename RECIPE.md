@@ -11,11 +11,14 @@ Left to right:
 - **Sidebar**, 268px wide (min 44, max 480, not draggable), on the theme's `chrome` background:
   - **Brand row**, 46px: `alp-chrome`, the shipped `workspace-chrome` header (app name, search, sidebar toggle) with Alp's 60px rail. Drags the window.
   - **Usage limits**, 96px: two rows, `Session` (5-hour window) and `Weekly` (7-day window). Each row: the label (11.5px, `foreground`, medium), the used percentage right after it (semibold, colored by level), and `4h 11m left` / `5d 16h left` right-aligned in `dim`. Under it an 8px bar with 4px rounding: `border` track, fill in the level color. The row's tooltip has the full text: used, how much of the window's time is gone, and the reset ("Weekly: 74% used, 55% of the time gone · resets in 3d 4h"). Level colors: `accent` below 70%, `warning` from 70%, `blocked` from 90%, `dim` with no data (`–`). A 1px `border` line closes the block.
+  - **Alp entry**, 40px, between the usage limits and Spaces (the first block after `limits` in `sidebar-lists`): `alp-chrome` with `props: { alp: true }`. A 28px row, 8px radius, centred in the block and 8px in from each side; the usage limits' own 1px `border` line is over it, and the block draws one under it: Alp's llama (`mods/alp/alp.png`, 16px), 9px, then "Alp" (13px, `muted`, `foreground` on `hover`). On the rail, the llama alone in a 32px cell. While `work-stack` shows `alp-view` it is lit as the active space's row is (`selected` fill, `foreground`). A click runs `layout.select {stack: "work-stack", child: "alp-view"}` (tooltip "Show Alp"); while Alp shows it goes back to the terminal you were in (tooltip "Back to <pane name or title> · <tab name>", read from `focused()`): `layout.select` to `work-body` alone, since showing Alp leaves Herdr's focus on that terminal. Alp's header ends in "Back to terminal" (a `text` button: no fill, no frame, the terminal icon) that does the same (same tooltip), only in the `alp-view` copy while it shows. `back-to-terminal.js` holds both: one copy in `alp-chrome`, one in `alp`, kept the same (a test checks). Any change of the active space or tab while Alp shows (a space in the sidebar, a key, a tab Alp opens) selects `work-body`, so that tab shows. While Alp shows, no space (row or rail avatar) and no agent row in `alp-spaces` and `alp-agents` is lit: the entry is the one lit item. A click on any of them, the space or agent you came from too, selects `work-body` first, then `space.select` or `pane.focus`, so it shows in one click.
   - **Spaces** and **Agents**: `alp-spaces` and `alp-agents`, the shipped lists with Alp's changes. Spaces is as tall as its rows (up to 300px, then it scrolls); Agents gets the rest (each at least 90px).
   - **Footer**, 41px: `alp-chrome` in footer mode (Settings alone; Add machine is in the Spaces "+" menu).
 - **Work area**:
-  - **Tabs**, 42px: Alp's tab bar (`alp-tabs`, the shipped `tabs` with the Alp tab and buttons added). Drags the window. Left to right: the pinned Alp tab, a 1px line, the tabs, +, a 1px line, Basecamp (icon-only), then the window buttons where the platform draws none.
-  - **Body**, a stack of the terminals and Alp (`alp-view`), swapped from the pinned tab. The terminals, 8px padding and gap: the active tab's panes, each a card with `background` fill, 1px `border` outline (1px `accent` when focused), 10px radius, 8px between cards, framed even when alone.
+  - **Body**, a stack of the terminals and Alp (`alp-view`), swapped from the sidebar's Alp entry. The terminals' side (`work-body`) is a column: the tab bar, then the panes, so the tab bar goes away while Alp shows and Alp takes the whole column.
+    - **Tabs**, 42px: Alp's tab bar (`alp-tabs`, the shipped `tabs` with buttons added). Drags the window. Left to right: the tabs, +, a 1px line, Basecamp (icon-only), then the window buttons where the platform draws none.
+    - **Panes**, 8px padding and gap: the active tab's panes, each a card with `background` fill, 1px `border` outline (1px `accent` when focused), 10px radius, 8px between cards, framed even when alone.
+    - **Alp** (`alp-view`, `window_drag`, `props: { windowDrag: true }`): only a press on its header's blank room reaches the block and drags the window; Alp stops every other press, and its header's controls keep theirs. Where the platform draws no window buttons, Alp's header ends in them (minimize, maximize, close), the tab bar's drawings.
   - **Runs panel**, 280px (140–720), hidden at first, between the body and the status bar: a 34px bar, then the selected run's terminal beside a 220px Runs list (see Runs, below).
   - **Status bar**, 28px: `alp-status`, the shipped `workspace-status` with a Runs button after the commands hint, at the right end.
 - **Basecamp**, the one right dock, 360px (300–900), hidden at first, the root row's last child, on `chrome`: a 42px tab strip (`alp-basecamp`) over a stack of Files, Changes, Today and Run (see Basecamp, below).
@@ -46,13 +49,12 @@ An Alp page that is its tab's only pane (a `tab.new` copy) gets no header: the s
 
 ## Built from
 
-- **Layout** `layouts/alp.json`, cloned from the shipped `main` (0.1.14): `root` row with `"theme": "alp"` → `sidebar` column (`brand` block, `sidebar-lists` column of `limits` / `spaces` / `agents` blocks, `sidebar-footer` block) and `work` column (`tabs` block showing `alp-tabs`, `work-stack` stack (active `work-body`) of the `work-body` row (the `main` block) and the `alp-view` block showing `alp`, hidden `bottom-panel` column, `status` block showing `alp-status`) and the hidden `basecamp` column (the dock: `basecamp-header` block, `basecamp-body` stack of `files` / `changes` / `basecamp-daypack` / `basecamp-run`). `main` shows `{ "tab": "active" }` with a `pane` frame whose `header` is `{ "content": { "mod": "alp-pane-agent" }, "reveal": "always", "height": 30, "position": "top" }`.
-- **Shipped mods used**: `changes`. Cloned with Alp's changes: `alp-chrome` from `workspace-chrome` (brand, and footer with `props: { footer: true }`), `alp-spaces` from `spaces`, `alp-agents` from `agents`. Art borrowed from `workspace-chrome`: `clock.svg`, `spinner.svg`, `check.svg`, `branch.svg`.
+- **Layout** `layouts/alp.json`, cloned from the shipped `main` (0.1.14): `root` row with `"theme": "alp"` → `sidebar` column (`brand` block, `sidebar-lists` column of `limits` / `alp-entry` / `spaces` / `agents` blocks, `sidebar-footer` block) and `work` column (`work-stack` stack (active `work-body`) of the `work-body` column (the `tabs` block showing `alp-tabs`, then the `work-panes` row with the `main` block) and the `alp-view` block showing `alp`, hidden `bottom-panel` column, `status` block showing `alp-status`) and the hidden `basecamp` column (the dock: `basecamp-header` block, `basecamp-body` stack of `files` / `changes` / `basecamp-daypack` / `basecamp-run`). `main` shows `{ "tab": "active" }` with a `pane` frame whose `header` is `{ "content": { "mod": "alp-pane-agent" }, "reveal": "always", "height": 30, "position": "top" }`.
+- **Shipped mods used**: `changes`. Cloned with Alp's changes: `alp-chrome` from `workspace-chrome` (brand, the Alp entry with `props: { alp: true }`, and footer with `props: { footer: true }`), `alp-spaces` from `spaces`, `alp-agents` from `agents`. Art borrowed from `workspace-chrome`: `clock.svg`, `spinner.svg`, `check.svg`, `branch.svg`.
 - **`mods/alp-tabs`**, cloned from the shipped `tabs` (0.1.16) with `mod.clone`, which rewrote its own art paths. Added, marked at the top of `main.js`:
-  - First, before the tabs: a pinned Alp tab, drawn like a tab (`dashboard.svg` at 14px, then "Alp"), raised while `work-stack` shows `alp-view`, then a 1px line. A click runs `layout.select {stack: "work-stack", child: "alp-view"}`, or `work-body` when it already shows (tooltip "Show Alp" or "Back to the terminals"). While it shows, the space's tabs are greyed. Clicking a tab selects `work-body` on that tab, and so does any change of the active space or tab (a key, + or a tab Alp opens), so that tab shows.
   - The space's tabs shrink evenly to a minimum width (48px of name, at most 170), then "+N" lists the rest (the "!" tile on it when one needs you). A tab with an agent shows its status tile (working, "!", done or idle; a plain shell has none), a zoomed one an expand icon (tooltip "Zoomed: one pane fills this tab. Click to show all panes."; a click unzooms). The active tab has a ⋯, the same menu as a right-click: Rename, Show all panes (when zoomed), Move left, Move right, New tab, then Put away (`tab.settle`, its tooltip saying what that does) and Close; the pointer and the arrow keys move one highlight, Enter and Esc work in it.
   - After + and a 1px × 16px `border` line (5px each side), icon buttons, each a 26px square with a 15px Lucide icon (copied into `mods/alp-tabs/`): `muted` on `chrome` while off, `foreground` on `selected` while on, `foreground` on `hover` under the pointer. The shipped labelled Files and Changes pills are gone: Files and Changes are tabs of the dock.
-  - Alp (`dashboard.svg`, layout-dashboard), only when the layout has no `work-stack` with `alp-view`, in place of the pinned tab: a click goes to the tab of the space's Alp pane (`panes()` with `mod: "alp"`) or runs `tab.new {mod: "alp", name: "Alp"}`. On while that tab shows. Tooltip "Open Alp" or "Go to Alp". The Alp tab itself shows the same icon at 14px before its name (`foreground` while active, `muted` otherwise).
+  - Alp (`dashboard.svg`, layout-dashboard), only when the layout has no `work-stack` with `alp-view` (whose Alp is the sidebar's entry): a click goes to the tab of the space's Alp pane (`panes()` with `mod: "alp"`) or runs `tab.new {mod: "alp", name: "Alp"}`. On while that tab shows. Tooltip "Open Alp" or "Go to Alp". The Alp tab itself shows the same icon at 14px before its name (`foreground` while active, `muted` otherwise).
   - Basecamp (`panel-right.svg`), last, only when the layout has a `basecamp` node: on while the dock shows; it shows the dock on the tab it last showed, or hides it. Its tooltip names the dock's tabs with their counts: "Show Basecamp: Files, Changes (2 changed), Today (1 open) and Run (1 running)", counting changed files (the read-only `git status` the Changes tab runs, at most every 10 s, also shared as `alp.changedFiles` for the dock's strip and drawn as an `accent` badge on the icon), open Today items (from `~/.local/state/alp/focus.json`, again whenever `shared("alp.focusStamp")` changes) and running runs (a live terminal with an `alp.run` label and no `alp.run.exit`).
   - The dock is remembered per space in `localStorage` `dock` (null, or the stack child it shows): switching to a space shows its choice; a space with none leaves the dock as it is. The first time, it is made from the older `panels` key (a space whose Files or Changes panel was open opens the dock on that tab; the others get Basecamp's state).
 - **`mods/alp-usage-limits`**: a `View` reading `~/.local/state/herdr-agents/limits.json` with `readTextFile(home() + …)`, picking the entry for `props.agent` (default `"claude"`). Uses `theme()` and `layout()` (sidebar width for the rail), and `run("layout.resize", { id: "limits", px })` when the fold state changes. Props: `agent`, `block` (default `"limits"`), `height` (96), `foldedHeight` (82). Art: `gauge.svg`.
@@ -75,7 +77,7 @@ An Alp page that is its tab's only pane (a `tab.new` copy) gets no header: the s
 ## Alp
 
 A mod, `mods/alp`, for a team lead's start of day, shown as **Alp**. The layout places it
-in `alp-view`, shown from the pinned tab; it also opens as a tab with
+in `alp-view`, shown from the sidebar's Alp entry; it also opens as a tab with
 `tab.new {mod: "alp", name: "Alp"}`.
 
 - **Settings** live in `~/.config/alp/settings.json`, written by Settings, in five parts:
@@ -210,7 +212,7 @@ in `alp-view`, shown from the pinned tab; it also opens as a tab with
   - Icons: one file per drawing, any mod pointing at it; Lucide-style on the 24 grid with
     stroke 1.5 and round caps, tinted by the code (`currentColor`); GitHub's two Octicons
     (`iteration.svg`, `milestone.svg`) stay filled. Alp's gear is `mods/alp-chrome/settings.svg`,
-    as the sidebar's Settings draws it. The pinned Alp tab keeps the llama (`alp.png`).
+    as the sidebar's Settings draws it. The sidebar's Alp entry keeps the llama (`alp.png`).
 - **What you see**, top to bottom on the `canvas` background, 18px padding, cards with 10px
   radius and a 1px `border`:
   - A header over a 1px `border` line: "Alp" (18px semibold), then the view bar
@@ -288,7 +290,7 @@ in `alp-view`, shown from the pinned tab; it also opens as a tab with
     workspace, each row with a dim line saying what it covers ("repo … · board …"), and Edit
     (pencil, right-aligned; tooltip "Move, resize, add and remove this dashboard's widgets").
     Under it the shown scope's layout (`dashboard-view.js`): widgets placed on a grid of 4
-    columns (2 when the tab is under 1000px), rows 66px and gaps 10px, each widget drawn by
+    columns (2 when the tab is under 960px), rows 66px and gaps 10px, each widget drawn by
     `widgets.js` at its size in cells. Narrow is worked out from the wide layout (reading
     order, widths capped at 2, packed upward), never stored. Lists have a fixed height: their
     rows scroll inside and a footer says "5 more ↓". A widget whose own content scrolls (rows
@@ -345,9 +347,9 @@ in `alp-view`, shown from the pinned tab; it also opens as a tab with
     scroll), and Add widget and a widget's settings open in the edit pane: a 340px column at the
     right of Alp's content, from under the header to the bottom of the tab (a top and left
     `border`, the top-left corner rounded, `background`), with its own scroll, so scrolling the
-    grid doesn't move it and the other way round. Beside the grid when the tab is 1000px or
-    wider; the grid takes the width left and is 4 columns only when that is 1000px or more.
-    Under 1000px the pane lies over the grid's right side, full height, with a shadow, and the
+    grid doesn't move it and the other way round. Beside the grid when the tab is 960px or
+    wider; the grid takes the width left and is 4 columns only when that is 960px or more.
+    Under 960px the pane lies over the grid's right side, full height, with a shadow, and the
     grid keeps its width. The pane shows one panel at a time: a widget's settings opened while
     Add widget is open take its place, with a ← back arrow before "Widget settings" (back,
     Cancel and Esc show Add widget again as it was; × closes both). Add widget lists only the
@@ -405,7 +407,7 @@ in `alp-view`, shown from the pinned tab; it also opens as a tab with
     - Red default branches | Your failing PRs (the old Red checks tile, in two), then your lists (below),
       across every repository in scope (with `"all"`, everything the searches find): Waiting for
       your review, then Your open PRs | Your issues, two equal columns when the tab is at least
-      1000px wide. Narrower, one column in that order.
+      960px wide. Narrower, one column in that order.
     - Repos: every repository in scope, most recently pushed first, its rows scrolling inside
       the widget, with a "With open work" toggle (remembered). A row: `owner/name` (dim without open
       work), then chips for private, archived, "local" (a folder is set), open issues, open PRs,
@@ -414,10 +416,10 @@ in `alp-view`, shown from the pinned tab; it also opens as a tab with
   - **A workspace**'s default layout; the repository's widgets show only with a `repo` (a
     board-only workspace says what adding one would show). Top to bottom: the tiles, Milestone |
     Waiting for your review, Team in flight (full width), then Your open PRs | Your issues; two
-    equal columns when the tab is at least 1000px wide, else one column in the same order. A
+    equal columns when the tab is at least 960px wide, else one column in the same order. A
     widget the workspace has no part for is left out and its row's other widget takes the width:
     without a board no Team in flight; with only a board no tiles and no Milestone. The parts:
-    - Three tiles, in one row when the tab is at least 1000px wide: open bugs by priority
+    - Three tiles, in one row when the tab is at least 960px wide: open bugs by priority
       (total, a strip and a chip per priority, counted from the workspace's `priorityField`),
       triage bugs, and open customer issues (any label whose name contains the widget's
       `source.labelMatch`, `customer` by default). A file migrated with a
@@ -800,7 +802,7 @@ in `alp-view`, shown from the pinned tab; it also opens as a tab with
   - "Today" and "5 open · 2 done" (11.5px, `dim`); "Key" on the right while the key is hidden.
   - The key, in a bordered box: the Claude mark ("Review a PR or Start an issue in Claude"), the
     lit pin ("Pinned from Alp: click to unpin") and, while a prompt is missing, the dashed mark
-    with "no prompt yet · set it in Settings" (the gear), which shows the pinned Alp and asks it
+    with "no prompt yet · set it in Settings" (the gear), which shows Alp in place of the terminals and asks it
     to open Settings in place (`shared("alp.openSettings")`). "Hide key" at its end; remembered.
   - "Add a todo and press Enter": Enter adds a todo, dated today. While the list shows one
     repository, the todo gets that `repo`, so it stays in view.

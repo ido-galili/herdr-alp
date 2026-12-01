@@ -23,6 +23,8 @@ const {
   bodyHeight,
   cellHeight,
   contentRows,
+  countRows,
+  countValue,
   fitColumns,
   fitLines,
   issueGroups,
@@ -591,6 +593,20 @@ describe("milestones", () => {
     assert.equal(layout.height, MILESTONE.line + titled + types + 2 * MILESTONE.titledGap);
   });
 
+  it("at 1 column, are narrow and wrap the status chips two to a line", () => {
+    const v24 = data.list[1];
+    const statuses = ["Todo", "In Progress", "Done"];
+    const wide = milestoneLayout(v24, 2, statuses, 2);
+    const narrow = milestoneLayout(v24, 2, statuses, 1);
+    assert.equal(wide.narrow, false);
+    assert.equal(narrow.narrow, true);
+    assert.equal(milestoneLayout(v24, 2, statuses).narrow, false, "2 columns by default");
+    // Three statuses take two chip lines at 1 column, one at 2.
+    assert.equal(narrow.height - wide.height, MILESTONE.chips + MILESTONE.chipsGap);
+    // From 3 rows the counts are one line in the section's title: no chips to wrap.
+    assert.equal(milestoneLayout(v24, 3, statuses, 1).height, milestoneLayout(v24, 3, statuses, 2).height);
+  });
+
   it("fit their height to their bars: 2 rows, and 3 once By type comes in", () => {
     const widget = { type: "milestone", w: 2, h: 2, source: { kind: "milestone" } };
     const config = { workspaces: [{ name: "Website", repo: "acme/web", statuses: ["Todo", "In Progress", "Done"] }] };
@@ -706,6 +722,50 @@ describe("number tiles", () => {
     assert.equal(statLines({ chart: "stacked" }, 5, 2), 4, "the bar, then 3 legend rows in 2 columns");
     assert.equal(statLines({ chart: "stacked" }, 5, 1), 6, "one column at 1 wide");
     assert.equal(statLines({ chart: "stacked" }, 0, 2), 0);
+  });
+
+  it("count a search's count, or on a board filter every item it matches", () => {
+    assert.equal(countValue({ count: 7, query: "is:open" }), 7);
+    // A board's result: `total` is every item the filter matched, past the pages read.
+    assert.equal(countValue({ filter: "status:Todo", total: 612, items: [{ kind: "issue" }] }), 612);
+    assert.equal(countValue({ count: 0, total: 9 }), 0, "a count of 0 is a count");
+    assert.equal(countValue(undefined), 0);
+    const board = { filter: "status:Todo", total: 3, items: [{ number: 1 }, { number: 2 }, { number: 3 }] };
+    assert.equal(tileLines({ type: "count", w: 1, h: 1, show: {} }, board), 3);
+  });
+
+  it("list a Count card's rows oldest or newest first: a board's by their time in status", () => {
+    const search = {
+      count: 2,
+      rows: [
+        { number: 1, updatedAt: 200 },
+        { number: 2, updatedAt: 100 },
+      ],
+    };
+    assert.deepEqual(
+      countRows(search, "oldest").map((row) => [row.number, row.at]),
+      [
+        [2, 100],
+        [1, 200],
+      ],
+    );
+    const board = {
+      total: 3,
+      items: [
+        { kind: "issue", number: 1, since: 300 },
+        { kind: "pr", number: 2, since: 100 },
+        { kind: "draft", number: null, since: null },
+      ],
+    };
+    assert.deepEqual(
+      countRows(board, "newest").map((row) => [row.number, row.at]),
+      [
+        [1, 300],
+        [2, 100],
+        [null, null],
+      ],
+    );
+    assert.deepEqual(countRows(null, "oldest"), []);
   });
 
   it("draw a Statistics card's values in the field's order, or the most first", () => {

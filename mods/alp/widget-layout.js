@@ -228,6 +228,30 @@ export function prRows(data, show) {
 }
 
 /**
+ * The number a Count card shows: its search's count, or on a board filter every item the filter
+ * matches (the board's `total`).
+ * @param {{ count?: number, total?: number } | null | undefined} data Its source's data.
+ * @returns {number} The number, 0 before any is known.
+ */
+export const countValue = (data) => Number(data?.count ?? data?.total) || 0;
+
+/**
+ * The rows a Count card lists beside or under its number, in its Show's `wide` order, each with
+ * the time its age is counted from (`at`): a search's rows by when each was last updated, a
+ * board's items by when each entered its status, so "oldest" is the longest in its status.
+ * @param {{ rows?: object[], items?: object[] } | null | undefined} data Its source's data.
+ * @param {"oldest" | "newest" | string} wide Its Show's `wide`.
+ * @returns {Array<object & { at: number | null }>} The rows, every one of them.
+ */
+export function countRows(data, wide) {
+  const rows = Array.isArray(data?.rows)
+    ? data.rows.map((row) => ({ ...row, at: row.updatedAt ?? null }))
+    : (data?.items ?? []).map((item) => ({ ...item, at: item.since ?? null }));
+  const newest = wide === "newest";
+  return rows.sort((a, b) => (newest ? (b.at ?? 0) - (a.at ?? 0) : (a.at ?? 0) - (b.at ?? 0)));
+}
+
+/**
  * The workspace a widget's board or milestone source reads: the one it names, else the shown one.
  * A widget on a saved filter reads the filter's (its board's workspace, or its Where).
  * @param {object} widget The widget.
@@ -592,24 +616,30 @@ export function statusOrder(byStatus, statuses) {
 }
 
 /**
- * How a Milestone lays out its bars at a height: Progress (closed of total, the due date and the
+ * How a Milestone lays out its bars at a size: Progress (closed of total, the due date and the
  * bar with today's tick; "No milestone" says how many open issues have none), By status (a
  * stacked bar by board status, with a chip per status under 3 rows) and, from 3 rows, By type
  * (a bar per issue type, closed of total), each under its title from 3 rows. A section with
- * nothing to draw is left out.
+ * nothing to draw is left out. At 1 column (`narrow`) the header drops the widget's title for
+ * the milestone dropdown, the Progress line shortens its words ("6 of 10", "5d left"), and the
+ * status chips wrap two to a line, as many lines as they take.
  * @param {object | null} shown The shown milestone, or "No milestone"'s parts with `none`.
  * @param {number} h Grid rows.
  * @param {string[]} [statuses] The workspace's statuses, for By status's order.
- * @returns {{ titled: boolean, statuses: string[], types: Array<{ type: string, total: number,
- *   closed: number }>, height: number }} `height`: the px the bars take.
+ * @param {number} [w] Grid columns; 2 by default.
+ * @returns {{ titled: boolean, narrow: boolean, statuses: string[], types: Array<{ type: string,
+ *   total: number, closed: number }>, height: number }} `height`: the px the bars take.
  */
-export function milestoneLayout(shown, h, statuses = []) {
+export function milestoneLayout(shown, h, statuses = [], w = 2) {
   const titled = h >= 3;
+  const narrow = w < 2;
   const order = statusOrder(shown?.byStatus, statuses);
   const types = titled ? (shown?.byType ?? []) : [];
+  // Narrow, the chips wrap two to a line.
+  const chipLines = narrow ? Math.ceil(order.length / 2) : 1;
   const status = titled
     ? MILESTONE.line + MILESTONE.lineGap + MILESTONE.status
-    : MILESTONE.status + MILESTONE.chipsGap + MILESTONE.chips;
+    : MILESTONE.status + MILESTONE.chipsGap + chipLines * MILESTONE.chips + (chipLines - 1) * MILESTONE.chipsGap;
   const parts = [
     shown?.none ? MILESTONE.line : MILESTONE.line + MILESTONE.lineGap + MILESTONE.progress,
     order.length ? status : 0,
@@ -617,7 +647,7 @@ export function milestoneLayout(shown, h, statuses = []) {
   ].filter((px) => px > 0);
   const gap = titled ? MILESTONE.titledGap : MILESTONE.sectionGap;
   const height = parts.reduce((sum, px) => sum + px, 0) + (parts.length - 1) * gap;
-  return { titled, statuses: order, types, height };
+  return { titled, narrow, statuses: order, types, height };
 }
 
 /** The sections of Today, in the dock's order. */
@@ -769,7 +799,7 @@ export function tileLines(widget, data, w = widget.w) {
   const show = showOf(widget);
   switch (widget.type) {
     case "count":
-      return show.wide === "none" ? 0 : Math.min(TILE_ROWS_MAX, Math.max(0, Number(data?.count) || 0));
+      return show.wide === "none" ? 0 : Math.min(TILE_ROWS_MAX, countValue(data));
     case "statistics":
       return statLines(show, statValues(data, show).length, w ?? 1);
     case "action": {
@@ -809,7 +839,7 @@ export function contentRows(widget, result, w = widget.w, context = {}) {
     // By type comes in from 3 rows: a milestone with issue types needs 3 at least to show it.
     const from = shown.byType?.length ? Math.max(min, 3) : min;
     for (let h = from; h < 24; h += 1) {
-      if (milestoneLayout(shown, h, statuses).height <= bodyHeight(h)) return h;
+      if (milestoneLayout(shown, h, statuses, w).height <= bodyHeight(h)) return h;
     }
     return 24;
   }
