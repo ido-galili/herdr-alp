@@ -84,7 +84,7 @@ export const SPAN_PX = (924 - 3 * GRID.gapPx) / 4;
  * (a Count card's rows beside its number from 2, a list's chips from 3, its groups side by side
  * from 4, a Milestone's short words under 2), so a card lays out by how wide it is, not by the
  * columns it takes, which mean a different width at each tab width. At the 960 px edge a widget
- * 3, 6, 9 or 12 of the 12 columns wide spans 1, 2, 3 or 4, as it did on the 4-column grid.
+ * a quarter, half, three quarters or all of the row wide spans 1, 2, 3 or 4, as on the 4-column grid.
  * @param {number} px The widget's width, in unzoomed pixels.
  * @returns {number} The span, a whole number from 1.
  */

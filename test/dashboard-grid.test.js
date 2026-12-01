@@ -2,7 +2,20 @@ import { describe, it } from "node:test";
 import assert from "node:assert/strict";
 import * as grid from "../mods/alp/dashboard-grid.js";
 
-const { COLUMNS, fitHeight, narrowWidth, overlaps, readingOrder, wideWidth } = grid;
+const {
+  COLUMN_CHOICES,
+  DEFAULT_COLUMNS,
+  NEW_COLUMNS,
+  UNITS,
+  columnsOf,
+  fitHeight,
+  fromCells,
+  narrowWidth,
+  overlaps,
+  readingOrder,
+  toCells,
+  wideWidth,
+} = grid;
 
 /**
  * The columns most of these tests are written in: the layout functions work on any number of
@@ -158,9 +171,19 @@ const ALL_REPOS = [
   widget("repos", 0, 6, 4, 3),
 ];
 
-describe("COLUMNS", () => {
-  it("is 12 stored, and 4 before", () => {
-    assert.deepEqual(COLUMNS, { wide: 12, old: 4 });
+describe("the column counts", () => {
+  it("stores 120ths of the row, which every count divides", () => {
+    assert.equal(UNITS, 120);
+    assert.deepEqual(COLUMN_CHOICES, [4, 6, 8, 10, 12]);
+    for (const columns of COLUMN_CHOICES) assert.equal(UNITS % columns, 0, `${columns}`);
+  });
+
+  it("gives a dashboard that never picked 4, a new one 12", () => {
+    assert.equal(DEFAULT_COLUMNS, 4);
+    assert.equal(NEW_COLUMNS, 12);
+    assert.equal(columnsOf(undefined), 4);
+    assert.equal(columnsOf(7), 4, "not a choice");
+    assert.equal(columnsOf(10), 10);
   });
 });
 
@@ -866,5 +889,64 @@ describe("the 12-column grid on a narrower tab", () => {
         assertPacked(narrowed);
       }
     }
+  });
+});
+
+describe("a stored layout in 120ths, drawn in cells", () => {
+  /** All repos as stored: quarters of the row, in 120ths. */
+  const STORED = ALL_REPOS.map((one) => ({ ...one, x: one.x * 30, w: one.w * 30 }));
+
+  it("draws it in whole cells of the dashboard's count", () => {
+    assert.deepEqual(cells(toCells(STORED, 4)), cells(ALL_REPOS));
+    assert.deepEqual(
+      cells(toCells(STORED, 12)),
+      cells(STORED.map((one) => ({ ...one, x: one.x / 10, w: one.w / 10 }))),
+    );
+    // On 10 columns a quarter is 2.5 cells: rounded, and two that then overlap are settled apart.
+    const tiles = [
+      { id: "a", type: "count", x: 0, y: 0, w: 30, h: 1 },
+      { id: "b", type: "count", x: 30, y: 0, w: 30, h: 1 },
+    ];
+    const ten = toCells(tiles, 10);
+    assertSound(ten, 10);
+    assert.deepEqual(tiles[1], { id: "b", type: "count", x: 30, y: 0, w: 30, h: 1 }, "stored as it was");
+  });
+
+  it("changes nothing stored when the count changes and nothing moves: 12, then 10, then 12", () => {
+    let stored = STORED;
+    for (const columns of [12, 10, 12, 4, 8]) {
+      const before = toCells(stored, columns);
+      // A move that leaves every widget where it was.
+      const after = grid.move(
+        before,
+        "red",
+        before.find((one) => one.id === "red").x,
+        before.find((one) => one.id === "red").y,
+        columns,
+        { free: true },
+      );
+      stored = fromCells(after, before, stored, columns);
+    }
+    assert.deepEqual(stored, STORED);
+  });
+
+  it("stores what moved in 120ths of the row, and the rest as it was", () => {
+    const before = toCells(STORED, 10);
+    const moved = grid.resize(before, "red", 2, 1, 10, {}, { free: true });
+    const stored = fromCells(moved, before, STORED, 10);
+    assert.deepEqual(
+      stored.find((one) => one.id === "red"),
+      { ...STORED.find((one) => one.id === "red"), w: 24 },
+    );
+    for (const id of ["reviews", "mine", "myPrs", "repos"]) {
+      assert.deepEqual(
+        stored.find((one) => one.id === id),
+        STORED.find((one) => one.id === id),
+        `${id} as it was`,
+      );
+    }
+    // A width set on a narrower grid stores at its exact share.
+    const exact = fromCells(moved, before, STORED, 10, { red: 40 });
+    assert.equal(exact.find((one) => one.id === "red").w, 40);
   });
 });

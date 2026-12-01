@@ -536,11 +536,14 @@ export function SaveChoice(t, id, { mode, onMode, nameField, here = "Stays on th
 }
 
 /**
- * A size as the panels write it: the width as a share of the 12 columns, then the rows.
- * @param {{ w: number, h: number }} size The size.
- * @returns {string} Such as "6/12×3".
+ * A size as the panels write it: the width in the dashboard's columns (from 120ths of the row,
+ * rounded, at least 1), then the rows.
+ * @param {{ w: number, h: number }} size The size, `w` in 120ths of the row.
+ * @param {number} [columns] The dashboard's column count (12).
+ * @returns {string} Such as "6/12×3" or "3/10×2".
  */
-const sized = ({ w, h }) => `${w}/12×${h}`;
+const sized = ({ w, h }, columns = 12) =>
+  `${Math.min(columns, Math.max(1, Math.round((w * columns) / 120)))}/${columns}×${h}`;
 
 /** A sketch's size (DashToday's `.th`), and the room inside its border and padding. */
 const SKETCH = { w: 52, h: 34, pad: 5 };
@@ -701,8 +704,9 @@ const TYPE_TAGS = { milestone: "Workspace", action: "Workspace", repoList: "Acco
  * while you add several.
  * @param {{ id: string, t?: object, layout: object[], scope: "*" | string | object, config: object,
  *   query: string, onQuery(text: string, cx: object): void, onAdd(widget: object, cx: object): void,
- *   onClose(cx: object): void, viewName?: string, added?: string | null }} props `query` is the
- *   search's text; `onAdd` gets an unplaced widget (no `id`, at 0,0) from `newWidget`.
+ *   onClose(cx: object): void, viewName?: string, added?: string | null, columns?: number }} props
+ *   `query` is the search's text; `onAdd` gets an unplaced widget (no `id`, at 0,0) from
+ *   `newWidget`; `columns`: the dashboard's column count, which the sizes are written in.
  *   `viewName`: the Dashboard view it adds to ("Overview" by default); `added`: the type just
  *   added, which says "Added ✓".
  * @returns {object} The drawer.
@@ -718,6 +722,7 @@ export function AddWidgetPanel({
   onAdd,
   onClose,
   added = null,
+  columns = 12,
 }) {
   const findId = `${id}-find`;
   let find = fields.get(findId);
@@ -772,7 +777,7 @@ export function AddWidgetPanel({
           )
           .child(div().truncate().text_size(TYPE.small).text_color(t.dim).child(typeSummary(type, here))),
       )
-      .child(Chip(sized(spec.sizes.default), { fill: t.canvas }))
+      .child(Chip(sized(spec.sizes.default, columns), { fill: t.canvas }))
       .when(added === type && !blocked, (el) =>
         el.child(div().flex_none().text_size(TYPE.small).text_color(t.done).child("Added ✓")),
       )
@@ -788,7 +793,7 @@ export function AddWidgetPanel({
           : Button(`${id}-add-${type}`, {
               label: "Add",
               size: "sm",
-              tooltip: `Add a ${spec.label} at ${sized(spec.sizes.default)}`,
+              tooltip: `Add a ${spec.label} at ${sized(spec.sizes.default, columns)}`,
               onPress: add,
             }),
       );
@@ -953,14 +958,18 @@ export class WidgetSettings {
    * Starts editing a copy of a widget.
    * @param {object} widget The widget, as the layout has it.
    * @param {{ config: object, scope: "*" | string | object, layout?: object[],
-   *   milestones?: (workspace: string) => string[], filters?: object[], focus?: "filter" | null }} options
+   *   milestones?: (workspace: string) => string[], filters?: object[], focus?: "filter" | null,
+   *   columns?: number }} options
    *   The settings, the layout's scope, and optionally the layout (Change type… offers Today only
    *   when it has none), the open milestones of a workspace by due date (the Milestone pick lists
-   *   them), the stored filters (the settings' `filters` by default), and "filter" to open at the
-   *   Filter field (a widget just added).
+   *   them), the stored filters (the settings' `filters` by default), "filter" to open at the
+   *   Filter field (a widget just added), and the dashboard's column count (12), which the Size
+   *   section writes widths in.
    */
-  constructor(widget, { config, scope, layout = [], milestones, filters, focus = null } = {}) {
+  constructor(widget, { config, scope, layout = [], milestones, filters, focus = null, columns = 12 } = {}) {
     this.original = copy(widget);
+    /** The dashboard's column count, which the Size section writes widths in. */
+    this.columns = columns;
     this.draft = copy(widget);
     this.config = config;
     this.scope = scope;
@@ -2212,7 +2221,7 @@ export class WidgetSettings {
           .text_size(TYPE.small)
           .text_color(t.dim)
           .child(
-            `${sized(spec.sizes.min)} to ${sized(spec.sizes.max)} · now ${sized(this.draft)}. Drag its corner to resize.`,
+            `1 column to ${sized(spec.sizes.max, this.columns)} · now ${sized(this.draft, this.columns)}. Drag its corner to resize.`,
           ),
       ]),
     );

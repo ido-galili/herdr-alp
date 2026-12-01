@@ -44,7 +44,7 @@ const {
  * @param {string} id Its id.
  * @returns {object} The widget.
  */
-const widget = (id) => ({ id, type: "count", x: 0, y: 0, w: 3, h: 1 });
+const widget = (id) => ({ id, type: "count", x: 0, y: 0, w: 30, h: 1 });
 
 /** The starting views plus a Table and a Board view, as a settings file would hold them. */
 const SAVED = [
@@ -508,7 +508,7 @@ test("withViewsAndDashboards writes a delete (and its Undo) in one go", () => {
   const raw = {
     account: {},
     views: SAVED,
-    gridColumns: 12,
+    gridUnits: 120,
     dashboards: { t3m9: { "*": [widget("a")] }, dashboard: { "*": [] } },
     filters: [],
   };
@@ -526,6 +526,14 @@ test("withViewsAndDashboards writes a delete (and its Undo) in one go", () => {
   assert.equal("dashboards" in empty, false, "no layouts left removes the key");
   const kept = withViewsAndDashboards({ dashboards: { x: { "*": [] } } }, null, null);
   assert.deepEqual(kept, { dashboards: { x: { "*": [] } } }, "null leaves the layouts");
+});
+
+test("a Dashboard view keeps the column count it picked, one of 4, 6, 8, 10 or 12", () => {
+  const dash = (gridColumns) => normalizeViews([{ id: "d", name: "D", layout: "dashboard", gridColumns }])[0];
+  for (const count of [4, 6, 8, 10, 12]) assert.equal(dash(count).gridColumns, count);
+  for (const junk of [3, 7, "12", null]) assert.equal("gridColumns" in dash(junk), false, String(junk));
+  // A view that never picked has none: it draws with 4 (dashboard-grid.js `columnsOf`).
+  assert.equal("gridColumns" in normalizeViews(null).find((view) => view.id === "dashboard"), false);
 });
 
 test("a Table view's source may be a saved filter", () => {

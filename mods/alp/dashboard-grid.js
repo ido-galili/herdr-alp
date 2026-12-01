@@ -1,7 +1,12 @@
-// The custom dashboards' layout model: where each widget sits on the grid, with no UI. A layout
-// is an array of widgets, each with `x, y` (0-based cells) and `w, h` (in cells), on a grid 12
-// columns wide, as it is stored. A narrower tab shows fewer columns (6 or 4, dashboard-drag.js
-// `columnsFor`), each widget's width scaled to its share of the row (`narrow`). Nothing overlaps. Every function returns new arrays
+// The custom dashboards' layout model: where each widget sits on the grid, with no UI. A stored
+// layout is an array of widgets, each with `x` and `w` in 120ths of the row (`UNITS`) and `y`
+// and `h` in rows. Each dashboard picks how many columns its grid has (`COLUMN_CHOICES`: 4, 6,
+// 8, 10 or 12; one that never picked has 4, a new one 12), and draws its stored layout in
+// whole cells of that count (`toCells`); a narrower tab shows fewer (dashboard-drag.js
+// `shownColumns`), each widget at its share of the row (`narrow`). The moves below work in
+// cells, on any number of columns; `fromCells` takes their result back into 120ths, leaving a
+// widget that didn't move as it was stored, so changing the count and back moves nothing.
+// Nothing overlaps. Every function returns new arrays
 // and new widget objects and leaves its inputs alone. A layout keeps its widgets in the order it
 // was given, so a saved layout doesn't churn: reading order (top to bottom, then left to right) is
 // `readingOrder`'s job.
@@ -13,10 +18,27 @@
 // `pack` is then the one-off "Tidy up".
 
 /**
- * How many columns the stored grid has (`wide`, a tab ≥ 960 px shows them all), and how many
- * the layouts before it had (`old`, 4): a stored layout in those is read as `wide` (migrate.js).
+ * What a stored widget's `x` and `w` count in: 120ths of the row, so a widget a column or more
+ * wide on any of the `COLUMN_CHOICES` is a whole number of them (120 is the least common
+ * multiple of 4, 6, 8, 10 and 12).
  */
-export const COLUMNS = Object.freeze({ wide: 12, old: 4 });
+export const UNITS = 120;
+
+/** The column counts a dashboard can pick. */
+export const COLUMN_CHOICES = Object.freeze([4, 6, 8, 10, 12]);
+
+/** The columns of a dashboard that never picked: the 4 every dashboard had before. */
+export const DEFAULT_COLUMNS = 4;
+
+/** The columns a new dashboard starts with. */
+export const NEW_COLUMNS = 12;
+
+/**
+ * A dashboard's column count: its pick when it is one of `COLUMN_CHOICES`, else `DEFAULT_COLUMNS`.
+ * @param {unknown} picked The view's `gridColumns`.
+ * @returns {number}
+ */
+export const columnsOf = (picked) => (COLUMN_CHOICES.includes(picked) ? picked : DEFAULT_COLUMNS);
 
 /** The tallest a double-click on the resize handle makes a list. */
 const FIT_MAX = 6;
@@ -108,7 +130,7 @@ export function readingOrder(widgets) {
  * @param {number} [columns] The grid's columns.
  * @returns {{ w: number, h: number }} A new size, in whole cells.
  */
-export function clampToLimits(size, limits = {}, columns = COLUMNS.wide) {
+export function clampToLimits(size, limits = {}, columns = NEW_COLUMNS) {
   const minW = clamp(whole(limits.min?.w, 1), 1, columns);
   const maxW = clamp(whole(limits.max?.w, columns), minW, columns);
   const minH = Math.max(1, whole(limits.min?.h, 1));
@@ -125,7 +147,7 @@ export function clampToLimits(size, limits = {}, columns = COLUMNS.wide) {
  * @param {number} [columns] The grid's columns.
  * @returns {object[]} New widgets, in the order given; `widgets` is not changed.
  */
-export function settle(widgets, columns = COLUMNS.wide) {
+export function settle(widgets, columns = NEW_COLUMNS) {
   const items = widgets.map((widget) => fitted(widget, columns));
   const placed = [];
   for (const item of sorted(items)) {
@@ -152,7 +174,7 @@ const tidied = (widgets, columns, free) => (free ? settle(widgets, columns) : pa
  * @param {number} [columns] The grid's columns.
  * @returns {object[]} New widgets, in the order given; `widgets` is not changed.
  */
-export function pack(widgets, columns = COLUMNS.wide) {
+export function pack(widgets, columns = NEW_COLUMNS) {
   const items = widgets.map((widget) => fitted(widget, columns));
   const placed = [];
   for (const item of sorted(items)) {
@@ -174,7 +196,7 @@ export function pack(widgets, columns = COLUMNS.wide) {
  * @returns {object[]} The layout with the widget last, packed unless `free`; neither input is
  *   changed.
  */
-export function place(widgets, widget, columns = COLUMNS.wide, { free = false } = {}) {
+export function place(widgets, widget, columns = NEW_COLUMNS, { free = false } = {}) {
   const layout = tidied(widgets, columns, free);
   const item = fitted({ ...widget, x: 0, y: 0 }, columns);
   for (let y = 0; y <= bottomOf(layout); y += 1) {
@@ -230,7 +252,7 @@ function settleAround(others, held, columns, shiftRight) {
  * @returns {object[]} The new layout, in the order given, packed unless `free`; `widgets` is not
  *   changed. An unknown `id` gives the layout packed (settled with `free`).
  */
-export function move(widgets, id, x, y, columns = COLUMNS.wide, { free = false } = {}) {
+export function move(widgets, id, x, y, columns = NEW_COLUMNS, { free = false } = {}) {
   const index = widgets.findIndex((widget) => widget.id === id);
   if (index < 0) return tidied(widgets, columns, free);
   const from = fitted(widgets[index], columns);
@@ -274,7 +296,7 @@ export function move(widgets, id, x, y, columns = COLUMNS.wide, { free = false }
  * @returns {object[]} The new layout, in the order given, packed unless `free`; `widgets` is not
  *   changed. An unknown `id` gives the layout packed (settled with `free`).
  */
-export function resize(widgets, id, w, h, columns = COLUMNS.wide, limits = {}, { free = false } = {}) {
+export function resize(widgets, id, w, h, columns = NEW_COLUMNS, limits = {}, { free = false } = {}) {
   const index = widgets.findIndex((widget) => widget.id === id);
   if (index < 0) return tidied(widgets, columns, free);
   const layout = tidied(widgets, columns, free);
@@ -303,7 +325,7 @@ export function resize(widgets, id, w, h, columns = COLUMNS.wide, limits = {}, {
  * @returns {object[]} The new layout, in the order given, packed unless `free`; `widgets` is not
  *   changed.
  */
-export function remove(widgets, id, columns = COLUMNS.wide, { free = false } = {}) {
+export function remove(widgets, id, columns = NEW_COLUMNS, { free = false } = {}) {
   return tidied(
     widgets.filter((widget) => widget.id !== id),
     columns,
@@ -320,7 +342,7 @@ export function remove(widgets, id, columns = COLUMNS.wide, { free = false } = {
  *   `minW`: the fewest cells a card takes on the narrower grid (1).
  * @returns {number} The width, in the narrower grid's cells.
  */
-export function narrowWidth(w, columns, { from = COLUMNS.wide, minW = 1 } = {}) {
+export function narrowWidth(w, columns, { from = NEW_COLUMNS, minW = 1 } = {}) {
   const share = Math.ceil((whole(w, 1) * columns) / from - 1e-9);
   return clamp(Math.max(share, minW), 1, columns);
 }
@@ -332,7 +354,7 @@ export function narrowWidth(w, columns, { from = COLUMNS.wide, minW = 1 } = {}) 
  * @param {number} [to] The wide grid's columns (12).
  * @returns {number} The width, in the wide grid's cells.
  */
-export const wideWidth = (w, columns, to = COLUMNS.wide) => clamp(Math.round((whole(w, 1) * to) / columns), 1, to);
+export const wideWidth = (w, columns, to = NEW_COLUMNS) => clamp(Math.round((whole(w, 1) * to) / columns), 1, to);
 
 /**
  * The narrow layout, worked out from the wide one and never stored: the widgets in reading
@@ -345,7 +367,7 @@ export const wideWidth = (w, columns, to = COLUMNS.wide) => clamp(Math.round((wh
  * @param {{ from?: number, minW?: number }} [options] As `narrowWidth` takes them.
  * @returns {object[]} New widgets, in the order given; `widgets` is not changed.
  */
-export function narrow(widgets, columns = 6, { from = COLUMNS.wide, minW = 1 } = {}) {
+export function narrow(widgets, columns = 6, { from = NEW_COLUMNS, minW = 1 } = {}) {
   const items = widgets.map((widget) => fitted(widget, from));
   const placed = [];
   let cursor = { x: 0, y: 0 };
@@ -378,4 +400,50 @@ export function fitHeight(rowsNeeded, limits = {}) {
   const minH = Math.max(1, whole(limits.min?.h, 1));
   const maxH = Math.max(minH, Math.min(whole(limits.max?.h, FIT_MAX), FIT_MAX));
   return clamp(Number.isFinite(rowsNeeded) ? Math.ceil(rowsNeeded) : minH, minH, maxH);
+}
+
+/**
+ * A stored layout (`x` and `w` in 120ths) in whole cells of a column count, as the grid draws it:
+ * each widget's place and width rounded to the nearest cell (a width at least 1, inside the row),
+ * then any two that rounding made overlap settled apart (`settle`: the lower one moves down).
+ * Only for drawing and for the moves: the stored layout isn't changed.
+ * @param {object[]} widgets The stored layout.
+ * @param {number} columns The column count.
+ * @returns {object[]} New widgets in cells, in the order given.
+ */
+export function toCells(widgets, columns) {
+  const cells = (widgets ?? []).map((widget) => {
+    const w = clamp(Math.round((whole(widget.w, UNITS) * columns) / UNITS), 1, columns);
+    const x = clamp(Math.round((whole(widget.x, 0) * columns) / UNITS), 0, columns - w);
+    return { ...widget, x, w, y: Math.max(0, whole(widget.y, 0)), h: Math.max(1, whole(widget.h, 1)) };
+  });
+  return settle(cells, columns);
+}
+
+/**
+ * A layout in cells, after a move, back in 120ths for storing: a widget whose cells are those it
+ * had before the move keeps what was stored for it, so a layout drawn at another column count
+ * and not touched stores exactly as it was; any other has its cells as 120ths of the row, or the
+ * width `exact` gives it (a width set on a narrower grid, at its share of the row).
+ * @param {object[]} next The layout in cells after the move.
+ * @param {object[]} before The layout in cells before it (`toCells` of `stored`).
+ * @param {object[]} stored The stored layout.
+ * @param {number} columns The column count the cells are in.
+ * @param {Record<string, number>} [exact] Widths in 120ths, by widget id, to store as they are.
+ * @returns {object[]} The stored layout, in `next`'s order.
+ */
+export function fromCells(next, before, stored, columns, exact = {}) {
+  const was = new Map((before ?? []).map((widget) => [widget.id, widget]));
+  const kept = new Map((stored ?? []).map((widget) => [widget.id, widget]));
+  return next.map((widget) => {
+    const old = was.get(widget.id);
+    const own = kept.get(widget.id);
+    const same = old && own && ["x", "y", "w", "h"].every((key) => old[key] === widget[key]);
+    if (same && !Object.hasOwn(exact, widget.id)) return { ...widget, x: own.x, y: own.y, w: own.w, h: own.h };
+    const w = Object.hasOwn(exact, widget.id)
+      ? clamp(whole(exact[widget.id], 1), 1, UNITS)
+      : Math.round((widget.w * UNITS) / columns);
+    const x = clamp(Math.round((widget.x * UNITS) / columns), 0, UNITS - w);
+    return { ...widget, x, w };
+  });
 }

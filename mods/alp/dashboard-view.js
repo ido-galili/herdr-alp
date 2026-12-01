@@ -1,6 +1,9 @@
 // The custom dashboards' grid view and its edit bar: a layout's widgets
-// placed absolutely on a grid, 12 columns wide and 6 or 4 on a narrower tab (dashboard-drag.js
-// `columnsFor`), rows 66 px and gaps 10 px. A widget is drawn at its span (widget-layout.js
+// placed absolutely on a grid of the dashboard's column count (4 to 12, the `columns` prop),
+// fewer on a grid too narrow for them (dashboard-drag.js `shownColumns`), rows 66 px and gaps
+// 10 px. The stored layout is in 120ths of the row; the view draws it in whole cells
+// (dashboard-grid.js `toCells`) and stores a change back (`fromCells`), so only what moved
+// changes. A widget is drawn at its span (widget-layout.js
 // `spanOf`), how wide it is on screen, so it lays itself out by that and not by its columns. In edit
 // mode it adds the dashed cell guides, each widget's chrome (grip, size badge, gear, ×, the
 // resize corner), drag to move, the corner to resize, and the keyboard. The widgets' bodies come
@@ -19,20 +22,23 @@ import { div } from "gpui-kit";
 import { h_flex } from "gpui-base";
 import { theme } from "herdr";
 import {
-  COLUMNS,
+  COLUMN_CHOICES,
+  UNITS,
   clampToLimits,
+  columnsOf,
   fitHeight,
+  fromCells,
   move,
   narrow,
   pack,
   readingOrder,
   remove,
   resize,
+  toCells,
 } from "./dashboard-grid.js";
 import {
   DRAG_SLOP,
   applyNarrowSize,
-  columnsFor,
   minCells,
   cellAt,
   cellBox,
@@ -46,12 +52,13 @@ import {
   reorder,
   rowCount,
   sameCells,
+  shownColumns,
   sizeAt,
   tabTarget,
 } from "./dashboard-drag.js";
 import { FRAME, spanOf } from "./widget-layout.js";
 import { TYPES } from "./widget-schema.js";
-import { Button, ICONS, TYPE, unzoomed } from "./ui.js";
+import { Button, ICONS, Pills, TYPE, unzoomed } from "./ui.js";
 
 /** The height of a widget's title row (widget-layout.js `FRAME.header`), where the chrome sits. */
 const TITLE_H = FRAME.header;
@@ -130,11 +137,12 @@ const BarButton = (id, label, press, variant, tooltip) =>
  *   corner. Its presses go to the drag then, so a renderer needn't turn its buttons off.
  * - `title` (string), `subtitle` (string, optional): "Editing <title>" and a dim "· <subtitle>"
  *   in the edit bar, e.g. "Overview" and "Herdr core".
- * - `columns` (number, optional): how many columns the grid shows, 12, 6 or 4 (dashboard-drag.js
- *   `columnsFor` of the tab's width). Missing: from `wide`, else from the grid's own width.
- * - `wide` (boolean, optional): whether the tab is wide (all 12 columns). Missing: the grid's own
- *   width from `on_size_change`, unzoomed (dashboard-drag.js `WIDE_PX`). Pass main.js's `wide` so the
- *   Overview agrees with it.
+ * - `columns` (number, optional): the dashboard's column count, 4, 6, 8, 10 or 12 (the view's
+ *   `gridColumns`, dashboard-grid.js `columnsOf`). The grid shows fewer when its columns would
+ *   be thinner than 70 px (dashboard-drag.js `shownColumns`). In edit mode the bar offers the
+ *   five; a pick calls `onColumns(columns, cx)`, and the caller passes it back here.
+ * - `wide` (boolean, optional): whether the tab is wide, as main.js has it (the edit pane beside
+ *   the grid). The grid's own columns don't follow it.
  * - `id` (string, optional): the element ids' prefix, unique per dashboard shown. Default "dash".
  * - `hasSettings(widget)` (optional): whether it shows the gear (and ↵ opens settings).
  *   Default: every widget.
@@ -150,6 +158,7 @@ const BarButton = (id, label, press, variant, tooltip) =>
  *   shows it with "· Undo", which calls `onUndo(cx)`.
  * - `narrowHint` (string, optional): what the narrow edit bar says in place of "Widen the tab to
  *   arrange side by side", as when the edit pane is what leaves the grid fewer columns.
+ * - `onColumns(columns, cx)` (optional): a column count picked in the edit bar.
  * - Callbacks, each with the event's context last:
  *   `onChange(layout, cx)` after every move, resize, removal or Tidy up (the new wide layout);
  *   `onOpenSettings(id, cx)` (gear, or ↵);
@@ -212,23 +221,37 @@ export class DashboardView {
   }
 
   /**
-   * How many columns the grid shows: the `columns` prop, else 12 when `wide`, else by the grid's
-   * own width (`columnsFor`).
-   * @returns {number} 12, 6 or 4.
+   * The dashboard's column count: the `columns` prop, or 4 for one that never picked.
+   * @returns {number} 4, 6, 8, 10 or 12.
    */
-  columns() {
-    if (Number.isInteger(this.props.columns) && this.props.columns > 0) return this.props.columns;
-    if (this.props.wide === true) return COLUMNS.wide;
-    const own = columnsFor(unzoomed(this.width));
-    return this.props.wide === false ? Math.min(own, 6) : own;
+  chosen() {
+    return columnsOf(this.props.columns);
   }
 
   /**
-   * Whether the grid shows all 12 columns, so the stored layout is the one shown.
+   * How many columns the grid shows: the dashboard's count, or fewer where its columns would be
+   * too thin (`shownColumns`).
+   * @returns {number}
+   */
+  columns() {
+    return shownColumns(this.chosen(), unzoomed(this.width));
+  }
+
+  /**
+   * Whether the grid shows the dashboard's own columns, so its layout is the one shown and moves
+   * place freely; else it shows a narrower one worked out from it, where moves reorder.
    * @returns {boolean}
    */
   isWide() {
-    return this.columns() >= COLUMNS.wide;
+    return this.columns() >= this.chosen();
+  }
+
+  /**
+   * The layout in cells of the dashboard's column count, as it is drawn and moved (`toCells`).
+   * @returns {object[]}
+   */
+  cells() {
+    return toCells(this.wideLayout(), this.chosen());
   }
 
   /**
@@ -258,7 +281,7 @@ export class DashboardView {
   }
 
   /**
-   * The wide layout: the draft while editing, else the layout given.
+   * The stored layout (in 120ths of the row): the draft while editing, else the layout given.
    * @returns {object[]}
    */
   wideLayout() {
@@ -271,7 +294,8 @@ export class DashboardView {
    */
   shown() {
     if (this.drag?.moved) return this.drag.preview;
-    return this.isWide() ? this.wideLayout() : narrow(this.wideLayout(), this.columns(), { minW: this.minW() });
+    const cells = this.cells();
+    return this.isWide() ? cells : narrow(cells, this.columns(), { from: this.chosen(), minW: this.minW() });
   }
 
   /**
@@ -332,13 +356,19 @@ export class DashboardView {
   }
 
   /**
-   * Keeps a new wide draft and tells the caller, when it changed anything.
-   * @param {object[]} next The new wide layout.
+   * Keeps a move's result as the new draft and tells the caller, when it changed anything. The
+   * result is in cells of the dashboard's column count; it is stored in 120ths, each widget that
+   * didn't move as it was (`fromCells`).
+   * @param {object[]} nextCells The layout after the move, in cells of `chosen()`.
    * @param {object} cx The context.
+   * @param {Record<string, number>} [exact] Widths to store as they are, in 120ths, by widget id
+   *   (one set on a narrower grid, at its share of the row).
    * @returns {boolean} Whether it changed.
    */
-  commit(next, cx) {
-    const changed = !sameCells(next, this.wideLayout());
+  commit(nextCells, cx, exact = {}) {
+    const stored = this.wideLayout();
+    const next = fromCells(nextCells, this.cells(), stored, this.chosen(), exact);
+    const changed = !sameCells(next, stored);
     if (changed) {
       this.draft = next;
       this.props.onChange?.(next, cx);
@@ -406,9 +436,9 @@ export class DashboardView {
     const colWidth = columnWidth(unzoomed(this.width), drag.columns);
     const widget = drag.from.find((one) => one.id === drag.id);
     if (!widget) return;
-    // Wide, the widget stays where it's dropped and gaps stay. Narrow only reorders: its preview
-    // stays packed, as the narrow layout always is.
-    const wideDrag = drag.columns === COLUMNS.wide;
+    // On the dashboard's own columns the widget stays where it's dropped and gaps stay. Narrower
+    // only reorders: its preview stays packed, as the narrower layout always is.
+    const wideDrag = drag.columns >= this.chosen();
     if (drag.kind === "move") {
       const left = drag.box.left + drag.offset.x;
       const cell = cellAt(left, drag.box.top + drag.offset.y, colWidth, drag.columns, widget.w);
@@ -446,19 +476,25 @@ export class DashboardView {
       cx.notify();
       return;
     }
-    const wide = this.wideLayout();
+    const chosen = this.chosen();
+    const wide = this.cells();
     let next = drag.preview;
-    if (drag.columns < COLUMNS.wide) {
+    const exact = {};
+    if (drag.columns < chosen) {
       const widget = drag.preview.find((one) => one.id === drag.id);
-      next =
-        drag.kind === "move"
-          ? reorder(wide, drag.id, orderOf(drag.preview).indexOf(drag.id), COLUMNS.wide, FREE)
-          : applyNarrowSize(wide, drag.id, drag.narrowW, widget, limitsOf(widget), {
-              ...FREE,
-              columns: drag.columns,
-            });
+      if (drag.kind === "move") {
+        next = reorder(wide, drag.id, orderOf(drag.preview).indexOf(drag.id), chosen, FREE);
+      } else {
+        next = applyNarrowSize(wide, drag.id, drag.narrowW, widget, limitsIn(limitsOf(widget), chosen), {
+          ...FREE,
+          columns: drag.columns,
+          from: chosen,
+        });
+        // Its width at its share of the narrower row, exactly (2 of 6 is 40 of 120).
+        if (widget.w !== drag.narrowW) exact[drag.id] = Math.round((widget.w * UNITS) / drag.columns);
+      }
     }
-    this.commit(next, cx);
+    this.commit(next, cx, exact);
   }
 
   /**
@@ -488,15 +524,17 @@ export class DashboardView {
       cx.notify();
       return;
     }
-    const limits = limitsOf(widget);
+    const chosen = this.chosen();
+    const limits = limitsIn(limitsOf(widget), chosen);
     const h = fitHeight(rows, limits);
-    const layout = this.wideLayout();
+    const layout = this.cells();
     this.commit(
       wide
-        ? resize(layout, widget.id, widget.w, h, COLUMNS.wide, limits, FREE)
+        ? resize(layout, widget.id, widget.w, h, chosen, limits, FREE)
         : applyNarrowSize(layout, widget.id, widget.w, { w: widget.w, h }, limits, {
             ...FREE,
             columns: this.columns(),
+            from: chosen,
           }),
       cx,
     );
@@ -512,7 +550,7 @@ export class DashboardView {
     const shown = this.shown();
     const after = tabTarget(shown, id, false) ?? tabTarget(shown, id, true);
     const wasFocused = this.focused === id;
-    this.commit(remove(this.wideLayout(), id, COLUMNS.wide, FREE), cx);
+    this.commit(remove(this.cells(), id, this.chosen(), FREE), cx);
     if (wasFocused) {
       this.focused = null;
       if (after) this.focus(cx, after);
@@ -529,7 +567,7 @@ export class DashboardView {
    */
   tidy(cx) {
     this.confirmReset = false;
-    if (this.commit(pack(this.wideLayout(), COLUMNS.wide), cx)) this.props.onTidy?.(cx);
+    if (this.commit(pack(this.cells(), this.chosen()), cx)) this.props.onTidy?.(cx);
   }
 
   /**
@@ -588,30 +626,38 @@ export class DashboardView {
     }
     if (!isArrow(key)) return;
     cx.stop_propagation();
-    const layout = this.wideLayout();
+    const chosen = this.chosen();
+    const layout = this.cells();
     const limits = limitsOf(widget);
     if (this.isWide()) {
       this.commit(
         modifiers.shift
-          ? keyGrow(layout, id, key, COLUMNS.wide, limits, FREE)
-          : keyStep(layout, id, key, COLUMNS.wide, FREE),
+          ? keyGrow(layout, id, key, chosen, limitsIn(limits, chosen, this.minW()), FREE)
+          : keyStep(layout, id, key, chosen, FREE),
         cx,
       );
     } else if (modifiers.shift) {
       const columns = this.columns();
-      const narrowLimits = limitsIn(limits, columns, this.minW());
-      const grown = keyGrow(shown, id, key, columns, narrowLimits).find((one) => one.id === id);
-      this.commit(applyNarrowSize(layout, id, widget.w, grown, limits, { ...FREE, columns }), cx);
+      const grown = keyGrow(shown, id, key, columns, limitsIn(limits, columns, this.minW())).find(
+        (one) => one.id === id,
+      );
+      const exact = grown.w === widget.w ? {} : { [id]: Math.round((grown.w * UNITS) / columns) };
+      this.commit(
+        applyNarrowSize(layout, id, widget.w, grown, limitsIn(limits, chosen), { ...FREE, columns, from: chosen }),
+        cx,
+        exact,
+      );
     } else {
-      // Narrow only reorders: ↑ and ← make it earlier, ↓ and → later.
+      // Narrower only reorders: ↑ and ← make it earlier, ↓ and → later.
       const at = orderOf(layout).indexOf(id);
-      this.commit(reorder(layout, id, key === "up" || key === "left" ? at - 1 : at + 1, COLUMNS.wide, FREE), cx);
+      this.commit(reorder(layout, id, key === "up" || key === "left" ? at - 1 : at + 1, chosen, FREE), cx);
     }
   }
 
   /**
    * The edit bar, in the workspace row's place while editing: "Editing <title> · <subtitle>", the
-   * undo note, then Add widget, Tidy up, Reset to default (which asks first), Cancel and Done.
+   * undo note, then the dashboard's Columns (4 · 6 · 8 · 10 · 12), Add widget, Tidy up, Reset to
+   * default (which asks first), Cancel and Done.
    * Narrow, it takes two lines, says that only the order changes here, leaves out Tidy up (the
    * narrow grid is always packed) and Reset to default is "Reset". Null in view mode.
    * @param {object} props The props (see the class); the same as `render`'s.
@@ -694,10 +740,35 @@ export class DashboardView {
             ),
         ),
       );
+    // The dashboard's column count: the five it can have, the one it has lit.
+    const chosen = this.chosen();
+    const shownNow = this.columns();
+    const columnsPick = h_flex()
+      .id(`${id}-columns`)
+      .flex_none()
+      .items_center()
+      .gap(6)
+      .tooltip(
+        shownNow < chosen
+          ? `Its columns: ${shownNow} show while the tab is this narrow`
+          : "How many columns this dashboard's grid has: more lets cards be narrower",
+      )
+      .child(div().text_color(t.dim).child("Columns"))
+      .child(
+        Pills(
+          `${id}-columns-pick`,
+          COLUMN_CHOICES.map((count) => ({ value: count, label: String(count) })),
+          chosen,
+          (count, cx) => {
+            if (count !== chosen) this.props.onColumns?.(count, cx);
+          },
+        ),
+      );
     const buttons = h_flex()
       .flex_none()
       .items_center()
       .gap(8)
+      .child(columnsPick)
       .child(
         BarButton(
           `${id}-add`,
@@ -884,7 +955,7 @@ export class DashboardView {
    * @param {{ wide: boolean, columns?: number, editing?: boolean, lifted?: boolean }} options `columns`: the grid's, for the size badge.
    * @returns {object} The widget, absolutely placed.
    */
-  cell(t, id, widget, box, { wide, columns = COLUMNS.wide, editing = false, lifted = false }) {
+  cell(t, id, widget, box, { wide, columns = this.columns(), editing = false, lifted = false }) {
     const props = this.props;
     // The widget lays itself out by how wide it is on screen (its span), not its columns.
     const size = { w: spanOf(box.width), h: widget.h, wide, editing };
@@ -924,7 +995,7 @@ export class DashboardView {
           .font_semibold()
           .bg(lit ? t.accent : t.hover)
           .text_color(lit ? (t.accent_foreground ?? t.background) : t.muted)
-          // Its width as a share of the row ("6/12"), then its rows.
+          // Its width in the grid's columns ("3/10"), then its rows.
           .child(`${widget.w}/${columns}×${widget.h}`),
       )
       .when(!lifted && props.hasSettings?.(widget) !== false, (el) =>

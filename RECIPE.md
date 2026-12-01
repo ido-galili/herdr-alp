@@ -95,9 +95,11 @@ in `alp-view`, shown from the sidebar's Alp entry; it also opens as a tab with
     `autoSaveDelay` in ms, 200–60000, default 1000).
   - `dashboards`: the edited dashboard layouts, by view id (`dashboard` is the Overview) and
     then by scope (`"*"` for All repos, else the workspace's name), each a list of widgets
-    `{ id, type, preset?, name?, source?, show?, x, y, w, h }` (cells on the 12-column grid;
-    `gridColumns: 12` at the file's top says so, and a file without it has its layouts on the
-    old 4 columns, moved onto 12 as it loads, `x` and `w` times 3: migrate.js `migrateGrid`). A
+    `{ id, type, preset?, name?, source?, show?, x, y, w, h }` (`x` and `w` in 120ths of the row,
+    `y` and `h` in rows; `gridUnits: 120` at the file's top says so, and a file without it has
+    its layouts in the old 4 columns, moved as it loads, `x` and `w` times 30, or times 10 with a
+    `gridColumns: 12` an unreleased build wrote: migrate.js `migrateGrid`). Each Dashboard view
+    keeps its column count in `views` (`gridColumns`: 4, 6, 8, 10 or 12; none is 4). A
     PR list's, Issue list's, Count card's or Statistics card's `source` is a saved filter,
     `{ filter: "<id>" }` (`filters` below), or a search of its own (`{ kind: "search", query,
     where?, labelMatch? }` or `{ kind: "board", workspace?, filter }`, kept "only here"); an
@@ -291,14 +293,20 @@ in `alp-view`, shown from the sidebar's Alp entry; it also opens as a tab with
     top, "Workspace: <name> ▾", a dropdown of All repos (first) and every
     workspace, each row with a dim line saying what it covers ("repo … · board …"), and Edit
     (pencil, right-aligned; tooltip "Move, resize, add and remove this dashboard's widgets").
-    Under it the shown scope's layout (`dashboard-view.js`): widgets placed on a grid of 12
-    columns (6 when the tab is under 960px, 4 under 640px: `dashboard-drag.js` `columnsFor`),
-    rows 66px and gaps 10px. A narrower grid is worked out from the wide layout (reading order,
-    each width at its share of the narrower row rounded up, `narrowWidth`, never under the cells
-    that make it 140px wide, `minCells`, packed upward), never stored. Each widget is drawn by
+    Under it the shown scope's layout (`dashboard-view.js`): widgets placed on a grid of the
+    view's column count (`gridColumns`, 4 when it never picked, 12 for a new Dashboard),
+    rows 66px and gaps 10px. Each stored widget is drawn at the nearest whole cells of that
+    count, any two the rounding makes overlap settled apart for drawing only
+    (`dashboard-grid.js` `toCells`); a move or resize stores back only the widgets whose cells
+    changed (`fromCells`), so changing the count and back moves nothing. Where the grid is too
+    narrow for its columns to be 70px each, it shows the largest even count under it that fits,
+    never under 2 (`dashboard-drag.js` `shownColumns`): worked out from the dashboard's own
+    layout (reading order, each width at its share of the narrower row rounded up,
+    `narrowWidth`, packed upward), never stored. A card is never drawn under the cells that
+    make it 140px wide (`minCells`). Each widget is drawn by
     `widgets.js` at its span (`widget-layout.js` `spanOf`): how wide it is on screen, in quarters
     of the row at the 960px edge (223.5px each, the 924px the page's padding leaves less three
-    gaps, over 4), so 3, 6, 9 and 12 of 12 span 1 to 4 there; it lays itself out by its span,
+    gaps, over 4), so a quarter, half, three quarters and the whole row span 1 to 4 there; it lays itself out by its span,
     not its columns, which mean a different width at each tab width. Lists have a fixed height: their
     rows scroll inside and a footer says "5 more ↓". A widget whose own content scrolls (rows
     below the fold, a tile's lines past its room, a Milestone's bars) keeps the mouse wheel: an
@@ -306,8 +314,8 @@ in `alp-view`, shown from the sidebar's Alp entry; it also opens as a tab with
     (`keepWheel`); one whose content fits lets it through, so the page scrolls. Every box of a
     fixed height that holds words sets its line as tall as itself (ui.js `lined`): Herdr's line
     is about 1.6× the words' size, so 11.5px words in a 14px box lose the tails of g, p and y;
-    small words get 16px boxes. A number widget (Count, Statistics, Action) is 2 to 6 of the 12
-    columns wide and 1 to 6 rows tall (`tile-layout.js` `TILE`: padding 5, then label 16, number 22 and
+    small words get 16px boxes. A number widget (Count, Statistics, Action) is 1 column to half
+    the row wide and 1 to 6 rows tall (`tile-layout.js` `TILE`: padding 5, then label 16, number 22 and
     line 16, which fill a 66px row's inside exactly; a Count's 30px number is 36 high in place of
     the number and the line; `tileRows` says how many 16px lines fit under them: 4 at 2 rows, 8
     at 3, 20 at 6). At 1 row and span 1 the number and a line (a Count, its number alone); from
@@ -329,21 +337,23 @@ in `alp-view`, shown from the sidebar's Alp entry; it also opens as a tab with
     the grid says so ("GitHub: … Try gh auth status.").
   - **Edit mode** (Edit): the edit bar takes the workspace row's place, an `accent`-tinted
     strip: "Editing Overview · <scope>", the undo note ("Added Milestone · Undo", "Removed
-    Milestone · Undo", "Tidied up · Undo", until the next change), then "+ Add widget", Tidy up
+    Milestone · Undo", "Tidied up · Undo", until the next change), then **Columns** (pills 4 · 6
+    · 8 · 10 · 12, the view's count lit; a pick redraws at once and is saved on Done with the
+    layout, into the view's `gridColumns`), "+ Add widget", Tidy up
     (quiet; packs the draft upward once with `pack()`, closing every gap), Reset to default
     (quiet; asks first in the bar: "Put back the layout Alp ships for this dashboard?", Keep
     editing | Reset to default), Cancel and Done (`accent`). Narrow, it takes two lines: "Editing
     Overview · <scope>" and the undo note, then "Widen the tab to arrange side by side" ("Close
     the panel or widen the tab to arrange side by side" when the edit pane is what makes it
     narrow; it gives way first) and the buttons, without Tidy up and with Reset to default as "Reset"; a
-    move only reorders there, and a resize keeps its share of the row on the 12 (`applyNarrowSize`: 2 of 6
-    is 4 of 12). Wide, placement is free (`dashboard-grid.js` with `{ free: true }`):
+    move only reorders there, and a resize keeps its share of the row (`applyNarrowSize`, the width
+    stored at exactly that share: 2 of 6 is 40 of 120). Wide, placement is free (`dashboard-grid.js` with `{ free: true }`):
     a widget stays where it's dropped and gaps stay; a widget in its way is pushed down, and
     whatever that one then hits; shrinking or removing a widget leaves its room empty. Saved
     layouts show as stored. The grid
     shows dashed cell guides; each widget is dimmed and inert (a press anywhere on it starts a
-    drag after 4px), with its grip, size badge (its width as a share of the grid's columns,
-    then its rows: "6/12×3", `accent` while resizing or at a limit),
+    drag after 4px), with its grip, size badge (its width in the grid's columns, then its rows:
+    "3/10×2", `accent` while resizing or at a limit),
     gear and × at its top right, in room the widget leaves empty in edit mode (a number's label,
     number and line, and a list's header, keep clear of it), and a resize corner (◢) at its
     bottom right. A click on its title opens the rename field over it.
@@ -358,7 +368,8 @@ in `alp-view`, shown from the sidebar's Alp entry; it also opens as a tab with
     right of Alp's content, from under the header to the bottom of the tab (a top and left
     `border`, the top-left corner rounded, `background`), with its own scroll, so scrolling the
     grid doesn't move it and the other way round. Beside the grid when the tab is 960px or
-    wider; the grid takes the width left and is 12 columns only when that is 960px or more.
+    wider; the grid takes the width left, and shows fewer columns while that is too narrow for the
+    dashboard's.
     Under 960px the pane lies over the grid's right side, full height, with a shadow, and the
     grid keeps its width. The pane shows one panel at a time: a widget's settings opened while
     Add widget is open take its place, with a ← back arrow before "Widget settings" (back,
@@ -463,7 +474,7 @@ in `alp-view`, shown from the sidebar's Alp entry; it also opens as a tab with
         counts them from the milestone's issues, `issueType { name }`): its name, a 6px bar
         filled to the share closed in `typeColor`, and "6 of 10" (for No milestone, how many
         are open). Left out when the repository has no issue types.
-      The smallest size is 2 of the 12 columns by 2 rows (Progress and By status). Its issues are listed by an Issue list
+      The smallest size is 1 column by 2 rows (Progress and By status). Its issues are listed by an Issue list
       or Team in flight; Show options an older Milestone listed them by (`groupBy`, `closed`,
       `labels`, `featureTypes`, `priorities`, `holdStatus`) are ignored. Fit height takes 3 rows
       once it has issue types, for By type.

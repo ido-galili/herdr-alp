@@ -401,7 +401,7 @@ describe("the table spec in sources.js", () => {
   const search = (type, query) => ({ id: "w", type, source: { kind: "search", query } });
   const widgets = [
     search("count", "is:issue is:open type:Bug"),
-    { ...search("count", "is:issue is:open"), w: 6, h: 1 },
+    { ...search("count", "is:issue is:open"), w: 60, h: 1 },
     search("prList", "is:pr is:open review-requested:@me"),
     search("issueList", "is:issue is:open assignee:@me"),
     { ...search("statistics", "is:issue is:open type:Bug"), show: { by: { kind: "field", field: "Priority" } } },

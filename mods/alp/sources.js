@@ -100,12 +100,12 @@ export const COUNT_WIDE_DEFAULT = "oldest";
 const COUNT_ROWS = 2;
 
 /**
- * The stored width (of the 12 columns) from which a 1-row Count card is fetched with rows to
+ * The stored width (in 120ths of the row) from which a 1-row Count card is fetched with rows to
  * list beside its number: half the row, which is span 2 at the grid's 960 px edge
  * (widget-layout.js `tileBeside`). The fetch can't know the card's width on screen, so it goes by
  * its share of the row; a card that turns out narrower draws the count alone.
  */
-const COUNT_ROWS_FROM = 6;
+const COUNT_ROWS_FROM = 60;
 
 /**
  * The rows a Count card's spec asks for, by its Show's `wide` (oldest or newest first): as many

@@ -23,6 +23,7 @@ import {
   DEFAULT_STATUSES,
   guessRoles,
 } from "./defaults.js";
+import { UNITS } from "./dashboard-grid.js";
 
 /** The Overview's view id: its layouts are under `dashboards.dashboard`. */
 export const OVERVIEW = "dashboard";
@@ -30,40 +31,32 @@ export const OVERVIEW = "dashboard";
 /** The scope key of All repos. A workspace's layout is under its name. */
 export const ALL_REPOS = "*";
 
-/** How many columns the stored grid has (dashboard-grid.js `COLUMNS.wide`). */
-export const GRID_COLUMNS = 12;
-
 /**
- * How many of those columns a quarter of the row is: the sizes below are written in quarters,
- * the 4 columns the grid had before it had 12, so they read as they always have.
+ * How many 120ths of the row (dashboard-grid.js `UNITS`) a quarter of it is: the sizes below are
+ * written in quarters, the 4 columns every dashboard had before it could pick, so they read as
+ * they always have.
  */
-const QUARTER = GRID_COLUMNS / 4;
+const QUARTER = UNITS / 4;
 
 /**
- * The narrowest any widget can be made, in the 12 columns: a sixth of the row. Every type has
- * it, so the person decides when a card is too cramped (dashboard-drag.js `minCells` keeps a
- * card readable on a narrow tab).
- */
-export const MIN_WIDTH = 2;
-
-/**
- * A size as `{ w, h }` in grid cells, from one written in quarters of the row.
+ * A size as `{ w, h }`, `w` in 120ths of the row, from one written in quarters of it.
  * @param {number} w Quarters of the row.
  * @param {number} h Rows.
- * @returns {{ w: number, h: number }} The size, `w` in the 12 columns.
+ * @returns {{ w: number, h: number }} The size.
  */
 const size = (w, h) => ({ w: w * QUARTER, h });
 
 /**
- * A type's size limits. Its narrowest is `MIN_WIDTH` whatever `min` says of the width.
- * @param {[number, number]} min The smallest `[w, h]`, `w` in quarters.
+ * A type's size limits, widths in 120ths of the row. No type has a narrowest width of its own:
+ * any widget can be one column of its dashboard's count (and a card is never drawn thinner than
+ * it can be read, dashboard-drag.js `minCells`), so `min.w` is 1 and `min` gives the height.
+ * @param {[number, number]} min The smallest `[w, h]`; its `w` isn't read.
  * @param {[number, number]} max The largest `[w, h]`, `w` in quarters.
  * @param {[number, number]} fallback The size a Blank widget of the type starts at, `w` in quarters.
- * @returns {{ min: object, max: object, default: object }} The limits, each a `{ w, h }` in the
- *   12 columns.
+ * @returns {{ min: object, max: object, default: object }} The limits, each a `{ w, h }`.
  */
 const sizes = (min, max, fallback) => ({
-  min: { w: MIN_WIDTH, h: min[1] },
+  min: { w: 1, h: min[1] },
   max: size(...max),
   default: size(...fallback),
 });
@@ -645,7 +638,7 @@ function rowsOf(rows, config, ws, inline) {
  *   after the workspace's tiles (migrate.js does, for a workspace whose settings named a nightly
  *   workflow). `inline`: each widget with its preset's search itself instead of the filter, as
  *   migrate.js fills an older file's searches into them.
- * @returns {object[]} The widgets, placed on the 12-column grid; [] for a workspace name the
+ * @returns {object[]} The widgets, placed in 120ths of the row (dashboard-grid.js `UNITS`); [] for a workspace name the
  *   settings don't have.
  */
 export function defaultLayout(scope, config, { nightly = false, inline = false } = {}) {
@@ -753,7 +746,7 @@ function validSource(type, source) {
 /**
  * A stored widget as Alp draws it, or null when it can't be drawn: not an object, a type this
  * version doesn't know (normalizeDashboards keeps those in the file), or no id. Its cell and size
- * are whole numbers kept within its type's limits and the 12 columns; a name that is empty, a
+ * are whole numbers kept within its type's limits and the row (120ths); a name that is empty, a
  * source its type doesn't take (or that lacks what its kind needs) and a Show that isn't an
  * object are left out, so a widget with a bad source is a Blank one.
  * @param {unknown} raw One entry of a stored layout.
@@ -765,12 +758,12 @@ export function validateWidget(raw) {
   const { min, max } = TYPES[raw.type].sizes;
   const whole = (value, fallback) => (Number.isFinite(value) ? Math.round(value) : fallback);
   const clamp = (value, low, high) => Math.min(high, Math.max(low, value));
-  const w = clamp(whole(raw.w, min.w), min.w, Math.min(max.w, GRID_COLUMNS));
+  const w = clamp(whole(raw.w, min.w), min.w, Math.min(max.w, UNITS));
   const h = clamp(whole(raw.h, min.h), min.h, max.h);
   const widget = {
     id: raw.id,
     type: raw.type,
-    x: clamp(whole(raw.x, 0), 0, GRID_COLUMNS - w),
+    x: clamp(whole(raw.x, 0), 0, UNITS - w),
     y: Math.max(0, whole(raw.y, 0)),
     w,
     h,

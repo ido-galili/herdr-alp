@@ -311,16 +311,16 @@ describe("sourceKey and collectSpecs", () => {
     assert.equal(new Set([count, list, narrowed]).size, 3);
   });
 
-  it("asks a 1-row Count card half the row wide (6 of 12) for its first two rows, in its Show's order", () => {
+  it("asks a 1-row Count card half the row wide (60 of 120) for its first two rows, in its Show's order", () => {
     const config = settings();
     const card = (w, show) => ({ ...searchWidget("count", "is:issue label:triage"), w, h: 1, show });
-    const small = resolveSource(card(3), CORE, config);
+    const small = resolveSource(card(30), CORE, config);
     assert.equal(small.rows, undefined);
-    assert.equal(resolveSource(card(5), CORE, config).rows, undefined, "under half the row");
-    assert.deepEqual(resolveSource(card(6), CORE, config).rows, { first: 2, order: "oldest" });
-    assert.deepEqual(resolveSource(card(6, { wide: "newest" }), CORE, config).rows, { first: 2, order: "newest" });
-    assert.equal(resolveSource(card(6, { wide: "none" }), CORE, config).rows, undefined);
-    const keys = [card(3), card(6), card(6, { wide: "newest" }), card(6, { wide: "none" })].map((widget) =>
+    assert.equal(resolveSource(card(50), CORE, config).rows, undefined, "under half the row");
+    assert.deepEqual(resolveSource(card(60), CORE, config).rows, { first: 2, order: "oldest" });
+    assert.deepEqual(resolveSource(card(60, { wide: "newest" }), CORE, config).rows, { first: 2, order: "newest" });
+    assert.equal(resolveSource(card(60, { wide: "none" }), CORE, config).rows, undefined);
+    const keys = [card(30), card(60), card(60, { wide: "newest" }), card(60, { wide: "none" })].map((widget) =>
       sourceKey(resolveSource(widget, CORE, config)),
     );
     assert.equal(new Set(keys).size, 3);
@@ -798,7 +798,7 @@ describe("loadOne, through data.js with gh stubbed", () => {
         search: { issueCount: 9, nodes: [node(3, "2026-01-01T00:00:00Z"), node(5, "2026-02-01T00:00:00Z")] },
       },
     });
-    const widget = { ...searchWidget("count", "is:issue label:triage sort:created-desc"), w: 6, h: 1 };
+    const widget = { ...searchWidget("count", "is:issue label:triage sort:created-desc"), w: 60, h: 1 };
     const data = await loadOne(resolveSource(widget, CORE, settings()), settings());
     assert.equal(data.count, 9);
     assert.deepEqual(
@@ -1255,11 +1255,11 @@ describe("demoFetcher", () => {
     const { demoFetcher } = await import("../mods/alp/sources.js");
     const { demoConfig } = await import("../mods/alp/demo-data.js");
     const { config } = demoConfig();
-    const widget = { ...searchWidget("count", "is:pr is:open author:@me"), w: 6, h: 1, show: { wide: "newest" } };
+    const widget = { ...searchWidget("count", "is:pr is:open author:@me"), w: 60, h: 1, show: { wide: "newest" } };
     const data = await demoFetcher(resolveSource(widget, "*", config), config);
     assert.ok(data.rows.length > 0 && data.rows.length <= 2);
     assert.ok(data.rows.length < 2 || data.rows[0].updatedAt >= data.rows[1].updatedAt);
-    const small = await demoFetcher(resolveSource({ ...widget, w: 3 }, "*", config), config);
+    const small = await demoFetcher(resolveSource({ ...widget, w: 30 }, "*", config), config);
     assert.equal(small.rows, undefined);
   });
 });

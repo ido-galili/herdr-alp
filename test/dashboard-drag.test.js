@@ -9,18 +9,19 @@ const { readingOrder } = grid;
 const {
   GAP,
   MIN_CARD_PX,
+  MIN_COLUMN_PX,
   ROW,
   applyNarrowSize,
   cellAt,
   cellBox,
   columnWidth,
-  columnsFor,
   gridHeight,
   limitsIn,
   minCells,
   orderOf,
   rowsForHeight,
   sameCells,
+  shownColumns,
   sizeAt,
   tabTarget,
 } = drag;
@@ -163,26 +164,39 @@ describe("rowsForHeight", () => {
 });
 
 describe("limitsIn", () => {
-  /** A list's limits on the 12 columns: 2 to the whole row. */
-  const LIST12 = { min: { w: 2, h: 2 }, max: { w: 12, h: 6 } };
-  /** A Count card's: 2 to half the row. */
-  const COUNT12 = { min: { w: 2, h: 1 }, max: { w: 6, h: 6 } };
+  /** A list's limits, widths in 120ths: the whole row at most. */
+  const LIST = { min: { w: 1, h: 2 }, max: { w: 120, h: 6 } };
+  /** A Count card's: half the row at most. */
+  const COUNT = { min: { w: 1, h: 1 }, max: { w: 60, h: 6 } };
 
-  it("keeps the limits on 12 columns, and gives them their share of a narrower row", () => {
-    assert.deepEqual(limitsIn(LIST12, 12), LIST12);
-    assert.deepEqual(limitsIn(LIST12, 6), { min: { w: 1, h: 2 }, max: { w: 6, h: 6 } });
-    assert.deepEqual(limitsIn(COUNT12, 4), { min: { w: 1, h: 1 }, max: { w: 2, h: 6 } });
+  it("lets any widget be 1 column, and as wide as its share of the row, in this grid's cells", () => {
+    assert.deepEqual(limitsIn(LIST, 12), { min: { w: 1, h: 2 }, max: { w: 12, h: 6 } });
+    assert.deepEqual(limitsIn(LIST, 10), { min: { w: 1, h: 2 }, max: { w: 10, h: 6 } });
+    assert.deepEqual(limitsIn(COUNT, 10), { min: { w: 1, h: 1 }, max: { w: 5, h: 6 } });
+    assert.deepEqual(limitsIn(COUNT, 4), { min: { w: 1, h: 1 }, max: { w: 2, h: 6 } });
   });
 
   it("never lets a card under the cells it needs to be read", () => {
-    assert.equal(limitsIn(LIST12, 4, 2).min.w, 2);
-    assert.equal(limitsIn(COUNT12, 4, 3).max.w, 3, "the largest is never under the smallest");
+    assert.equal(limitsIn(LIST, 4, 2).min.w, 2);
+    assert.equal(limitsIn(COUNT, 4, 3).max.w, 3, "the largest is never under the smallest");
+    assert.equal(limitsIn(COUNT, 4, 9).min.w, 4, "never over the row");
   });
 });
 
-describe("columnsFor and minCells", () => {
-  it("shows 12 columns from 960 px, 6 from 640, else 4", () => {
-    assert.deepEqual([1400, 960, 959, 640, 639, 300].map(columnsFor), [12, 12, 6, 6, 4, 4]);
+describe("shownColumns and minCells", () => {
+  it("shows the dashboard's columns while each is at least MIN_COLUMN_PX, else the largest even count that is", () => {
+    assert.equal(MIN_COLUMN_PX, 70);
+    // 12 columns need about 950 px; 10 about 790; 8 about 630; 6 about 470; 4 about 310.
+    assert.equal(shownColumns(12, 1400), 12);
+    assert.equal(shownColumns(12, 924), 10);
+    assert.equal(shownColumns(12, 700), 8);
+    assert.equal(shownColumns(12, 500), 6);
+    assert.equal(shownColumns(12, 320), 4);
+    assert.equal(shownColumns(12, 200), 2, "never under 2");
+    assert.equal(shownColumns(4, 924), 4, "never more than the dashboard's");
+    assert.equal(shownColumns(10, 924), 10);
+    assert.equal(shownColumns(4, 200), 2);
+    assert.equal(shownColumns(8, 0), 8, "a grid not measured yet shows the dashboard's");
   });
 
   it("gives a card the cells that make it at least MIN_CARD_PX wide", () => {
@@ -335,12 +349,12 @@ describe("flow", () => {
 });
 
 describe("applyNarrowSize", () => {
-  /** All repos on the 12 columns. */
+  /** All repos on 12 columns, in cells. */
   const WIDE12 = ALL_REPOS.map((one) => ({ ...one, x: one.x * 3, w: one.w * 3 }));
-  const LIST12 = { min: { w: 2, h: 2 }, max: { w: 12, h: 6 } };
+  const LIST12 = { min: { w: 1, h: 2 }, max: { w: 12, h: 6 } };
 
   it("keeps the wide width when only the height changed", () => {
-    const next = applyNarrowSize(WIDE12, "repos", 6, { w: 6, h: 5 }, LIST12, { columns: 6 });
+    const next = applyNarrowSize(WIDE12, "repos", 6, { w: 6, h: 5 }, LIST12, { columns: 6, from: 12 });
     const repos = next.find((w) => w.id === "repos");
     assert.equal(repos.w, 12);
     assert.equal(repos.h, 5);
@@ -348,10 +362,15 @@ describe("applyNarrowSize", () => {
 
   it("writes a width changed on a narrow tab back at its share of the 12", () => {
     // A list filling the row on 6 columns, made a third of it: 4 of 12.
-    const third = applyNarrowSize(WIDE12, "repos", 6, { w: 2, h: 3 }, LIST12, { columns: 6, free: true });
+    const third = applyNarrowSize(WIDE12, "repos", 6, { w: 2, h: 3 }, LIST12, { columns: 6, free: true, from: 12 });
     assert.equal(third.find((w) => w.id === "repos").w, 4);
     // On 4 columns, a quarter: 3 of 12.
-    const quarter = applyNarrowSize(WIDE12, "repos", 4, { w: 1, h: 3 }, LIST12, { columns: 4, free: true });
+    const quarter = applyNarrowSize(WIDE12, "repos", 4, { w: 1, h: 3 }, LIST12, { columns: 4, free: true, from: 12 });
+    // On a 10-column dashboard shown on 4, a quarter of the row is 2.5 of its cells: 3.
+    const ten = ALL_REPOS.map((one) => ({ ...one, x: Math.round(one.x * 2.5), w: Math.round(one.w * 2.5) }));
+    const LIST10 = { min: { w: 1, h: 2 }, max: { w: 10, h: 6 } };
+    const tenth = applyNarrowSize(ten, "repos", 4, { w: 1, h: 3 }, LIST10, { columns: 4, free: true, from: 10 });
+    assert.equal(tenth.find((w) => w.id === "repos").w, 3);
     assert.equal(quarter.find((w) => w.id === "repos").w, 3);
   });
 });

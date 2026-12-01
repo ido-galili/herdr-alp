@@ -14,8 +14,10 @@
 //   dashboards  the edited dashboard layouts, by view id and then by scope ("*" for All repos,
 //               else a workspace's name). A layout that isn't there is the default one
 //               (widget-schema.js draws those).
-//   gridColumns 12: the columns the layouts are in. A file without it has them in 4, and they
-//               move onto 12 as it loads (migrate.js `migrateGrid`).
+//   gridUnits   120: the layouts' `x` and `w` are in 120ths of the row. A file without it has
+//               them in 4 columns, and they move into 120ths as it loads (migrate.js
+//               `migrateGrid`). Each Dashboard view picks its own column count (`gridColumns`
+//               on the view, views.js).
 //   views       the Alp tab's views, in order (views.js). Without the key Alp shows the three
 //               starting views, and nothing writes them until a view is changed.
 //   filters     the filter library as you changed it (filters.js): your own filters, and Alp's
@@ -210,7 +212,7 @@ const shapedOf = (raw) => (raw.repo || raw.project ? upgradeOneRepo(raw) : raw);
  */
 function settingsToJSON() {
   const { toJSON: _toJSON, viewsSaved, views, filtersSaved, filters, ...rest } = this;
-  // The layouts are on 12 columns once read (migrate.js `migrateGrid`): written with the mark.
+  // The layouts are in 120ths once read (migrate.js `migrateGrid`): written with the mark.
   const out = markGrid(viewsSaved ? { ...rest, views } : { ...rest });
   return filtersSaved || (Array.isArray(filters) && filters.length) ? { ...out, filters } : out;
 }
@@ -351,7 +353,7 @@ export function normalizeDashboards(raw) {
  * @returns {object} A new object to write; `raw` is not changed.
  */
 export function withDashboardLayout(raw, viewId, scopeKey, widgets) {
-  // A file still on 4 columns moves its other layouts onto 12 first, as the one written is.
+  // A file still on 4 columns moves its other layouts into 120ths first, as the one written is.
   const next = copy(migrateGrid(raw ?? {}).raw);
   const dashboards = plain(next.dashboards) ? next.dashboards : {};
   const view = plain(dashboards[viewId]) ? dashboards[viewId] : {};

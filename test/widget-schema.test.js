@@ -24,7 +24,6 @@ const { sourceOf } = await import("../mods/alp/filters.js");
 await import("../mods/alp/config.js");
 const {
   ALL_REPOS,
-  MIN_WIDTH,
   OVERVIEW,
   PRESETS,
   TYPES,
@@ -76,7 +75,7 @@ function rows(layout) {
 }
 
 /**
- * Checks a layout follows the grid: within 12 columns, within each type's limits, nothing
+ * Checks a layout follows the grid: within the row (120ths), within each type's limits, nothing
  * overlapping, and every widget packed up (on row 0, or with a widget right above it).
  * @param {object[]} layout The widgets.
  * @returns {void}
@@ -86,7 +85,7 @@ function assertGrid(layout) {
   const covers = (a, x, y) => x >= a.x && x < a.x + a.w && y >= a.y && y < a.y + a.h;
   for (const widget of layout) {
     const { min, max } = TYPES[widget.type].sizes;
-    assert.ok(widget.x + widget.w <= 12, `${widget.id} fits in 12 columns`);
+    assert.ok(widget.x + widget.w <= 120, `${widget.id} fits in the row`);
     assert.ok(widget.w >= min.w && widget.w <= max.w && widget.h >= min.h && widget.h <= max.h, `${widget.id} size`);
     for (const other of layout) {
       if (other === widget) continue;
@@ -132,17 +131,16 @@ test("TYPES describes the eight WIDGET_TYPES, with their size limits", () => {
     const { min, max } = TYPES[type].sizes;
     return `${min.w}x${min.h}-${max.w}x${max.h}`;
   };
-  // On the 12 columns every type can be made as narrow as a sixth of the row (MIN_WIDTH); the
-  // number types grow as tall as a list, and up to half the row.
-  for (const type of ["count", "statistics", "action"]) assert.equal(limits(type), "2x1-6x6");
-  for (const type of ["prList", "issueList", "repoList", "milestone"]) assert.equal(limits(type), "2x2-12x6");
-  assert.equal(limits("today"), "2x2-12x4");
-  for (const type of WIDGET_TYPES) assert.equal(TYPES[type].sizes.min.w, MIN_WIDTH, type);
-  assert.equal(MIN_WIDTH, 2);
-  // The sizes a new widget starts at are today's, on the 12 columns.
-  assert.deepEqual(TYPES.today.sizes.default, { w: 12, h: 2 });
-  assert.deepEqual(TYPES.prList.sizes.default, { w: 6, h: 3 });
-  assert.deepEqual(TYPES.count.sizes.default, { w: 3, h: 1 });
+  // Widths are in 120ths of the row. No type has a narrowest width of its own (a widget can be
+  // one column of its dashboard's count); the number types grow as tall as a list, and up to
+  // half the row.
+  for (const type of ["count", "statistics", "action"]) assert.equal(limits(type), "1x1-60x6");
+  for (const type of ["prList", "issueList", "repoList", "milestone"]) assert.equal(limits(type), "1x2-120x6");
+  assert.equal(limits("today"), "1x2-120x4");
+  // The sizes a new widget starts at are today's, in 120ths.
+  assert.deepEqual(TYPES.today.sizes.default, { w: 120, h: 2 });
+  assert.deepEqual(TYPES.prList.sizes.default, { w: 60, h: 3 });
+  assert.deepEqual(TYPES.count.sizes.default, { w: 30, h: 1 });
 });
 
 test("every preset is of a known type, takes its type's source, and fits its type's sizes", () => {
@@ -172,12 +170,12 @@ test("All repos: the default layout is today's Overview", () => {
   assert.deepEqual(rows(layout), DRAWN.all);
   const at = Object.fromEntries(layout.map((w) => [w.id, [w.x, w.y, w.w, w.h]]));
   assert.deepEqual(at, {
-    redBranches: [0, 0, 6, 1],
-    yourFailingPrs: [6, 0, 6, 1],
-    reviews: [0, 1, 12, 3],
-    myPrs: [0, 4, 6, 3],
-    mine: [6, 4, 6, 5],
-    repos: [0, 9, 12, 3],
+    redBranches: [0, 0, 60, 1],
+    yourFailingPrs: [60, 0, 60, 1],
+    reviews: [0, 1, 120, 3],
+    myPrs: [0, 4, 60, 3],
+    mine: [60, 4, 60, 5],
+    repos: [0, 9, 120, 3],
   });
   // Your lists are on Alp's filters, which follow the view: every repo in scope here. With
   // `inline` (migrate.js) they carry the preset's search, Where and all.
@@ -200,15 +198,15 @@ test("a workspace with a repository, a board and a nightly: its tiles, then the 
   assert.deepEqual(rows(layout), DRAWN.repoWithNightly);
   const at = Object.fromEntries(layout.map((w) => [w.id, [w.x, w.y, w.w, w.h]]));
   assert.deepEqual(at, {
-    openBugs: [0, 0, 3, 1],
-    triage: [3, 0, 3, 1],
-    customer: [6, 0, 3, 1],
-    nightly: [9, 0, 3, 1],
-    milestone: [0, 1, 6, 3],
-    reviews: [6, 1, 6, 3],
-    inFlight: [0, 4, 12, 4],
-    myPrs: [0, 8, 6, 3],
-    mine: [6, 8, 6, 5],
+    openBugs: [0, 0, 30, 1],
+    triage: [30, 0, 30, 1],
+    customer: [60, 0, 30, 1],
+    nightly: [90, 0, 30, 1],
+    milestone: [0, 1, 60, 3],
+    reviews: [60, 1, 60, 3],
+    inFlight: [0, 4, 120, 4],
+    myPrs: [0, 8, 60, 3],
+    mine: [60, 8, 60, 5],
   });
   // Your lists are on Alp's filters; inline, they are narrowed to the workspace, as narrowAccount does.
   for (const id of ["reviews", "myPrs", "mine"])
@@ -239,10 +237,10 @@ test("a board-only workspace: your lists and Team in flight, no tiles and no Mil
   assert.deepEqual(
     layout.map((w) => [w.id, w.w]),
     [
-      ["reviews", 12],
-      ["inFlight", 12],
-      ["myPrs", 6],
-      ["mine", 6],
+      ["reviews", 120],
+      ["inFlight", 120],
+      ["myPrs", 60],
+      ["mine", 60],
     ],
   );
 });
@@ -329,17 +327,17 @@ test("validateWidget keeps what a widget needs and leaves out what it can't use"
     name: "  Escalations ",
     source: { kind: "search", query: "is:issue", where: { workspace: "Herdr core" } },
     show: { redAbove: 0 },
-    x: 3,
+    x: 30,
     y: 2,
-    w: 6,
+    w: 60,
     h: 1,
   };
   assert.deepEqual(validateWidget(full), { ...full, name: "Escalations" });
-  // Sizes stay within the type's limits and the 12 columns.
-  assert.deepEqual(pick(validateWidget({ id: "a", type: "count", x: 9, y: 0, w: 9, h: 2 })), [6, 0, 6, 2]);
-  assert.deepEqual(pick(validateWidget({ id: "a", type: "count", x: 0, y: 0, w: 1, h: 9 })), [0, 0, 2, 6]);
-  assert.deepEqual(pick(validateWidget({ id: "a", type: "prList", x: 0, y: 0, w: 2, h: 9 })), [0, 0, 2, 6]);
-  assert.deepEqual(pick(validateWidget({ id: "a", type: "prList", x: -1, y: -3, w: 6.4, h: 3 })), [0, 0, 6, 3]);
+  // Sizes stay within the type's limits and the row (120ths).
+  assert.deepEqual(pick(validateWidget({ id: "a", type: "count", x: 90, y: 0, w: 90, h: 2 })), [60, 0, 60, 2]);
+  assert.deepEqual(pick(validateWidget({ id: "a", type: "count", x: 0, y: 0, w: 1, h: 9 })), [0, 0, 1, 6]);
+  assert.deepEqual(pick(validateWidget({ id: "a", type: "prList", x: 0, y: 0, w: 0, h: 9 })), [0, 0, 1, 6]);
+  assert.deepEqual(pick(validateWidget({ id: "a", type: "prList", x: -1, y: -3, w: 60.4, h: 3 })), [0, 0, 60, 3]);
   // A source the type doesn't take, or one missing what its kind needs, leaves a Blank widget.
   const blank = (source) => validateWidget({ id: "a", type: "prList", x: 0, y: 0, w: 2, h: 3, source });
   assert.equal(blank({ kind: "workflow", workflow: "x.yml" }).source, undefined);
@@ -353,8 +351,8 @@ test("validateWidget keeps what a widget needs and leaves out what it can't use"
     where: "all",
   });
   // An empty name and a Show that isn't an object are left out.
-  const plainWidget = validateWidget({ id: "a", type: "today", x: 0, y: 0, w: 12, h: 2, name: " ", show: [1] });
-  assert.deepEqual(plainWidget, { id: "a", type: "today", x: 0, y: 0, w: 12, h: 2 });
+  const plainWidget = validateWidget({ id: "a", type: "today", x: 0, y: 0, w: 120, h: 2, name: " ", show: [1] });
+  assert.deepEqual(plainWidget, { id: "a", type: "today", x: 0, y: 0, w: 120, h: 2 });
 });
 
 /**
@@ -406,10 +404,10 @@ test("a Count card has no line under its number, and a Milestone no list options
     assert.equal("line" in presetWidget(id, { workspaces: [] }, null).show, false, id);
   }
   assert.deepEqual(TYPES.milestone.showDefaults, {});
-  assert.deepEqual(TYPES.milestone.sizes.min, { w: 2, h: 2 });
-  assert.deepEqual(TYPES.milestone.sizes.default, { w: 6, h: 3 });
-  // A stored 2-wide Milestone (a sixth of the row) stays 2 wide.
-  assert.equal(validateWidget({ id: "m", type: "milestone", x: 10, y: 0, w: 2, h: 2 }).w, 2);
+  assert.deepEqual(TYPES.milestone.sizes.min, { w: 1, h: 2 });
+  assert.deepEqual(TYPES.milestone.sizes.default, { w: 60, h: 3 });
+  // A stored Milestone a tenth of the row wide stays so.
+  assert.equal(validateWidget({ id: "m", type: "milestone", x: 108, y: 0, w: 12, h: 2 }).w, 12);
 });
 
 test("newWidgetId is short and new to the layout", () => {
@@ -457,11 +455,11 @@ test("normalizeDashboards keeps the shape and unknown widgets, and drops what is
 
 test("normalizeConfig: dashboards default to {} and are carried, in either file shape", () => {
   assert.deepEqual(normalizeConfig({}).dashboards, {});
-  const layout = [{ id: "a1", type: "repoList", x: 0, y: 0, w: 12, h: 3 }];
-  assert.deepEqual(normalizeConfig({ gridColumns: 12, dashboards: { dashboard: { "*": layout } } }).dashboards, {
+  const layout = [{ id: "a1", type: "repoList", x: 0, y: 0, w: 120, h: 3 }];
+  assert.deepEqual(normalizeConfig({ gridUnits: 120, dashboards: { dashboard: { "*": layout } } }).dashboards, {
     dashboard: { "*": layout },
   });
-  // A file from before the 12 columns has its layouts in 4: they move onto 12.
+  // A file from before 120ths has its layouts in 4 columns: they move into 120ths.
   const old = [{ id: "a1", type: "repoList", x: 0, y: 0, w: 4, h: 3 }];
   const oneRepo = normalizeConfig({ repo: "acme/one", dashboards: { dashboard: { one: old } } });
   assert.deepEqual(oneRepo.dashboards, { dashboard: { one: layout } });
@@ -492,11 +490,11 @@ test("withDashboardLayout writes a layout that layoutFor reads back, and null go
     source: { kind: "focus" },
     x: 0,
     y: 13,
-    w: 12,
+    w: 120,
     h: 2,
   });
   const written = withDashboardLayout(raw, OVERVIEW, "Full", edited);
-  assert.equal(written.gridColumns, 12, "a file with a layout says it is on 12 columns");
+  assert.equal(written.gridUnits, 120, "a file with a layout says its widths are in 120ths");
   assert.equal(raw.dashboards, undefined, "raw is not changed");
   assert.equal(written.$schema, "x");
   assert.deepEqual(written.account, raw.account);
@@ -519,20 +517,20 @@ test("withDashboardLayout writes a layout that layoutFor reads back, and null go
 });
 
 test("a widget of an unknown type survives a save, and layoutFor leaves it out", () => {
-  const unknown = { id: "z1", type: "chart", x: 6, y: 0, w: 6, h: 2, settings: { series: ["a"] } };
-  const known = { id: "a1", type: "count", preset: "triage", x: 0, y: 0, w: 3, h: 1 };
-  const raw = { gridColumns: 12, dashboards: { dashboard: { "*": [known, unknown] } } };
+  const unknown = { id: "z1", type: "chart", x: 60, y: 0, w: 60, h: 2, settings: { series: ["a"] } };
+  const known = { id: "a1", type: "count", preset: "triage", x: 0, y: 0, w: 30, h: 1 };
+  const raw = { gridUnits: 120, dashboards: { dashboard: { "*": [known, unknown] } } };
   const config = normalizeConfig(raw);
   const shown = layoutFor(config, OVERVIEW, ALL_REPOS);
   assert.deepEqual(shown, [known]);
-  const moved = shown.map((w) => ({ ...w, x: 3 }));
+  const moved = shown.map((w) => ({ ...w, x: 30 }));
   const saved = withDashboardLayout(raw, OVERVIEW, ALL_REPOS, moved);
-  assert.deepEqual(saved.dashboards.dashboard["*"], [{ ...known, x: 3 }, unknown]);
-  assert.deepEqual(normalizeConfig(saved).dashboards.dashboard["*"], [{ ...known, x: 3 }, unknown]);
+  assert.deepEqual(saved.dashboards.dashboard["*"], [{ ...known, x: 30 }, unknown]);
+  assert.deepEqual(normalizeConfig(saved).dashboards.dashboard["*"], [{ ...known, x: 30 }, unknown]);
 });
 
 test("layoutFor shows one Today, and another view without a layout is empty", () => {
-  const today = (id) => ({ id, type: "today", x: 0, y: 0, w: 12, h: 2 });
+  const today = (id) => ({ id, type: "today", x: 0, y: 0, w: 120, h: 2 });
   const config = normalizeConfig({ dashboards: { dashboard: { "*": [today("t1"), { ...today("t2"), y: 2 }] } } });
   assert.deepEqual(
     layoutFor(config, OVERVIEW, ALL_REPOS).map((w) => w.id),
@@ -563,7 +561,7 @@ test("each type starts on its default filter, or a source of its own", () => {
     show: { by: { kind: "status" }, chart: "stacked" },
     x: 0,
     y: 0,
-    w: 3,
+    w: 30,
     h: 1,
   });
   assert.deepEqual(typeWidget("milestone").source, { kind: "milestone" });

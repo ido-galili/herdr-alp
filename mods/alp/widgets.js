@@ -4,7 +4,7 @@
 //   renderWidget(widget, { w, h, wide, editing, result, missing, ctx })
 //
 // `w` is the widget's span (widget-layout.js `spanOf`): how wide it is on screen, in quarters of
-// the row at the grid's 960 px edge, not the columns it takes on the 12-column grid. The sizes
+// the row at the grid's 960 px edge, not the columns it takes on its dashboard's grid. The sizes
 // below ("1×1", "2×1", "at 4 columns") are spans by rows, so a widget lays out by its width.
 //
 // A number widget (Count card, Statistics card, Action process) is a tile: its label, the number
@@ -171,6 +171,14 @@ function seeAll(count) {
  */
 
 /**
+ * A widget's span from its stored width alone (in 120ths of the row), for a caller that gives no
+ * span: its quarters of the row, which is its span at the grid's 960 px edge.
+ * @param {{ w?: number }} widget The widget.
+ * @returns {number} The span, from 1.
+ */
+const storedSpan = (widget) => Math.max(1, Math.round((Number(widget?.w) || 30) / 30));
+
+/**
  * The options every render function takes, filled in: the size from the widget when left out.
  * @param {object} widget The widget.
  * @param {object} [options] `{ w, h, wide, editing, result, missing, ctx }`.
@@ -180,7 +188,7 @@ function seeAll(count) {
 function filled(widget, options = {}) {
   const ctx = options.ctx ?? {};
   return {
-    w: options.w ?? widget.w ?? 1,
+    w: options.w ?? storedSpan(widget),
     h: options.h ?? widget.h ?? 1,
     wide: options.wide ?? true,
     editing: Boolean(options.editing),
@@ -238,11 +246,11 @@ export function layoutContext(widget, ctx = {}) {
  * double-click "fit height" (pass it to dashboard-grid.js `fitHeight`).
  * @param {object} widget The widget.
  * @param {{ data?: any, error?: string } | undefined} result Its source's result.
- * @param {number} [w] Columns; the widget's own by default.
+ * @param {number} [w] Its span (widget-layout.js `spanOf`); from its stored width by default.
  * @param {WidgetContext} [ctx] The context the widget is drawn with.
  * @returns {number} Grid rows, at least its type's smallest height.
  */
-export function contentRows(widget, result, w = widget.w, ctx = {}) {
+export function contentRows(widget, result, w = storedSpan(widget), ctx = {}) {
   return layoutContentRows(widget, result, w, layoutContext(widget, ctx));
 }
 
