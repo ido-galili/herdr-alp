@@ -20,7 +20,7 @@ What's inside:
 | `mods/alp-usage-limits/` | sidebar block: session (5h) and weekly (7d) usage, with time to reset |
 | `mods/alp-pane-agent/` | pane header: icon, name, folder, model/effort/context chips, worktree, branch, status, split/zoom/close |
 | `mods/alp-files/` | Files: Basecamp's file tree, and the editor a file opens in, as a pane beside the terminals: `ctrl-s` saves, edits survive switching files, and a file another program changed asks before it's overwritten (Herdr's `files`, cloned) |
-| `mods/alp-chrome/` | sidebar brand row and footer: Herdr's `workspace-chrome`, with a 60px rail whose unfold button sits at the top |
+| `mods/alp-chrome/` | sidebar brand row, the Alp entry under it (Alp in place of the terminals, and back) and the footer: Herdr's `workspace-chrome`, with a 60px rail whose unfold button sits at the top |
 | `mods/alp-spaces/` | sidebar spaces list: Herdr's `spaces`, with each space's avatar on the folded rail |
 | `mods/alp-agents/` | sidebar agents list: grouped or priority views, sub-agents under their parent, each Space shown by its avatar |
 | `mods/alp/` | Alp, a team lead's start-of-day tab, in views you can add, rename, reorder and delete, each a Dashboard, a Board, a Table or Herds: an Overview of all your repos or one workspace, a dashboard of widgets you can move, resize, add and remove (bugs by priority, triage, customer issues, nightly, Waiting for your review, Your open PRs, Your issues, milestone, team in flight, Today, repositories), a Board, Herds (sessions and their agents), plain tables of issues and PRs, and Settings |
@@ -28,7 +28,7 @@ What's inside:
 | `mods/alp-daypack/` | Today: Basecamp's tab with the Today list (the issues and PRs you Pin to Today in Alp, and the todos you type there), grouped or filtered by repo |
 | `mods/alp-runs/` | Runs: Basecamp's Run tab (the runs in Alp's config, `.herdr/alp.json` and your own, each with a play button, and an import from VS Code) and the bottom panel with each run's output and the Runs list |
 | `mods/alp-status/` | the status bar: Herdr's, with a Runs button that shows or hides the bottom panel |
-| `mods/alp-tabs/` | the tab bar: an Alp tab pinned before the space's tabs, then the tabs, +, and the Basecamp button |
+| `mods/alp-tabs/` | the tab bar: the space's tabs, +, and the Basecamp button; it goes away with the terminals while Alp shows |
 | `plugins/alp/` | Claude Code plugin that writes the status files the mods read |
 | `schema/alp.schema.json` | the JSON schema for Alp's config files |
 | `RECIPE.md` | the brief to rebuild it from scratch (herdr.dev format) |
@@ -93,9 +93,12 @@ Restart running Claude sessions after installing or changing the plugin.
 ## Alp
 
 In an alp cooperative, the senn works the herd. The `alp` mod is the team lead's view of the
-whole alp; it shows as **Alp**. Its tab is pinned first in the tab bar, before the space's tabs,
-and belongs to no space. Click it and Alp takes the whole work area in place of the terminals.
-Click it again, pick a tab, open one or switch spaces to get the terminals back. It can also open as a tab of its own in a space:
+whole alp; it shows as **Alp**. Its entry sits at the top of the sidebar, under the brand row (on
+the folded rail, its icon alone), and belongs to no space. Click it and Alp takes the whole work
+column in place of the terminals and their tab bar; the entry stays lit while it shows, and Alp's
+header row drags the window. Click it again (its tooltip names the terminal) to go back to the
+terminal you were in, in its tab and space, or pick a space or a tab to get the terminals back
+there. It can also open as a tab of its own in a space:
 
 ```sh
 herdr-app do tab.new '{"mod":"alp","name":"Alp"}'
@@ -334,10 +337,6 @@ the Overview starts on all your repositories, with a card that offers to add a w
   flight) waits for it, so it is fetched once. Switching workspace draws at once from the cache. Adding
   a widget, or saving one widget's filter or settings, fetches only that widget; Done fetches
   nothing.
-- **Back to terminal:** the header ends in "Back to terminal" whenever there is a terminal to go
-  back to: shown in place of the terminals (the Alp layout's pinned tab), or as a tab in a space.
-  It goes back to the terminal you were in before Alp, in its tab and space, with the keyboard
-  in it (the tab bar keeps which one; its tooltip names it).
 - **Today** lives in Basecamp's Today tab (the `alp-daypack` mod), its open count on the tab: the
   rows you Pin to Today here and the todos you type there ("Add a todo and press Enter"),
   carried over the next day. A key says what the Claude mark and the pin do ("set it in

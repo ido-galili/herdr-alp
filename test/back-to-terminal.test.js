@@ -1,5 +1,5 @@
-// Tests for mods/alp/back-to-terminal.js: when Alp's header offers "Back to terminal", which
-// terminal it names, and the commands that show it again. Run with `node --test test/`.
+// Tests for mods/alp-chrome/back-to-terminal.js: when Alp shows in place of the terminals, which
+// terminal the sidebar's Alp entry goes back to, and the commands that show it again. Run with `node --test test/`.
 
 import assert from "node:assert/strict";
 import { test } from "node:test";
@@ -10,8 +10,9 @@ import {
   backCommands,
   backTarget,
   findNode,
+  noteTerminal,
   pinnedShown,
-} from "../mods/alp/back-to-terminal.js";
+} from "../mods/alp-chrome/back-to-terminal.js";
 
 /** Two spaces: api with a shell and a Claude tab, web with one tab. */
 const SPACES = [
@@ -51,7 +52,7 @@ test("finds a layout node by id, and tells when Alp is pinned in place of the te
   assert.equal(pinnedShown(null), false);
 });
 
-test("goes back to the terminal kept, in the tab and space it is in now, named for its tooltip", () => {
+test("goes back to the terminal noted, in the tab and space it is in now, named for its tooltip", () => {
   const kept = { space: "s1", tab: "t2", pane: "p2", terminal: "term2" };
   assert.deepEqual(backTarget(kept, PANES, SPACES), {
     space: "s1",
@@ -71,7 +72,7 @@ test("goes back to the terminal kept, in the tab and space it is in now, named f
   });
 });
 
-test("has no terminal to go back to when none is kept, its pane is gone, or it is Alp's own", () => {
+test("has no terminal to go back to when none is noted, its pane is gone, or it is Alp's own", () => {
   assert.equal(backTarget(undefined, PANES, SPACES), null);
   assert.equal(backTarget({ space: "s1" }, PANES, SPACES), null);
   assert.equal(backTarget({ pane: "gone" }, PANES, SPACES), null);
@@ -79,7 +80,7 @@ test("has no terminal to go back to when none is kept, its pane is gone, or it i
   assert.equal(backTarget({ pane: "p1" }, PANES, SPACES, "p1"), null, "Alp's own pane");
 });
 
-test("shows the terminals again, then the kept terminal's space, tab and pane", () => {
+test("shows the terminals again, then the noted terminal's space, tab and pane", () => {
   const target = { space: "s2", tab: "t3", pane: "p1" };
   assert.deepEqual(backCommands(target, { pinned: true, shownSpace: "s1" }), [
     ["layout.select", { stack: WORK_STACK, child: WORK_BODY }],
@@ -92,7 +93,15 @@ test("shows the terminals again, then the kept terminal's space, tab and pane", 
     ["tab.select", { id: "t3" }],
     ["pane.focus", { pane: "p1" }],
   ]);
-  // Pinned with no terminal kept: the terminals as they were, as the button always did.
+  // Pinned with no terminal noted: the terminals as they were.
   assert.deepEqual(backCommands(null, { pinned: true }), [["layout.select", { stack: WORK_STACK, child: WORK_BODY }]]);
   assert.deepEqual(backCommands(null, { pinned: false }), []);
+});
+
+test("notes a terminal in a pane, and keeps the last one for a mod pane or a terminal block", () => {
+  const focus = { space: "s1", tab: "t1", pane: "p1", terminal: "term1", cwd: "/x", agent: null };
+  assert.deepEqual(noteTerminal(focus), { space: "s1", tab: "t1", pane: "p1", terminal: "term1" });
+  assert.equal(noteTerminal({ space: "s2", tab: "t3", pane: "p3", terminal: null }), null, "an Alp tab");
+  assert.equal(noteTerminal({ space: "s1", tab: "t1", pane: null, terminal: "term9" }), null, "a terminal block");
+  assert.equal(noteTerminal(null), null);
 });

@@ -23,6 +23,19 @@
           "window_drag": true
         },
         {
+          "id": "alp-entry",
+          "type": "block",
+          "content": {
+            "mod": "alp-chrome",
+            "props": {
+              "alp": true
+            }
+          },
+          "size": {
+            "px": 40
+          }
+        },
+        {
           "id": "sidebar-lists",
           "type": "column",
           "children": [
@@ -87,63 +100,73 @@
       "type": "column",
       "children": [
         {
-          "id": "tabs",
-          "type": "block",
-          "content": {
-            "mod": "alp-tabs"
-          },
-          "size": {
-            "px": 42
-          },
-          "window_drag": true
-        },
-        {
           "id": "work-stack",
           "type": "stack",
           "children": [
             {
               "id": "work-body",
-              "type": "row",
+              "type": "column",
               "children": [
                 {
-                  "id": "main",
+                  "id": "tabs",
                   "type": "block",
                   "content": {
-                    "tab": "active",
-                    "pane": {
-                      "header": {
-                        "content": {
-                          "mod": "alp-pane-agent"
-                        },
-                        "reveal": "always",
-                        "height": 30,
-                        "position": "top"
-                      },
-                      "background": "background",
-                      "border": {
-                        "width": 1,
-                        "color": "border"
-                      },
-                      "focus": {
-                        "width": 1,
-                        "color": "accent"
-                      },
-                      "radius": 10,
-                      "gap": 8,
-                      "lone": true
+                    "mod": "alp-tabs"
+                  },
+                  "size": {
+                    "px": 42
+                  },
+                  "window_drag": true
+                },
+                {
+                  "id": "work-panes",
+                  "type": "row",
+                  "children": [
+                    {
+                      "id": "main",
+                      "type": "block",
+                      "content": {
+                        "tab": "active",
+                        "pane": {
+                          "header": {
+                            "content": {
+                              "mod": "alp-pane-agent"
+                            },
+                            "reveal": "always",
+                            "height": 30,
+                            "position": "top"
+                          },
+                          "background": "background",
+                          "border": {
+                            "width": 1,
+                            "color": "border"
+                          },
+                          "focus": {
+                            "width": 1,
+                            "color": "accent"
+                          },
+                          "radius": 10,
+                          "gap": 8,
+                          "lone": true
+                        }
+                      }
                     }
-                  }
+                  ],
+                  "padding": 8,
+                  "gap": 8
                 }
-              ],
-              "padding": 8,
-              "gap": 8
+              ]
             },
             {
               "id": "alp-view",
               "type": "block",
               "content": {
-                "mod": "alp"
-              }
+                "mod": "alp",
+                "props": {
+                  "windowDrag": true
+                }
+              },
+              "window_drag": true
             }
           ],
           "active": "work-body"

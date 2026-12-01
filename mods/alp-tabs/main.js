@@ -21,25 +21,22 @@ import {
   terminals,
 } from "herdr";
 
-// Alp's tab bar: Herdr's `tabs` (0.1.16) with the Alp tab and two button groups added.
-// The Alp tab comes first, pinned before the space's tabs: it belongs to no space. A click swaps
-// the `work-stack` to the `alp-view` block, so only Alp shows; a space tab, a new
-// tab, another space, or the Alp tab again swaps back to the terminals. After + and a line, one
+// Alp's tab bar: Herdr's `tabs` (0.1.16) with two button groups added. In the Alp layout it sits
+// with the terminals in the `work-stack`'s `work-body`, so it goes away while Alp shows in their
+// place (the sidebar's Alp entry, alp-chrome, shows Alp and goes back). After + and a line, one
 // icon button, Basecamp, shows or hides the `basecamp` dock (its Files, Changes, Today and Run
 // tabs) when the layout has one; it is lit while the dock shows, and the dock is remembered per
-// space. A layout without `work-stack` gets the Alp tab as an icon button before it instead,
-// going to the space's Alp tab or opening one. An Alp tab in a space shows
-// Alp's icon before its name.
+// space. A layout without `work-stack` gets an Alp icon button before it, going to the space's
+// Alp tab or opening one. An Alp tab in a space shows Alp's icon before its name.
 // The space's tabs shrink evenly to a minimum width, then a "+N" lists the ones that don't fit.
-// While the Alp tab shows they are greyed; a click goes back to the terminals on that tab. The
-// active tab has a ⋯ (the same menu as a right-click), a zoomed tab an expand icon, and Basecamp
-// shows how many files changed. The menus are this mod again, opened as a popup with props.menu.
+// The active tab has a ⋯ (the same menu as a right-click), a zoomed tab an expand icon, and
+// Basecamp shows how many files changed. The menus are this mod again, opened as a popup with
+// props.menu.
 
 const ALP_MOD = "alp";
 // Alp's llama, from the Alp mod: a colour picture, so it's drawn with image() and never tinted.
 const ALP_ICON = "mods/alp/alp.png";
 const WORK_STACK = "work-stack";
-const WORK_BODY = "work-body";
 const ALP_VIEW = "alp-view";
 const BASECAMP_ID = "basecamp";
 const BASECAMP_STACK = "basecamp-body";
@@ -55,8 +52,6 @@ const DOCK_FIRST = "basecamp-daypack";
 // The changed-file count, shared with the dock's Changes tab.
 const CHANGED_KEY = "alp.changedFiles";
 const FOCUS_STAMP = "alp.focusStamp";
-// The last terminal you were in, for Alp's "Back to terminal" (mods/alp/back-to-terminal.js).
-const BACK_TO_KEY = "alp.backTo";
 // Alp's full-tab and exit-full-tab drawings (mods/alp): one file per drawing.
 const ZOOMED_ICON = "mods/alp/full-tab.svg";
 const UNZOOM_ICON = "mods/alp/exit-full-tab.svg";
@@ -206,39 +201,6 @@ function saveDocks(docks) {
  */
 function publishChanged(count) {
   if ((shared(CHANGED_KEY) ?? 0) !== count) setShared(CHANGED_KEY, count);
-}
-
-/**
- * The last terminal pane the focus was on, `{ space, tab, pane, terminal }`, kept here and not
- * shared: a move from one terminal to another redraws no other mod.
- * @type {{ space: string, tab: string, pane: string, terminal: string } | null}
- */
-let lastTerminal = null;
-
-/** The `alp.backTo` this tab bar last wrote or asked to write, as JSON, so it asks once. */
-let sharedBackTo;
-
-/**
- * Notes the terminal you are in, and shares it under `alp.backTo` for the "Back to terminal"
- * button in Alp's header only as Alp shows: pinned in place of the terminals (the focus stays on
- * the terminal), or with the focus on a mod pane, such as an Alp tab. The one write happens after
- * this render (setShared redraws every mod), and only when the shared value would change.
- * @param {boolean} alpOn Whether Alp shows pinned in place of the terminals.
- * @param {object} cx The render's context, to write after it.
- * @returns {void}
- */
-function keepBackTo(alpOn, cx) {
-  const f = focused();
-  const onTerminal = Boolean(f?.pane && f.terminal);
-  if (onTerminal) lastTerminal = { space: f.space, tab: f.tab, pane: f.pane, terminal: f.terminal };
-  // Another terminal, or a layout's terminal block: nothing to share yet.
-  if (!lastTerminal || !(alpOn || (f && !f.terminal))) return;
-  const next = JSON.stringify(lastTerminal);
-  sharedBackTo ??= JSON.stringify(shared(BACK_TO_KEY) ?? null);
-  if (next === sharedBackTo) return;
-  sharedBackTo = next;
-  const value = lastTerminal;
-  cx.spawn(async () => setShared(BACK_TO_KEY, value));
 }
 
 /**
@@ -580,12 +542,12 @@ export default class Tabs extends View {
    * @param {object} t The theme.
    * @param {object} c The tab.
    * @param {number} i Its index in the space.
-   * @param {{ measure?: boolean, alpOn: boolean, cap?: number, space?: object, shown?: object[], showTerminals?: Function, stop?: Function }} view
+   * @param {{ measure?: boolean, cap?: number, space?: object, shown?: object[], stop?: Function }} view
    * @returns {object}
    */
   tab(t, c, i, view) {
-    const { measure, alpOn, space, shown, showTerminals, stop } = view;
-    const on = c.active && !alpOn;
+    const { measure, space, shown, stop } = view;
+    const on = c.active;
     const lead = panes().find((p) => p.tab === c.id && p.program?.agent) ?? panes().find((p) => p.tab === c.id);
     const program = lead?.program;
     const name = label(c, lead);
@@ -623,11 +585,9 @@ export default class Tabs extends View {
         .bg(on ? t.raised : t.chrome)
         .text_color(ink)
         .when(Boolean(measure), (el) => el.on_size_change((size, cx) => this.measured(c.id, "tab", size.width, cx)))
-        // Greyed while the Alp tab shows in place of the terminals; a hover shows it's still a way back.
-        .when(alpOn && !measure, (el) => el.opacity(0.55))
         .when(!measure, (el) =>
           el
-            .hover((s) => s.bg(t.hover).opacity(1))
+            .hover((s) => s.bg(t.hover))
             .on_mouse_down("left", (e, cx) => {
               cx.stop_propagation();
               this.pressed = i;
@@ -638,10 +598,7 @@ export default class Tabs extends View {
               this.pressed = null;
               if (from !== null && from !== i)
                 run("tab.move", { id: shown[from].id, index: space.tabs.findIndex((x) => x.id === c.id) + 1 });
-              else {
-                run("tab.select", { id: c.id });
-                showTerminals();
-              }
+              else run("tab.select", { id: c.id });
             })
             .on_mouse_down("right", (_e, cx) => {
               cx.stop_propagation();
@@ -757,10 +714,6 @@ export default class Tabs extends View {
       if (!it) return;
       closeOverlay(p.overlay);
       run(it.command, it.args);
-      // Picking a tab from "+N" while the Alp tab shows goes back to the terminals, on that tab.
-      const stack = find(layout(), WORK_STACK);
-      if (it.command === "tab.select" && stack?.active === ALP_VIEW)
-        run("layout.select", { stack: WORK_STACK, child: WORK_BODY });
     };
     return (
       v_flex()
@@ -844,8 +797,8 @@ export default class Tabs extends View {
   }
 
   /**
-   * The bar: Alp's pinned tab, the space's tabs fitted to the row (the rest behind "+N"), +, and
-   * Basecamp's button. The popup copy draws its menu instead.
+   * The bar: the space's tabs fitted to the row (the rest behind "+N"), +, Alp's button (a layout
+   * without `work-stack`) and Basecamp's button. The popup copy draws its menu instead.
    * @param {object} cx
    * @returns {object}
    */
@@ -856,9 +809,8 @@ export default class Tabs extends View {
     const space = spaces().find((p) => p.active);
     const shown = space?.tabs ?? [];
     const active = shown.findIndex((tab) => tab.active);
-    const selected = shown[active]?.id;
     const stop = (_e, cx) => cx.stop_propagation();
-    // A thin line after the pinned Alp tab, and between + and the buttons after it.
+    // A thin line between + and the buttons after it.
     const separator = () => div().w(1).h(16).mx(5).flex_none().bg(t.border);
     const button = (id, label, action) =>
       div()
@@ -876,13 +828,8 @@ export default class Tabs extends View {
         .child(label);
     const root = layout(),
       stack = find(root, WORK_STACK);
+    // The Alp layout shows Alp in the stack, from the sidebar's Alp entry.
     const pinned = Boolean(stack && find(stack, ALP_VIEW));
-    const alpOn = pinned && stack.active === ALP_VIEW;
-    keepBackTo(alpOn, cx);
-    const showTerminals = () => {
-      if (alpOn) run("layout.select", { stack: WORK_STACK, child: WORK_BODY });
-    };
-    this.leaveAlp(space, selected, alpOn, showTerminals);
     // Until every tab has been measured, show them all at their natural width.
     const sizes = shown.map((c) => this.sizes[c.id]);
     const known = this.room !== undefined && sizes.every((s) => s?.tab !== undefined && s?.label !== undefined);
@@ -891,7 +838,7 @@ export default class Tabs extends View {
       : { shown: shown.map((_, i) => i), cap: LABEL_MAX };
     const visible = new Set(fitted.shown);
     const hidden = shown.filter((_, i) => !visible.has(i));
-    const view = { alpOn, cap: fitted.cap, space, shown, showTerminals, stop };
+    const view = { cap: fitted.cap, space, shown, stop };
     const sidebar = find(root, "sidebar"),
       w = window();
     // Old saved rails and a dragged-narrow sidebar can be smaller than the window buttons.
@@ -920,7 +867,6 @@ export default class Tabs extends View {
         this.pressed = null;
       })
       .on_scroll_wheel((e) => this.wheel(e))
-      .when(pinned, (el) => el.child(this.alpTab(t, alpOn, stop)).child(separator()))
       .child(
         h_flex()
           .id("tab-row")
@@ -950,7 +896,7 @@ export default class Tabs extends View {
               .items_center()
               .gap(GAP)
               .opacity(0)
-              .children(shown.map((c, i) => this.tab(t, c, i, { measure: true, alpOn })))
+              .children(shown.map((c, i) => this.tab(t, c, i, { measure: true })))
               .child(this.moreButton(t, [])),
           ),
       )
@@ -1011,51 +957,6 @@ export default class Tabs extends View {
       .hover((s) => s.bg(t.hover).text_color(t.foreground))
       .on_mouse_down("left", stop)
       .child(glyph.size(15).flex_none());
-  }
-
-  /**
-   * While the Alp tab shows, going to another tab or space (a click elsewhere, a key, a new tab)
-   * swaps back to the terminals so that tab shows.
-   * @param {object | undefined} space The active space.
-   * @param {string | undefined} selected The active tab's id.
-   * @param {boolean} alpOn Whether the Alp tab's view shows.
-   * @param {Function} back Swaps back to the terminals.
-   */
-  leaveAlp(space, selected, alpOn, back) {
-    const where = `${space?.id}:${selected}`;
-    const moved = this.where !== undefined && where !== this.where;
-    this.where = where;
-    if (moved) back();
-  }
-
-  /**
-   * The pinned Alp tab, before the space's tabs: shows Alp's view in place of the
-   * terminals, or the terminals again when it already shows.
-   * @param {object} t The theme.
-   * @param {boolean} on Whether the Alp tab's view shows.
-   * @param {Function} stop Keeps the press from dragging the window.
-   * @returns {object}
-   */
-  alpTab(t, on, stop) {
-    return h_flex()
-      .id("alp-tab")
-      .h(29)
-      .px(10)
-      .gap(7)
-      .rounded(7)
-      .items_center()
-      .flex_none()
-      .text_size(13)
-      .border(1)
-      .border_color(on ? t.border : t.chrome)
-      .bg(on ? t.raised : t.chrome)
-      .text_color(on ? t.foreground : t.muted)
-      .hover((s) => s.bg(t.hover))
-      .on_mouse_down("left", stop)
-      .on_click(() => run("layout.select", { stack: WORK_STACK, child: on ? WORK_BODY : ALP_VIEW }))
-      .tooltip(on ? "Back to the terminals" : "Show Alp")
-      .child(image(ALP_ICON).size(14).flex_none())
-      .child("Alp");
   }
 
   /**
