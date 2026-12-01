@@ -47,7 +47,16 @@ import {
 } from "./defaults.js";
 import { BUILTIN_FILTERS, filterFromSource, normalizeFilters, returnsFor, uniqueFilterName } from "./filters.js";
 import { normalizeViews, uniqueName } from "./views.js";
-import { ALL_REPOS, OVERVIEW, TYPES, defaultLayout, presetFilter, widgetName } from "./widget-schema.js";
+import { ALL_REPOS, GRID_COLUMNS, OVERVIEW, TYPES, defaultLayout, presetFilter, widgetName } from "./widget-schema.js";
+
+/**
+ * The settings key that says how many columns the stored layouts are in. A file without it is
+ * from before the 12-column grid: its layouts are in 4 (`migrateGrid`).
+ */
+export const GRID_KEY = "gridColumns";
+
+/** The columns the layouts had before the 12-column grid. */
+const OLD_COLUMNS = 4;
 
 /** The keys a workspace no longer has, each moved into widgets or views first. */
 export const OLD_WORKSPACE_KEYS = Object.freeze([
@@ -494,18 +503,92 @@ export function migrateSearches(raw) {
 }
 
 /**
- * The parsed file with everything an older Alp kept moved: the old settings into the widgets and
- * views (`migrateSearches`), then the widgets' and Table views' searches into filters
- * (`migrateFilters`). A file with nothing to move comes back as it is.
+ * The parsed file with its stored layouts on the 12-column grid: in a file without `gridColumns`
+ * (from before it), every saved widget's `x` and `w` times 3 (a quarter of the row was 1 column,
+ * now 3), heights and rows as they are, so every card keeps its place and size; then
+ * `gridColumns: 12`, so it happens once. The layouts are found whatever their view and scope,
+ * a widget of a type this Alp doesn't know too.
+ * @param {object} raw The parsed file, in the workspaces shape.
+ * @returns {{ raw: object, changed: boolean }} `raw`: a new object with `gridColumns: 12` when a
+ *   layout moved, else the one given (a file with no saved widget gains the key when a layout is
+ *   written, config.js); `changed`: whether a layout moved, so the file is written once.
+ */
+export function migrateGrid(raw) {
+  if (!plain(raw) || raw[GRID_KEY] === GRID_COLUMNS) return { raw, changed: false };
+  const scale = GRID_COLUMNS / OLD_COLUMNS;
+  let changed = false;
+  /**
+   * One stored widget on the 12 columns.
+   * @param {unknown} entry The stored entry.
+   * @returns {unknown} A new widget, or the entry as it is when it has no whole `x` and `w`.
+   */
+  const widened = (entry) => {
+    if (!plain(entry) || !Number.isInteger(entry.x) || !Number.isInteger(entry.w)) return entry;
+    changed = true;
+    return { ...entry, x: entry.x * scale, w: entry.w * scale };
+  };
+  const next = { ...raw, [GRID_KEY]: GRID_COLUMNS };
+  if (plain(raw.dashboards)) {
+    next.dashboards = Object.fromEntries(
+      Object.entries(raw.dashboards).map(([viewId, scopes]) => [
+        viewId,
+        plain(scopes)
+          ? Object.fromEntries(
+              Object.entries(scopes).map(([key, widgets]) => [
+                key,
+                Array.isArray(widgets) ? widgets.map(widened) : widgets,
+              ]),
+            )
+          : scopes,
+      ]),
+    );
+  }
+  return changed ? { raw: next, changed } : { raw, changed: false };
+}
+
+/**
+ * Whether a parsed file holds a saved layout with a widget in it.
+ * @param {object} raw The parsed file.
+ * @returns {boolean}
+ */
+const hasLayouts = (raw) =>
+  plain(raw?.dashboards) &&
+  Object.values(raw.dashboards).some(
+    (scopes) => plain(scopes) && Object.values(scopes).some((widgets) => Array.isArray(widgets) && widgets.length),
+  );
+
+/**
+ * The parsed file marked as on the 12-column grid (`gridColumns: 12`) when it holds a saved
+ * layout, and without the mark when it holds none (there is nothing it would say). For a file
+ * whose layouts are on 12 columns already, as one about to be written is.
+ * @param {object} next The file; changed in place.
+ * @returns {object} `next`.
+ */
+export function markGrid(next) {
+  if (hasLayouts(next)) next[GRID_KEY] = GRID_COLUMNS;
+  else delete next[GRID_KEY];
+  return next;
+}
+
+/**
+ * The parsed file with everything an older Alp kept moved: its layouts onto the 12-column grid
+ * (`migrateGrid`), the old settings into the widgets and views (`migrateSearches`), then the
+ * widgets' and Table views' searches into filters (`migrateFilters`). A file with nothing to
+ * move comes back as it is; one that moved anything has `gridColumns: 12` when it holds a layout.
  * @param {object} raw The parsed file, in the workspaces shape (config.js upgrades the one-repo
  *   shape first).
  * @returns {{ raw: object, changed: boolean }} `raw`: a new object when anything changed, else the
  *   one given; `changed`: whether it did, so the file is written once.
  */
 export function migrateSettings(raw) {
-  const searches = migrateSearches(raw);
+  // The grid first: the layouts the moves below write are on 12 columns already.
+  const grid = migrateGrid(raw);
+  const searches = migrateSearches(grid.raw);
   const filters = migrateFilters(searches.raw);
-  return { raw: filters.raw, changed: searches.changed || filters.changed };
+  const changed = grid.changed || searches.changed || filters.changed;
+  // A file the moves wrote layouts into says they are on 12 columns.
+  const out = changed && filters.raw[GRID_KEY] !== GRID_COLUMNS ? markGrid({ ...filters.raw }) : filters.raw;
+  return { raw: out, changed };
 }
 
 /**

@@ -96,13 +96,22 @@ const priorityFieldOf = (ws, config) =>
  */
 export const COUNT_WIDE_DEFAULT = "oldest";
 
-/** How many rows a 2×1 Count card draws beside its number. */
+/** How many rows a 1-row Count card draws beside its number. */
 const COUNT_ROWS = 2;
 
 /**
+ * The stored width (of the 12 columns) from which a 1-row Count card is fetched with rows to
+ * list beside its number: half the row, which is span 2 at the grid's 960 px edge
+ * (widget-layout.js `tileBeside`). The fetch can't know the card's width on screen, so it goes by
+ * its share of the row; a card that turns out narrower draws the count alone.
+ */
+const COUNT_ROWS_FROM = 6;
+
+/**
  * The rows a Count card's spec asks for, by its Show's `wide` (oldest or newest first): as many
- * as fit under its number from 2 rows high (at any width, 20 at most), its first two at 2×1, none
- * at 1×1 or with `wide: "none"`, so it fetches the count alone.
+ * as fit under its number from 2 rows high (at any width, 20 at most), its first two at 1 row high
+ * from half the row wide (`COUNT_ROWS_FROM`), none narrower or with `wide: "none"`, so it fetches
+ * the count alone.
  * @param {{ w?: number, h?: number, show?: { wide?: string } }} widget The Count card.
  * @returns {{ first: number, order: "oldest" | "newest" } | null}
  */
@@ -110,7 +119,7 @@ export function countCardRows(widget) {
   const order = widget.show?.wide ?? COUNT_WIDE_DEFAULT;
   if (order !== "oldest" && order !== "newest") return null;
   const h = widget.h ?? 1;
-  const first = h >= 2 ? Math.min(TILE_ROWS_MAX, tileRows(h)) : (widget.w ?? 1) >= 2 ? COUNT_ROWS : 0;
+  const first = h >= 2 ? Math.min(TILE_ROWS_MAX, tileRows(h)) : (widget.w ?? 1) >= COUNT_ROWS_FROM ? COUNT_ROWS : 0;
   return first > 0 ? { first, order } : null;
 }
 

@@ -106,7 +106,7 @@ const BOARD_FILTERS = [
 
 /**
  * All repos' Overview with the board widgets: its default layout, with a row under the top tiles
- * for a PR list (2×3) and a Count card (2×3) on the demo's board filters (`BOARD_FILTERS`), the
+ * for a PR list (6 of 12 wide, 3 high) and a Count card (the same) on the demo's board filters (`BOARD_FILTERS`), the
  * widgets under them moved down to make room.
  * @param {object} config The demo settings, normalized, without dashboards.
  * @returns {object[]} The layout.
@@ -118,15 +118,15 @@ function allReposOverview(config) {
   );
   return [
     ...widgets.filter((widget) => widget.y < 1),
-    { id: "boardPrs", type: "prList", source: { filter: "fboardrev" }, x: 0, y: 1, w: 2, h: rows },
+    { id: "boardPrs", type: "prList", source: { filter: "fboardrev" }, x: 0, y: 1, w: 6, h: rows },
     {
       id: "boardProgress",
       type: "count",
       source: { filter: "fboardprog" },
       show: { wide: "oldest" },
-      x: 2,
+      x: 6,
       y: 1,
-      w: 2,
+      w: 6,
       h: rows,
     },
     ...widgets.filter((widget) => widget.y >= 1),
@@ -156,9 +156,10 @@ function demoDashboards(config) {
   const at = (id, preset, [x, y, w, h], more = {}) => ({
     ...presetWidget(preset, config, ws),
     id,
-    x,
+    // Written in quarters of the row, as the 4-column grid had them: on the 12 columns, times 3.
+    x: x * 3,
     y,
-    w,
+    w: w * 3,
     h,
     ...more,
   });
@@ -218,9 +219,10 @@ function releaseWeek(config) {
   const at = (ws, id, preset, [x, y, w, h], more = {}) => ({
     ...presetWidget(preset, config, ws),
     id,
-    x,
+    // Written in quarters of the row, as the 4-column grid had them: on the 12 columns, times 3.
+    x: x * 3,
     y,
-    w,
+    w: w * 3,
     h,
     ...more,
   });
@@ -261,7 +263,8 @@ function releaseWeek(config) {
 export function demoConfig() {
   const config = normalizeConfig(RAW_CONFIG);
   const dashboards = { ...demoDashboards(config), vrel: releaseWeek(config) };
-  const raw = { ...RAW_CONFIG, dashboards, views: DEMO_VIEWS };
+  // The layouts are on the 12 columns already (`gridColumns`), so none moves as they load.
+  const raw = { ...RAW_CONFIG, gridColumns: 12, dashboards, views: DEMO_VIEWS };
   // The migration saves the widgets' searches as filters only in a file without `filters`: the
   // board filters go in after it.
   const loaded = normalizeConfig(raw);

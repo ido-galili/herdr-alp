@@ -30,25 +30,43 @@ export const OVERVIEW = "dashboard";
 /** The scope key of All repos. A workspace's layout is under its name. */
 export const ALL_REPOS = "*";
 
-/** How many columns the grid has when the tab is wide. */
-const COLUMNS = 4;
+/** How many columns the stored grid has (dashboard-grid.js `COLUMNS.wide`). */
+export const GRID_COLUMNS = 12;
 
 /**
- * A size as `{ w, h }` in grid cells.
- * @param {number} w Columns.
+ * How many of those columns a quarter of the row is: the sizes below are written in quarters,
+ * the 4 columns the grid had before it had 12, so they read as they always have.
+ */
+const QUARTER = GRID_COLUMNS / 4;
+
+/**
+ * The narrowest any widget can be made, in the 12 columns: a sixth of the row. Every type has
+ * it, so the person decides when a card is too cramped (dashboard-drag.js `minCells` keeps a
+ * card readable on a narrow tab).
+ */
+export const MIN_WIDTH = 2;
+
+/**
+ * A size as `{ w, h }` in grid cells, from one written in quarters of the row.
+ * @param {number} w Quarters of the row.
  * @param {number} h Rows.
- * @returns {{ w: number, h: number }} The size.
+ * @returns {{ w: number, h: number }} The size, `w` in the 12 columns.
  */
-const size = (w, h) => ({ w, h });
+const size = (w, h) => ({ w: w * QUARTER, h });
 
 /**
- * A type's size limits.
- * @param {[number, number]} min The smallest `[w, h]`.
- * @param {[number, number]} max The largest `[w, h]`.
- * @param {[number, number]} fallback The size a Blank widget of the type starts at.
- * @returns {{ min: object, max: object, default: object }} The limits, each a `{ w, h }`.
+ * A type's size limits. Its narrowest is `MIN_WIDTH` whatever `min` says of the width.
+ * @param {[number, number]} min The smallest `[w, h]`, `w` in quarters.
+ * @param {[number, number]} max The largest `[w, h]`, `w` in quarters.
+ * @param {[number, number]} fallback The size a Blank widget of the type starts at, `w` in quarters.
+ * @returns {{ min: object, max: object, default: object }} The limits, each a `{ w, h }` in the
+ *   12 columns.
  */
-const sizes = (min, max, fallback) => ({ min: size(...min), max: size(...max), default: size(...fallback) });
+const sizes = (min, max, fallback) => ({
+  min: { w: MIN_WIDTH, h: min[1] },
+  max: size(...max),
+  default: size(...fallback),
+});
 
 /**
  * The eight widget types (config.js's WIDGET_TYPES, in that order), by type: the label Add widget
@@ -69,7 +87,7 @@ const sizes = (min, max, fallback) => ({ min: size(...min), max: size(...max), d
  *   a list keeps only the open issues in those statuses, in that order, as Team in flight does),
  *   `excludeTypes` (issue types left out; null for none), `sort` (null: the source's order;
  *   "inStatus": the longest in their status first).
- * - count: `wide` (what it lists with room, 2 beside the number at 2×1 or as many as fit under
+ * - count: `wide` (what it lists with room, 2 beside the number at span 2 by 1 row or as many as fit under
  *   it from 2 rows high: "oldest", "newest" or "none"), `redAbove` (a number, or null for never
  *   red). On a board filter it counts the board's items, and lists them by how long each has
  *   been in its status. Its number stands alone: a stored `line` (the words an older card had under it) is
@@ -149,7 +167,7 @@ export const TYPES = {
   },
   milestone: {
     label: "Milestone",
-    // 1 column wide too: the dropdown takes the header, the Progress line shortens its words.
+    // Narrow too: under span 2 the dropdown takes the header, the Progress line shortens its words.
     sizes: sizes([1, 2], [4, 6], [2, 3]),
     filters: [],
     // No `pick` is Next, which moves on by itself.
@@ -593,7 +611,8 @@ function rowsOf(rows, config, ws, inline) {
   const widgets = [];
   let y = 0;
   for (const row of rows.map((ids) => ids.filter(Boolean)).filter((ids) => ids.length)) {
-    const span = Math.floor(COLUMNS / row.length);
+    // The row shared in whole quarters, as the 4-column grid shared it.
+    const span = Math.floor(4 / row.length) * QUARTER;
     let x = 0;
     let bottom = y;
     for (const id of row) {
@@ -626,7 +645,7 @@ function rowsOf(rows, config, ws, inline) {
  *   after the workspace's tiles (migrate.js does, for a workspace whose settings named a nightly
  *   workflow). `inline`: each widget with its preset's search itself instead of the filter, as
  *   migrate.js fills an older file's searches into them.
- * @returns {object[]} The widgets, placed on the 4-column grid; [] for a workspace name the
+ * @returns {object[]} The widgets, placed on the 12-column grid; [] for a workspace name the
  *   settings don't have.
  */
 export function defaultLayout(scope, config, { nightly = false, inline = false } = {}) {
@@ -734,7 +753,7 @@ function validSource(type, source) {
 /**
  * A stored widget as Alp draws it, or null when it can't be drawn: not an object, a type this
  * version doesn't know (normalizeDashboards keeps those in the file), or no id. Its cell and size
- * are whole numbers kept within its type's limits and the 4 columns; a name that is empty, a
+ * are whole numbers kept within its type's limits and the 12 columns; a name that is empty, a
  * source its type doesn't take (or that lacks what its kind needs) and a Show that isn't an
  * object are left out, so a widget with a bad source is a Blank one.
  * @param {unknown} raw One entry of a stored layout.
@@ -746,12 +765,12 @@ export function validateWidget(raw) {
   const { min, max } = TYPES[raw.type].sizes;
   const whole = (value, fallback) => (Number.isFinite(value) ? Math.round(value) : fallback);
   const clamp = (value, low, high) => Math.min(high, Math.max(low, value));
-  const w = clamp(whole(raw.w, min.w), min.w, Math.min(max.w, COLUMNS));
+  const w = clamp(whole(raw.w, min.w), min.w, Math.min(max.w, GRID_COLUMNS));
   const h = clamp(whole(raw.h, min.h), min.h, max.h);
   const widget = {
     id: raw.id,
     type: raw.type,
-    x: clamp(whole(raw.x, 0), 0, COLUMNS - w),
+    x: clamp(whole(raw.x, 0), 0, GRID_COLUMNS - w),
     y: Math.max(0, whole(raw.y, 0)),
     w,
     h,

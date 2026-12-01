@@ -32,7 +32,8 @@ export const FRAME = {
   pad: 12,
   header: 24,
   headerGap: 8,
-  chrome: 104,
+  // Grip, the size badge ("6/12×3"), gear and ×.
+  chrome: 124,
   /** @returns {number} A tile's side padding (tile-layout.js `TILE.padX`). */
   get tilePadX() {
     return TILE.padX;
@@ -65,8 +66,32 @@ export const LINE = { row: 28, heading: 22, gap: 2, footer: 18, tallRow: 48 };
  */
 const NUMBER_TYPES = new Set(["count", "statistics", "action"]);
 
-/** A column count from which a list spreads its groups side by side, and its rows gain chips. */
+/**
+ * A span from which a list spreads its groups side by side (`columns`), and its rows gain chips
+ * (`chips`). A widget's span (`spanOf`) is how wide it is on screen, in quarters of a row.
+ */
 export const SPREAD = { columns: 4, chips: 3 };
+
+/**
+ * The width of a quarter of the row on the grid at its 960 px edge (the 924 px the page's 18 px
+ * padding leaves, less three gaps, over 4), in unzoomed pixels: what a widget's span counts in.
+ */
+export const SPAN_PX = (924 - 3 * GRID.gapPx) / 4;
+
+/**
+ * A widget's span from its width on screen: how many quarters of the row at the grid's 960 px
+ * edge it is as wide as (1 to 4 there; more on a wider tab). Widgets choose their layout by it
+ * (a Count card's rows beside its number from 2, a list's chips from 3, its groups side by side
+ * from 4, a Milestone's short words under 2), so a card lays out by how wide it is, not by the
+ * columns it takes, which mean a different width at each tab width. At the 960 px edge a widget
+ * 3, 6, 9 or 12 of the 12 columns wide spans 1, 2, 3 or 4, as it did on the 4-column grid.
+ * @param {number} px The widget's width, in unzoomed pixels.
+ * @returns {number} The span, a whole number from 1.
+ */
+export function spanOf(px) {
+  if (!(px > 0)) return 1;
+  return Math.max(1, Math.floor((px + GRID.gapPx) / (SPAN_PX + GRID.gapPx) + 1e-6));
+}
 
 /**
  * Whether a type draws as a number tile (`count`, `statistics`, `action`), not a list.
@@ -620,13 +645,13 @@ export function statusOrder(byStatus, statuses) {
  * bar with today's tick; "No milestone" says how many open issues have none), By status (a
  * stacked bar by board status, with a chip per status under 3 rows) and, from 3 rows, By type
  * (a bar per issue type, closed of total), each under its title from 3 rows. A section with
- * nothing to draw is left out. At 1 column (`narrow`) the header drops the widget's title for
+ * nothing to draw is left out. Under span 2 (`narrow`, `spanOf`) the header drops the widget's title for
  * the milestone dropdown, the Progress line shortens its words ("6 of 10", "5d left"), and the
  * status chips wrap two to a line, as many lines as they take.
  * @param {object | null} shown The shown milestone, or "No milestone"'s parts with `none`.
  * @param {number} h Grid rows.
  * @param {string[]} [statuses] The workspace's statuses, for By status's order.
- * @param {number} [w] Grid columns; 2 by default.
+ * @param {number} [w] Its span (`spanOf`); 2 by default.
  * @returns {{ titled: boolean, narrow: boolean, statuses: string[], types: Array<{ type: string,
  *   total: number, closed: number }>, height: number }} `height`: the px the bars take.
  */
@@ -784,6 +809,15 @@ export function statLines(show, values, w) {
   if (!values) return 0;
   return show?.chart === "stacked" ? 1 + Math.ceil(values / legendColumns(w)) : values;
 }
+
+/**
+ * Whether a number tile puts its rows (a Count card's, an Action process's checks) beside its
+ * number: at 1 row high, from span 2 (`spanOf`); from 2 rows they go under it.
+ * @param {number} span The tile's span.
+ * @param {number} h Its rows.
+ * @returns {boolean}
+ */
+export const tileBeside = (span, h) => h < 2 && span >= 2;
 
 /**
  * The lines a number widget lists under its number when it is tall enough for all of them: a

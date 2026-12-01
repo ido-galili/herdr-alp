@@ -44,7 +44,7 @@ const {
  * @param {string} id Its id.
  * @returns {object} The widget.
  */
-const widget = (id) => ({ id, type: "count", x: 0, y: 0, w: 1, h: 1 });
+const widget = (id) => ({ id, type: "count", x: 0, y: 0, w: 3, h: 1 });
 
 /** The starting views plus a Table and a Board view, as a settings file would hold them. */
 const SAVED = [
@@ -508,6 +508,7 @@ test("withViewsAndDashboards writes a delete (and its Undo) in one go", () => {
   const raw = {
     account: {},
     views: SAVED,
+    gridColumns: 12,
     dashboards: { t3m9: { "*": [widget("a")] }, dashboard: { "*": [] } },
     filters: [],
   };

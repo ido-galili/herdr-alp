@@ -1,6 +1,7 @@
 // The custom dashboards' layout model: where each widget sits on the grid, with no UI. A layout
-// is an array of widgets, each with `x, y` (0-based cells) and `w, h` (in cells), on a grid 4
-// columns wide, or 2 when the tab is narrow. Nothing overlaps. Every function returns new arrays
+// is an array of widgets, each with `x, y` (0-based cells) and `w, h` (in cells), on a grid 12
+// columns wide, as it is stored. A narrower tab shows fewer columns (6 or 4, dashboard-drag.js
+// `columnsFor`), each widget's width scaled to its share of the row (`narrow`). Nothing overlaps. Every function returns new arrays
 // and new widget objects and leaves its inputs alone. A layout keeps its widgets in the order it
 // was given, so a saved layout doesn't churn: reading order (top to bottom, then left to right) is
 // `readingOrder`'s job.
@@ -11,8 +12,11 @@
 // gaps stay; a widget in the way is pushed down, and anything it then hits is pushed down too.
 // `pack` is then the one-off "Tidy up".
 
-/** How many columns the grid has: wide (tab ≥ 960 px) and narrow. */
-export const COLUMNS = { wide: 4, narrow: 2 };
+/**
+ * How many columns the stored grid has (`wide`, a tab ≥ 960 px shows them all), and how many
+ * the layouts before it had (`old`, 4): a stored layout in those is read as `wide` (migrate.js).
+ */
+export const COLUMNS = Object.freeze({ wide: 12, old: 4 });
 
 /** The tallest a double-click on the resize handle makes a list. */
 const FIT_MAX = 6;
@@ -308,20 +312,45 @@ export function remove(widgets, id, columns = COLUMNS.wide, { free = false } = {
 }
 
 /**
+ * A width on the wide grid as a narrower grid shows it: the same share of the row, rounded up,
+ * never under `minW` cells (the narrowest a card can be read at there) and never over the row.
+ * @param {number} w The width on the wide grid, in its cells.
+ * @param {number} columns The narrower grid's columns.
+ * @param {{ from?: number, minW?: number }} [options] `from`: the wide grid's columns (12);
+ *   `minW`: the fewest cells a card takes on the narrower grid (1).
+ * @returns {number} The width, in the narrower grid's cells.
+ */
+export function narrowWidth(w, columns, { from = COLUMNS.wide, minW = 1 } = {}) {
+  const share = Math.ceil((whole(w, 1) * columns) / from - 1e-9);
+  return clamp(Math.max(share, minW), 1, columns);
+}
+
+/**
+ * A width on a narrower grid back on the wide one: the same share of the row, rounded.
+ * @param {number} w The width on the narrower grid, in its cells.
+ * @param {number} columns The narrower grid's columns.
+ * @param {number} [to] The wide grid's columns (12).
+ * @returns {number} The width, in the wide grid's cells.
+ */
+export const wideWidth = (w, columns, to = COLUMNS.wide) => clamp(Math.round((whole(w, 1) * to) / columns), 1, to);
+
+/**
  * The narrow layout, worked out from the wide one and never stored: the widgets in reading
- * order, each at most 2 wide, flowed into 2 columns left to right and top to bottom (never
- * before the widget ahead of it), then packed. The order set wide is the order shown narrow, as
- * a row of four tiles becomes two rows of two.
+ * order, each at its share of the narrower row (`narrowWidth`), flowed into its columns left to
+ * right and top to bottom (never before the widget ahead of it), then packed. The order set wide
+ * is the order shown narrow, as a row of four tiles 3 wide of 12 becomes two rows of two on 4
+ * columns (each 1 of 4 is a quarter, so they stay four to a row) or two of 6.
  * @param {object[]} widgets The wide layout.
+ * @param {number} [columns] The narrower grid's columns (6).
+ * @param {{ from?: number, minW?: number }} [options] As `narrowWidth` takes them.
  * @returns {object[]} New widgets, in the order given; `widgets` is not changed.
  */
-export function narrow(widgets) {
-  const columns = COLUMNS.narrow;
-  const items = widgets.map((widget) => fitted(widget, COLUMNS.wide));
+export function narrow(widgets, columns = 6, { from = COLUMNS.wide, minW = 1 } = {}) {
+  const items = widgets.map((widget) => fitted(widget, from));
   const placed = [];
   let cursor = { x: 0, y: 0 };
   for (const item of sorted(items)) {
-    item.w = Math.min(item.w, columns);
+    item.w = narrowWidth(item.w, columns, { from, minW });
     for (let y = cursor.y; ; y += 1) {
       const x = [...Array(columns - item.w + 1).keys()].find(
         (at) => (y > cursor.y || at >= cursor.x) && !hitsAny({ ...item, x: at, y }, placed),

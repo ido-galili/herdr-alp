@@ -44,7 +44,10 @@ const {
   rowBudget,
   rowChips,
   rowsForBody,
+  SPAN_PX,
   scopeRepo,
+  spanOf,
+  tileBeside,
   sourceWorkspace,
   statLines,
   statValues,
@@ -53,6 +56,7 @@ const {
   todaySections,
   typeCounts,
 } = await import("../mods/alp/widget-layout.js");
+const dragSums = await import("../mods/alp/dashboard-drag.js");
 const { TILE, TILE_ROWS_MAX, runsLines, tileHeightFor, tileInside, tileRows } =
   await import("../mods/alp/tile-layout.js");
 
@@ -680,6 +684,48 @@ describe("Today and the Repository list", () => {
       listLayout(widget, result, 2, 3).columns[0].map((line) => line.kind),
       ["row"],
     );
+  });
+});
+
+describe("a widget's span: how wide it is on screen", () => {
+  const { cellBox, columnWidth } = dragSums;
+
+  /**
+   * A widget's span on a grid this wide.
+   * @param {number} w Its columns.
+   * @param {number} columns The grid's columns.
+   * @param {number} gridPx The grid's width, unzoomed.
+   * @returns {number}
+   */
+  const span = (w, columns, gridPx) => spanOf(cellBox({ x: 0, y: 0, w, h: 1 }, columnWidth(gridPx, columns)).width);
+
+  it("is today's quarters at the 960 px edge: 3, 6, 9 and 12 of 12 span 1 to 4", () => {
+    assert.ok(Math.abs(SPAN_PX - 223.5) < 1e-9);
+    assert.deepEqual(
+      [2, 3, 5, 6, 9, 12].map((w) => span(w, 12, 924)),
+      [1, 1, 1, 2, 3, 4],
+    );
+    assert.equal(spanOf(0), 1);
+  });
+
+  it("follows the pixels, not the columns: a half-row card is roomy wide and compact on a narrow tab", () => {
+    // Half the row at 960 px spans 2; half of a 6-column grid at 700 px (3 of 6) spans 1.
+    assert.equal(span(6, 12, 924), 2);
+    assert.equal(span(3, 6, 664), 1);
+    // A 9-of-12 card on a very wide tab is as wide as the whole row at 960 px.
+    assert.equal(span(9, 12, 1364), 4);
+  });
+
+  it("chooses a Count card's rows beside its number and a Milestone's short words by span", () => {
+    // A 1-row tile lists its rows beside its number from span 2: half the row at 960 px, not
+    // half of a 6-column grid at 700 px.
+    assert.equal(tileBeside(span(6, 12, 924), 1), true);
+    assert.equal(tileBeside(span(3, 6, 664), 1), false);
+    assert.equal(tileBeside(span(12, 12, 924), 2), false, "from 2 rows they go under it");
+    const shown = { closed: 1, total: 4, byStatus: { Todo: 2, Done: 1, Doing: 1 } };
+    const statuses = ["Todo", "Doing", "Done"];
+    assert.equal(milestoneLayout(shown, 2, statuses, span(6, 12, 924)).narrow, false);
+    assert.equal(milestoneLayout(shown, 2, statuses, span(3, 6, 664)).narrow, true);
   });
 });
 

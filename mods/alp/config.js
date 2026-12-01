@@ -14,6 +14,8 @@
 //   dashboards  the edited dashboard layouts, by view id and then by scope ("*" for All repos,
 //               else a workspace's name). A layout that isn't there is the default one
 //               (widget-schema.js draws those).
+//   gridColumns 12: the columns the layouts are in. A file without it has them in 4, and they
+//               move onto 12 as it loads (migrate.js `migrateGrid`).
 //   views       the Alp tab's views, in order (views.js). Without the key Alp shows the three
 //               starting views, and nothing writes them until a view is changed.
 //   filters     the filter library as you changed it (filters.js): your own filters, and Alp's
@@ -29,7 +31,7 @@
 import { home, readTextFile } from "herdr";
 import { DEFAULT_PRIORITY_FIELD, DEFAULT_STATUSES } from "./defaults.js";
 import { normalizeFilters } from "./filters.js";
-import { hasInlineSearches, migrateSettings } from "./migrate.js";
+import { hasInlineSearches, markGrid, migrateGrid, migrateSettings } from "./migrate.js";
 import { normalizeViews } from "./views.js";
 
 export const DEFAULT_ISSUE_PROMPT = "Work on GitHub issue {repo}#{number}: read it, plan, then implement.";
@@ -208,7 +210,8 @@ const shapedOf = (raw) => (raw.repo || raw.project ? upgradeOneRepo(raw) : raw);
  */
 function settingsToJSON() {
   const { toJSON: _toJSON, viewsSaved, views, filtersSaved, filters, ...rest } = this;
-  const out = viewsSaved ? { ...rest, views } : rest;
+  // The layouts are on 12 columns once read (migrate.js `migrateGrid`): written with the mark.
+  const out = markGrid(viewsSaved ? { ...rest, views } : { ...rest });
   return filtersSaved || (Array.isArray(filters) && filters.length) ? { ...out, filters } : out;
 }
 
@@ -348,7 +351,8 @@ export function normalizeDashboards(raw) {
  * @returns {object} A new object to write; `raw` is not changed.
  */
 export function withDashboardLayout(raw, viewId, scopeKey, widgets) {
-  const next = copy(raw ?? {});
+  // A file still on 4 columns moves its other layouts onto 12 first, as the one written is.
+  const next = copy(migrateGrid(raw ?? {}).raw);
   const dashboards = plain(next.dashboards) ? next.dashboards : {};
   const view = plain(dashboards[viewId]) ? dashboards[viewId] : {};
   if (widgets === null) delete view[scopeKey];
@@ -362,7 +366,7 @@ export function withDashboardLayout(raw, viewId, scopeKey, widgets) {
   else delete dashboards[viewId];
   if (Object.keys(dashboards).length) next.dashboards = dashboards;
   else delete next.dashboards;
-  return markedMoved(next);
+  return markedMoved(markGrid(next));
 }
 
 /**
@@ -417,14 +421,14 @@ export function withFilters(raw, stored) {
  * @returns {object} A new object to write; `raw` is not changed.
  */
 export function withFiltersDashboardsAndViews(raw, { filters = null, dashboards = null, views = null } = {}) {
-  let next = copy(raw ?? {});
+  let next = copy(migrateGrid(raw ?? {}).raw);
   if (views !== null && views !== undefined) next = withViews(next, views);
   if (dashboards !== null && dashboards !== undefined) {
     if (plain(dashboards) && Object.keys(dashboards).length) next.dashboards = copy(dashboards);
     else delete next.dashboards;
   }
   if (filters !== null && filters !== undefined) next = withFilters(next, filters);
-  return markedMoved(next);
+  return markedMoved(markGrid(next));
 }
 
 /**
@@ -438,11 +442,11 @@ export function withFiltersDashboardsAndViews(raw, { filters = null, dashboards 
  * @returns {object} A new object to write; `raw` is not changed.
  */
 export function withViewsAndDashboards(raw, views, dashboards) {
-  const next = withViews(raw, views);
-  if (dashboards === null) return next;
+  const next = withViews(migrateGrid(raw ?? {}).raw, views);
+  if (dashboards === null) return markGrid(next);
   if (plain(dashboards) && Object.keys(dashboards).length) next.dashboards = copy(dashboards);
   else delete next.dashboards;
-  return markedMoved(next);
+  return markedMoved(markGrid(next));
 }
 
 /**

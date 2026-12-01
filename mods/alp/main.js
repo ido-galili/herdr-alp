@@ -57,7 +57,7 @@ import {
 } from "./config.js";
 import { MODEL_VERSION, boardFilter, loadBoard, loadBoardView, loadPickStates } from "./data.js";
 import { COLUMNS, place, resize } from "./dashboard-grid.js";
-import { WIDE_PX as WIDE } from "./dashboard-drag.js";
+import { WIDE_PX as WIDE, columnsFor } from "./dashboard-drag.js";
 import { DashboardView, EditButton } from "./dashboard-view.js";
 import { FocusStore, pickId } from "./focus.js";
 import { FilterDialog, openFilterDialog } from "./filter-dialog.js";
@@ -4125,6 +4125,8 @@ export default class AlpView extends View {
       layout,
       editing: Boolean(edit),
       wide,
+      // 12 columns on a wide tab, 6 or 4 on a narrower one: the tab's own width, as `wide` is.
+      columns: columnsFor(unzoomed(this.width)),
       title: view.name,
       subtitle: view.switch === false ? undefined : ws ? ws.name : "All repos",
       renderWidget: (widget, size) => this.drawWidget(widget, size, scope, ctx),

@@ -536,11 +536,11 @@ export function SaveChoice(t, id, { mode, onMode, nameField, here = "Stays on th
 }
 
 /**
- * A size as the panels write it.
+ * A size as the panels write it: the width as a share of the 12 columns, then the rows.
  * @param {{ w: number, h: number }} size The size.
- * @returns {string} Such as "2×3".
+ * @returns {string} Such as "6/12×3".
  */
-const sized = ({ w, h }) => `${w}×${h}`;
+const sized = ({ w, h }) => `${w}/12×${h}`;
 
 /** A sketch's size (DashToday's `.th`), and the room inside its border and padding. */
 const SKETCH = { w: 52, h: 34, pad: 5 };

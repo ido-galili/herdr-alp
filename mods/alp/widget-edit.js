@@ -9,10 +9,10 @@ import { hasTerm, termOf, valuesOf } from "./search-terms.js";
 import { resolveSource } from "./sources.js";
 import { filterById, filtersFor } from "./filters.js";
 import { savedFilterId } from "./filter-picker.js";
-import { ALL_REPOS, TYPES, canAdd, presetById, typeWidget } from "./widget-schema.js";
+import { ALL_REPOS, GRID_COLUMNS, TYPES, canAdd, presetById, typeWidget } from "./widget-schema.js";
 
 /** How many columns a stored layout has. */
-const COLUMNS = 4;
+const COLUMNS = GRID_COLUMNS;
 
 /** A deep copy of plain JSON data. */
 const copy = (value) => (value === undefined ? undefined : JSON.parse(JSON.stringify(value)));
