@@ -85,11 +85,14 @@ export default class WorkspaceChrome extends View {
     if (on && moved) goBack(run);
     const tip = on ? backTooltip(focused(), panes(), spaces()) : "Show Alp";
     const press = () => (on ? goBack(run) : run("layout.select", { stack: WORK_STACK, child: ALP_VIEW }));
+    // A 1px `border` line under it, as the footer has over it, sets it apart from the usage limits.
     return v_flex()
       .size_full()
       .bg(t.chrome)
       .px(8)
-      .pt(6)
+      .justify_center()
+      .border_b(1)
+      .border_color(t.border)
       .text_size(13)
       .when(collapsed, (el) => el.px(0).items_center())
       .child(
