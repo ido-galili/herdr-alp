@@ -77,8 +77,18 @@ any starting view you deleted, at its old place.
 
 Your GitHub as a whole, or one workspace, picked from the Workspace dropdown on
 top (each row in its list says what that workspace covers). It is a dashboard: a grid of
-widgets, 4 columns on a wide tab and 2 on a narrow one (under 960 px; the narrow grid is the
-wide one in reading order, never saved apart). All repos and each workspace have a layout of
+widgets in columns. Each dashboard picks its own column count, 4, 6, 8, 10 or 12, under
+**Columns** in its edit bar: more columns let a card be narrower. A dashboard that never
+picked has 4, as every dashboard had before; a new one starts with 12. Changing the count
+moves no card: each is drawn at the nearest whole columns, and only a card you move or resize
+is stored anew. On a tab too narrow for its columns to be at least 70 px wide, the grid shows
+fewer (the largest even count that fits, never under 2), each card at its share of the row in
+reading order and never thinner than about 140 px, never saved apart. A widget lays itself out
+by how wide it is on screen, not by its columns: a Count card lists its rows beside its number,
+a list adds chips or spreads its groups side by side, a Milestone shortens its words, each at
+the widths it did on the 4-column grid at 960 px. Layouts are stored in 120ths of the row
+(`gridUnits: 120`, see below); a file from before has its layouts moved as it
+loads (each card's place and width times 30), and is written once. All repos and each workspace have a layout of
 their own. Until you edit one, it is the layout Alp ships for that scope, described below, with
 its searches read from your settings, so it looks as the Overview always did. A widget that
 opens GitHub has the GitHub mark at the right end of its top-right icons (its tooltip says
@@ -98,13 +108,17 @@ up.
 ### Editing a layout
 
 **Edit**, on the workspace row, turns edit mode on for the layout you're looking at. An edit
-bar takes the row's place ("Editing Overview · Herdr core"), with Add widget, Tidy up, Reset
-to default, Cancel and Done. Each widget shows its size in cells, a gear for its settings and
+bar takes the row's place ("Editing Overview · Herdr core"), with Columns (4 · 6 · 8 · 10 ·
+12, saved with the layout on Done), Add widget, Tidy up, Reset to default, Cancel and Done.
+Each widget shows its size badge (its width in the dashboard's columns and its rows, such as
+"3/10×2"), a gear for its settings and
 × to remove it; its content dims and stops reacting, so pressing anywhere on it drags it
 (nothing moves until the pointer has gone 4 px). Drag a widget to move it: it stays where
 you drop it, gaps and all, and a widget in its way moves down (and whatever that one then
-meets). Drag its bottom-right corner to resize it within its limits (a number 1 or 2 wide
-and 1 to 6 tall, a list from 2×2 to 4×6), or double-click the corner to fit its height to
+meets). Drag its bottom-right corner to resize it within its limits, a column at a time (any
+widget from 1 column wide; a number up to half the row and 1 to 6 tall, a list up to the whole
+row and 2 to 6 tall). On a tab that shows fewer columns the width changes there too, and is
+kept at the same share of the row (2 of 6 is 4 of 12). Or double-click the corner to fit its height to
 what it shows. A number shows more as it grows taller: a count (its number big, nothing under
 it) lists its oldest or newest items under the number, as many as fit (up to 20); a
 breakdown draws a bar per value, or one stacked bar over a legend (its **Chart** setting: a
@@ -122,8 +136,8 @@ the layout has ("2 here"), the size it lands at and **Add**. Find a type narrows
 puts the type on the grid with a filter that works (a PR list and a Count card on Waiting
 for your review, an Issue list and a Statistics card on Your issues, an Action process on the
 default branches' checks, a Milestone on Next) and opens its settings at **Filter**. The
-grid takes the width the pane leaves and shows 4 columns only when that is 960 px or more,
-else 2 until you close the pane; on a tab under 960 px the pane lies over the grid's right
+grid takes the width the pane leaves, and shows fewer columns while that is too narrow for
+the dashboard's, until you close the pane; on a tab under 960 px the pane lies over the grid's right
 side instead. A widget's settings open in the same pane; opened from Add widget, they take its
 place with a ← back to it. A new widget lands in the first free spot its size fits (a gap counts), with a purple
 ring, and the tab scrolls to it. Any widget can be added twice,
@@ -157,7 +171,10 @@ An edited layout is saved in `~/.config/alp/settings.json` under `dashboards`,
 by view (`dashboard` is the Overview) and then by scope (`*` for All repos, else the
 workspace's name). Only edited layouts are written; a missing one is the default, so a
 widget Alp adds later shows up in it. Renaming a workspace in Settings moves its layout.
-`props.demo` never writes it.
+`props.demo` never writes it. A widget's `x` and `w` are in 120ths of the row and its `y` and
+`h` in rows; `gridUnits: 120` at the file's top says so (a file without it has its layouts in
+the old 4 columns, moved as it loads). The column count is the view's, `gridColumns` in
+`views` (4, 6, 8, 10 or 12; none is 4).
 
 ### Your lists
 

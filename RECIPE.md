@@ -427,8 +427,8 @@ in `alp-view`, shown from the sidebar's Alp entry; it also opens as a tab with
       workspace" (opens Settings) and "Not now", which hides it for good on this computer.
     - Red default branches | Your failing PRs (the old Red checks tile, in two), then your lists (below),
       across every repository in scope (with `"all"`, everything the searches find): Waiting for
-      your review, then Your open PRs | Your issues, two equal columns when the tab is at least
-      960px wide. Narrower, one column in that order.
+      your review, then Your open PRs | Your issues, two equal halves of the row (on the default 4
+      columns, side by side while the grid shows them; a narrower grid keeps their shares).
     - Repos: every repository in scope, most recently pushed first, its rows scrolling inside
       the widget, with a "With open work" toggle (remembered). A row: `owner/name` (dim without open
       work), then chips for private, archived, "local" (a folder is set), open issues, open PRs,
@@ -437,10 +437,10 @@ in `alp-view`, shown from the sidebar's Alp entry; it also opens as a tab with
   - **A workspace**'s default layout; the repository's widgets show only with a `repo` (a
     board-only workspace says what adding one would show). Top to bottom: the tiles, Milestone |
     Waiting for your review, Team in flight (full width), then Your open PRs | Your issues; two
-    equal columns when the tab is at least 960px wide, else one column in the same order. A
+    equal halves of the row, in the same order on a narrower grid. A
     widget the workspace has no part for is left out and its row's other widget takes the width:
     without a board no Team in flight; with only a board no tiles and no Milestone. The parts:
-    - Three tiles, in one row when the tab is at least 960px wide: open bugs by priority
+    - Three tiles, a quarter of the row each: open bugs by priority
       (total, a strip and a chip per priority, counted from the workspace's `priorityField`),
       triage bugs, and open customer issues (any label whose name contains the widget's
       `source.labelMatch`, `customer` by default). A file migrated with a
