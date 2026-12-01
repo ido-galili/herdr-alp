@@ -1201,6 +1201,41 @@ describe("demoFetcher", () => {
     assert.equal(count.total, board.items.length);
   });
 
+  it("puts a PR list and a Count card on its saved board filters on All repos' Overview", async () => {
+    const { demoFetcher } = await import("../mods/alp/sources.js");
+    const { demoConfig } = await import("../mods/alp/demo-data.js");
+    const { filtersFor } = await import("../mods/alp/filters.js");
+    const { OVERVIEW, layoutFor } = await import("../mods/alp/widget-schema.js");
+    const { config } = demoConfig();
+    // The board filters are yours, and the Filter list offers them to both types.
+    for (const type of ["prList", "count"]) {
+      const ids = filtersFor(config.filters, type).map((filter) => filter.id);
+      assert.ok(ids.includes("fboardrev") && ids.includes("fboardprog"), type);
+    }
+    assert.ok(
+      config.filters.some((filter) => filter.id !== "fboardrev" && !filter.builtin),
+      "the migration's too",
+    );
+    const layout = layoutFor(config, OVERVIEW, "*");
+    const prList = layout.find((widget) => widget.id === "boardPrs");
+    const count = layout.find((widget) => widget.id === "boardProgress");
+    assert.deepEqual([prList.type, prList.source], ["prList", { filter: "fboardrev" }]);
+    assert.deepEqual([count.type, count.source], ["count", { filter: "fboardprog" }]);
+    // No two widgets overlap.
+    const cells = layout.flatMap((w) =>
+      Array.from({ length: w.w * w.h }, (_, i) => `${w.x + (i % w.w)},${w.y + Math.floor(i / w.w)}`),
+    );
+    assert.equal(new Set(cells).size, cells.length);
+    const prs = await demoFetcher(resolveSource(prList, "*", config), config);
+    assert.deepEqual(
+      prs.rows.map((row) => [row.kind, row.number]),
+      [["pr", 433]],
+      "the board's PR in review, not its issues",
+    );
+    const counted = await demoFetcher(resolveSource(count, "*", config), config);
+    assert.ok(counted.total > 0 && counted.items.every((item) => item.status === "In Progress"));
+  });
+
   it("gives a 2×2 Action process its last runs", async () => {
     const { demoFetcher } = await import("../mods/alp/sources.js");
     const { demoConfig } = await import("../mods/alp/demo-data.js");

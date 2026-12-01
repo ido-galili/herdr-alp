@@ -14,6 +14,7 @@
 // and Alphorn's Overview layouts written out with those, the Board views with the filters.
 
 import { normalizeConfig } from "./config.js";
+import { normalizeFilters } from "./filters.js";
 import { MODEL_VERSION, boardFilter } from "./data.js";
 import { DEFAULT_PRIORITIES, DEFAULT_QUERIES, DEFAULT_SEARCHES, guessRoles } from "./defaults.js";
 import { today } from "./focus.js";
@@ -21,7 +22,7 @@ import { matchesSearch } from "./search-terms.js";
 import { matchesBoard } from "./board-terms.js";
 import { boardBase } from "./view-state.js";
 import { STARTING_VIEWS } from "./views.js";
-import { OVERVIEW, presetWidget } from "./widget-schema.js";
+import { ALL_REPOS, OVERVIEW, defaultLayout, presetWidget } from "./widget-schema.js";
 
 const MIN = 60000;
 const HOUR = 60 * MIN;
@@ -84,7 +85,57 @@ const RAW_CONFIG = {
 };
 
 /**
- * The demo's edited Overview layout, so the demo shows a custom one beside the defaults: Herdr
+ * The demo's board filters, two of yours on Website's board: the items in review (a PR list on it
+ * lists the board's PRs only) and the items in progress (a Count card counts them all). They show
+ * in the Filter list under Your filters, beside the searches the migration saves.
+ */
+const BOARD_FILTERS = [
+  {
+    id: "fboardrev",
+    name: "Board PRs in review",
+    returns: "items",
+    board: { filter: 'status:"In Review"', workspace: "Website" },
+  },
+  {
+    id: "fboardprog",
+    name: "Board: In progress",
+    returns: "items",
+    board: { filter: 'status:"In Progress"', workspace: "Website" },
+  },
+];
+
+/**
+ * All repos' Overview with the board widgets: its default layout, with a row under the top tiles
+ * for a PR list (2×3) and a Count card (2×3) on the demo's board filters (`BOARD_FILTERS`), the
+ * widgets under them moved down to make room.
+ * @param {object} config The demo settings, normalized, without dashboards.
+ * @returns {object[]} The layout.
+ */
+function allReposOverview(config) {
+  const rows = 3;
+  const widgets = defaultLayout(ALL_REPOS, config).map((widget) =>
+    widget.y >= 1 ? { ...widget, y: widget.y + rows } : widget,
+  );
+  return [
+    ...widgets.filter((widget) => widget.y < 1),
+    { id: "boardPrs", type: "prList", source: { filter: "fboardrev" }, x: 0, y: 1, w: 2, h: rows },
+    {
+      id: "boardProgress",
+      type: "count",
+      source: { filter: "fboardprog" },
+      show: { wide: "oldest" },
+      x: 2,
+      y: 1,
+      w: 2,
+      h: rows,
+    },
+    ...widgets.filter((widget) => widget.y >= 1),
+  ];
+}
+
+/**
+ * The demo's edited Overview layouts, so the demo shows custom ones beside the defaults: All
+ * repos' with the board widgets (`allReposOverview`), and Herdr
  * core's, with Today across the top, Open bugs two columns wide, To triage and Your PRs by review
  * decision, then Milestone beside a renamed review list and Your issues, and Open PRs under them.
  * All repos and the other workspaces keep their default layouts; between them every widget type
@@ -113,6 +164,7 @@ function demoDashboards(config) {
   });
   return {
     [OVERVIEW]: {
+      [ALL_REPOS]: allReposOverview(config),
       "Herdr core": [
         at("today", "today", [0, 0, 4, 2]),
         at("bugs", "openBugs", [0, 2, 2, 1]),
@@ -200,8 +252,8 @@ function releaseWeek(config) {
 }
 
 /**
- * The demo settings, normalized as `loadConfig()` returns them, with one edited Overview layout
- * (`demoDashboards`) and the demo's views: Overview, Board and Herds, then "Release week" (a
+ * The demo settings, normalized as `loadConfig()` returns them, with edited Overview layouts
+ * (`demoDashboards`), two board filters of yours (`BOARD_FILTERS`) and the demo's views: Overview, Board and Herds, then "Release week" (a
  * Dashboard view with its own layouts), "Bugs board" (Website's board filtered to bugs) and
  * "Bugs table" (the open bugs, by priority).
  * @returns {{ config: object, text: string }} The settings and the file text they stand for.
@@ -210,7 +262,14 @@ export function demoConfig() {
   const config = normalizeConfig(RAW_CONFIG);
   const dashboards = { ...demoDashboards(config), vrel: releaseWeek(config) };
   const raw = { ...RAW_CONFIG, dashboards, views: DEMO_VIEWS };
-  return { config: normalizeConfig(raw), text: `${JSON.stringify(raw, null, 2)}\n` };
+  // The migration saves the widgets' searches as filters only in a file without `filters`: the
+  // board filters go in after it.
+  const loaded = normalizeConfig(raw);
+  const filters = normalizeFilters([...(loaded.filters ?? []), ...BOARD_FILTERS]);
+  return {
+    config: { ...loaded, filters },
+    text: `${JSON.stringify({ ...raw, filters }, null, 2)}\n`,
+  };
 }
 
 /**
