@@ -1,18 +1,14 @@
-// Tests for mods/alp-chrome/back-to-terminal.js: when Alp shows in place of the terminals, which
-// terminal the sidebar's Alp entry goes back to, and the commands that show it again. Run with `node --test test/`.
+// Tests for back-to-terminal.js, in mods/alp-chrome (the sidebar's Alp entry) and mods/alp (the ×
+// in Alp's header): the two copies are the same, they tell when Alp shows in place of the
+// terminals, go back with the stack's swap alone, and name the terminal in the tooltip. Run with
+// `node --test test/`.
 
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
 import { test } from "node:test";
-import {
-  ALP_VIEW,
-  WORK_BODY,
-  WORK_STACK,
-  backCommands,
-  backTarget,
-  findNode,
-  noteTerminal,
-  pinnedShown,
-} from "../mods/alp-chrome/back-to-terminal.js";
+
+const COPIES = ["../mods/alp-chrome/back-to-terminal.js", "../mods/alp/back-to-terminal.js"];
+const modules = await Promise.all(COPIES.map((path) => import(path)));
 
 /** Two spaces: api with a shell and a Claude tab, web with one tab. */
 const SPACES = [
@@ -26,82 +22,52 @@ const SPACES = [
   { id: "s2", tabs: [{ id: "t3", name: "web" }] },
 ];
 
-/** Their panes: two terminals and an Alp tab's mod pane. */
+/** Their panes: two terminals. */
 const PANES = [
   { pane: "p1", terminal: "term1", tab: "t1", title: "zsh", name: null },
   { pane: "p2", terminal: "term2", tab: "t2", title: "Claude Code", name: "reviewer" },
-  { pane: "p3", terminal: null, mod: "alp", tab: "t3", title: "Alp", name: null },
 ];
 
-/**
- * The Alp layout's tree with its work stack showing a child.
- * @param {string} active The stack's shown child.
- * @returns {object} The tree.
- */
-const tree = (active) => ({
-  id: "root",
-  children: [{ id: "tabs" }, { id: WORK_STACK, active, children: [{ id: WORK_BODY }, { id: ALP_VIEW }] }],
+test("the sidebar's copy and Alp's are the same file", () => {
+  const [chrome, alp] = COPIES.map((path) => readFileSync(new URL(path, import.meta.url), "utf8"));
+  assert.equal(alp, chrome);
 });
 
-test("finds a layout node by id, and tells when Alp is pinned in place of the terminals", () => {
-  assert.equal(findNode(tree(WORK_BODY), WORK_STACK).active, WORK_BODY);
-  assert.equal(findNode(tree(WORK_BODY), "nope"), null);
-  assert.equal(pinnedShown(tree(ALP_VIEW)), true);
-  assert.equal(pinnedShown(tree(WORK_BODY)), false);
-  assert.equal(pinnedShown({ id: "root", children: [] }), false, "a layout without the work stack");
-  assert.equal(pinnedShown(null), false);
-});
+for (const [index, mod] of modules.entries()) {
+  const { ALP_VIEW, WORK_BODY, WORK_STACK, backTooltip, findNode, goBack, pinnedShown } = mod;
+  const where = COPIES[index];
 
-test("goes back to the terminal noted, in the tab and space it is in now, named for its tooltip", () => {
-  const kept = { space: "s1", tab: "t2", pane: "p2", terminal: "term2" };
-  assert.deepEqual(backTarget(kept, PANES, SPACES), {
-    space: "s1",
-    tab: "t2",
-    pane: "p2",
-    terminal: "term2",
-    label: "reviewer · claude",
+  /**
+   * The Alp layout's tree with its work stack showing a child.
+   * @param {string} active The stack's shown child.
+   * @returns {object} The tree.
+   */
+  const tree = (active) => ({
+    id: "root",
+    children: [{ id: "sidebar" }, { id: WORK_STACK, active, children: [{ id: WORK_BODY }, { id: ALP_VIEW }] }],
   });
-  // A pane moved to another tab is followed there; an unnamed one goes by its title.
-  const moved = PANES.map((pane) => (pane.pane === "p1" ? { ...pane, tab: "t3" } : pane));
-  assert.deepEqual(backTarget({ pane: "p1" }, moved, SPACES), {
-    space: "s2",
-    tab: "t3",
-    pane: "p1",
-    terminal: "term1",
-    label: "zsh · web",
+
+  test(`${where}: finds a node, and tells when Alp shows in place of the terminals`, () => {
+    assert.equal(findNode(tree(WORK_BODY), WORK_STACK).active, WORK_BODY);
+    assert.equal(findNode(tree(WORK_BODY), "nope"), null);
+    assert.equal(pinnedShown(tree(ALP_VIEW)), true);
+    assert.equal(pinnedShown(tree(WORK_BODY)), false);
+    assert.equal(pinnedShown({ id: "root", children: [] }), false, "a layout without the work stack");
+    assert.equal(pinnedShown(null), false);
   });
-});
 
-test("has no terminal to go back to when none is noted, its pane is gone, or it is Alp's own", () => {
-  assert.equal(backTarget(undefined, PANES, SPACES), null);
-  assert.equal(backTarget({ space: "s1" }, PANES, SPACES), null);
-  assert.equal(backTarget({ pane: "gone" }, PANES, SPACES), null);
-  assert.equal(backTarget({ pane: "p3" }, PANES, SPACES), null, "a mod pane is no terminal");
-  assert.equal(backTarget({ pane: "p1" }, PANES, SPACES, "p1"), null, "Alp's own pane");
-});
+  test(`${where}: goes back with the stack's swap alone`, () => {
+    const calls = [];
+    goBack((name, args) => calls.push([name, args]));
+    assert.deepEqual(calls, [["layout.select", { stack: WORK_STACK, child: WORK_BODY }]]);
+  });
 
-test("shows the terminals again, then the noted terminal's space, tab and pane", () => {
-  const target = { space: "s2", tab: "t3", pane: "p1" };
-  assert.deepEqual(backCommands(target, { pinned: true, shownSpace: "s1" }), [
-    ["layout.select", { stack: WORK_STACK, child: WORK_BODY }],
-    ["space.select", { id: "s2" }],
-    ["tab.select", { id: "t3" }],
-    ["pane.focus", { pane: "p1" }],
-  ]);
-  // In the space shown, as an Alp tab: no space to switch, no stack to swap.
-  assert.deepEqual(backCommands(target, { pinned: false, shownSpace: "s2" }), [
-    ["tab.select", { id: "t3" }],
-    ["pane.focus", { pane: "p1" }],
-  ]);
-  // Pinned with no terminal noted: the terminals as they were.
-  assert.deepEqual(backCommands(null, { pinned: true }), [["layout.select", { stack: WORK_STACK, child: WORK_BODY }]]);
-  assert.deepEqual(backCommands(null, { pinned: false }), []);
-});
-
-test("notes a terminal in a pane, and keeps the last one for a mod pane or a terminal block", () => {
-  const focus = { space: "s1", tab: "t1", pane: "p1", terminal: "term1", cwd: "/x", agent: null };
-  assert.deepEqual(noteTerminal(focus), { space: "s1", tab: "t1", pane: "p1", terminal: "term1" });
-  assert.equal(noteTerminal({ space: "s2", tab: "t3", pane: "p3", terminal: null }), null, "an Alp tab");
-  assert.equal(noteTerminal({ space: "s1", tab: "t1", pane: null, terminal: "term9" }), null, "a terminal block");
-  assert.equal(noteTerminal(null), null);
-});
+  test(`${where}: names the focused terminal by its pane's name or title and its tab`, () => {
+    const focus = (pane, tab) => ({ space: "s1", tab, pane, terminal: pane ? "x" : null });
+    assert.equal(backTooltip(focus("p2", "t2"), PANES, SPACES), "Back to reviewer · claude");
+    assert.equal(backTooltip(focus("p1", "t1"), PANES, SPACES), "Back to zsh · shell");
+    // A terminal block has no pane: its tab still names it.
+    assert.equal(backTooltip(focus(null, "t3"), PANES, SPACES), "Back to web");
+    assert.equal(backTooltip(null, PANES, SPACES), "Back to the terminals");
+  });
+}

@@ -1,19 +1,22 @@
-// The sidebar's Alp entry, as data: whether Alp shows in place of the terminals, which terminal
-// the entry goes back to, and the commands that show it again. No UI, no Herdr: main.js reads the
-// live state and runs the commands.
+// Going back from Alp to the terminals, as data: whether Alp shows in place of the terminals, the
+// command that shows them again, and the words that name the terminal you go back to. No UI, no
+// Herdr: the caller reads the live state and runs the command.
 //
-// The entry notes the last terminal pane you focused (`noteTerminal`), `{ space, tab, pane,
-// terminal }`, in itself: showing Alp leaves the focus on that terminal (or, for an Alp tab, on
-// its mod pane), so it still names the terminal you came from. Nothing is shared, so a move
-// between terminals redraws no other mod.
+// Showing Alp in place of the terminals only swaps the Alp layout's `work-stack` to `alp-view`:
+// Herdr's focus stays on the terminal you were in (Alp's block takes no pane focus), and picking a
+// space, a tab or an agent while Alp shows swaps back first. So going back is the swap alone, and
+// Herdr's own focus brings back the terminal you came from.
+//
+// Two copies, kept the same (test/back-to-terminal.test.js checks): mods/alp-chrome (the
+// sidebar's Alp entry) and mods/alp (the × in Alp's header). A mod can't import another's files.
 
-/** The Alp layout's stack that shows the terminals or, pinned in their place, Alp. */
+/** The Alp layout's stack that shows the terminals or, in their place, Alp. */
 export const WORK_STACK = "work-stack";
 
-/** The stack's child that holds the terminals. */
+/** The stack's child that holds the terminals and their tab bar. */
 export const WORK_BODY = "work-body";
 
-/** The stack's child that holds Alp pinned in place of the terminals. */
+/** The stack's child that holds Alp in place of the terminals. */
 export const ALP_VIEW = "alp-view";
 
 /**
@@ -32,64 +35,38 @@ export function findNode(node, id) {
 }
 
 /**
- * Whether Alp shows pinned in place of the terminals: the Alp layout's work stack shows its Alp
- * block.
+ * Whether Alp shows in place of the terminals: the Alp layout's work stack shows its Alp block.
  * @param {any} tree The shown layout, from Herdr's `layout()`.
  * @returns {boolean}
  */
 export const pinnedShown = (tree) => findNode(tree, WORK_STACK)?.active === ALP_VIEW;
 
+/** The `run` arguments that show the terminals again in place of Alp. */
+export const BACK = Object.freeze(["layout.select", Object.freeze({ stack: WORK_STACK, child: WORK_BODY })]);
+
 /**
- * The terminal you are in, to note for going back: only a terminal in a pane counts (a mod pane
- * such as an Alp tab, or a layout's terminal block, does not).
- * @param {{ space: string, tab: string, pane: string | null, terminal: string | null } | null} focus
- *   Herdr's `focused()`.
- * @returns {{ space: string, tab: string, pane: string, terminal: string } | null} The terminal, or
- *   null to keep the one noted before.
+ * Goes back to the terminals: the stack swaps back, and the terminal that kept Herdr's focus shows.
+ * @param {(name: string, args: object) => unknown} run Herdr's `run`.
+ * @returns {void}
  */
-export function noteTerminal(focus) {
-  if (!focus?.pane || !focus.terminal) return null;
-  return { space: focus.space, tab: focus.tab, pane: focus.pane, terminal: focus.terminal };
+export function goBack(run) {
+  run(BACK[0], { ...BACK[1] });
 }
 
 /**
- * The terminal the entry goes back to: the one noted while its pane is still a terminal pane (in
- * the tab and space it is in now), never Alp's own pane.
- * @param {unknown} kept The terminal noted (`noteTerminal`): `{ space, tab, pane, terminal }`.
- * @param {Array<{ pane: string, terminal: string | null, tab: string, title?: string,
- *   name?: string | null }>} panes Every pane (Herdr's `panes()`).
- * @param {Array<{ id: string, tabs: Array<{ id: string, name?: string }> }>} spaces Every space
- *   (Herdr's `spaces()`).
- * @param {string | null} [ownPane] Alp's own pane, when it shows as a tab.
- * @returns {{ space: string | null, tab: string, pane: string, terminal: string, label: string } | null}
- *   The terminal, with `label` (its pane's name, else its title, then its tab's name) for the
- *   tooltip; null when none is kept or its pane is gone.
+ * The tooltip of what goes back: "Back to <pane> · <tab>", naming the terminal that has Herdr's
+ * focus by its pane's name (else its title) and its tab's name.
+ * @param {{ pane: string | null, tab: string } | null} focus Herdr's `focused()`.
+ * @param {Array<{ pane: string, tab: string, title?: string, name?: string | null }>} panes Every
+ *   pane (Herdr's `panes()`).
+ * @param {Array<{ tabs: Array<{ id: string, name?: string }> }>} spaces Every space (Herdr's `spaces()`).
+ * @returns {string} The tooltip; "Back to the terminals" when the focus names no pane.
  */
-export function backTarget(kept, panes, spaces, ownPane = null) {
-  if (!kept || typeof kept !== "object" || typeof kept.pane !== "string") return null;
-  const pane = (panes ?? []).find((each) => each?.pane === kept.pane);
-  if (!pane?.terminal || pane.pane === ownPane) return null;
-  const space = (spaces ?? []).find((each) => (each?.tabs ?? []).some((tab) => tab.id === pane.tab));
-  const tab = space?.tabs.find((each) => each.id === pane.tab);
-  const named = [pane.name, pane.title].find((text) => typeof text === "string" && text.trim());
-  const label = [named?.trim(), tab?.name].filter(Boolean).join(" · ") || "the terminal";
-  return { space: space?.id ?? null, tab: pane.tab, pane: pane.pane, terminal: pane.terminal, label };
-}
-
-/**
- * The commands that go back: the terminals again in place of a pinned Alp, then the noted
- * terminal's space (when another shows), its tab and its pane focused. With no terminal noted, a
- * pinned Alp still shows the terminals again, as they were.
- * @param {{ space: string | null, tab: string, pane: string } | null} target From `backTarget`.
- * @param {{ pinned: boolean, shownSpace?: string | null }} where `pinned`: Alp shows in place of
- *   the terminals; `shownSpace` the space shown now.
- * @returns {Array<[string, object]>} `[command, args]` pairs for Herdr's `run`, in order; none
- *   when there is nothing to go back to.
- */
-export function backCommands(target, { pinned, shownSpace = null }) {
-  const commands = pinned ? [["layout.select", { stack: WORK_STACK, child: WORK_BODY }]] : [];
-  if (!target) return commands;
-  if (target.space && target.space !== shownSpace) commands.push(["space.select", { id: target.space }]);
-  commands.push(["tab.select", { id: target.tab }], ["pane.focus", { pane: target.pane }]);
-  return commands;
+export function backTooltip(focus, panes, spaces) {
+  const pane = focus?.pane ? (panes ?? []).find((each) => each?.pane === focus.pane) : null;
+  const tabId = pane?.tab ?? focus?.tab;
+  const tab = (spaces ?? []).flatMap((space) => space?.tabs ?? []).find((each) => each.id === tabId);
+  const named = [pane?.name, pane?.title].find((text) => typeof text === "string" && text.trim());
+  const words = [named?.trim(), tab?.name].filter(Boolean).join(" · ");
+  return `Back to ${words || "the terminals"}`;
 }

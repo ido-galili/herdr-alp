@@ -4,7 +4,7 @@
 // The Alp entry ({ alp } props), under the brand row, shows Alp in place of the terminals (the
 // layout's `work-stack` swaps to its `alp-view`, the space's tab bar with the terminals) and is
 // lit while it shows, as the active space's row is. Clicked again, it goes back to the terminal
-// you were in, in its tab and space. Going to another tab or space while Alp shows (a space in
+// you were in: the stack swaps back, and Herdr's focus, which stayed on it, shows it. Going to another tab or space while Alp shows (a space in
 // the sidebar, a key) shows the terminals again too. On the rail it's Alp's icon alone.
 //
 // Folded, the sidebar is a RAIL px wide rail. On macOS the traffic lights fill the brand
@@ -16,15 +16,7 @@
 import { View, div, image, svg } from "gpui-kit";
 import { h_flex, v_flex } from "gpui-base";
 import { theme, run, props, window, shared, setShared, updates, layout, focused, panes, spaces } from "herdr";
-import {
-  ALP_VIEW,
-  WORK_BODY,
-  WORK_STACK,
-  backCommands,
-  backTarget,
-  noteTerminal,
-  pinnedShown,
-} from "./back-to-terminal.js";
+import { ALP_VIEW, WORK_STACK, backTooltip, goBack, pinnedShown } from "./back-to-terminal.js";
 
 const RAIL = 60;
 // Alp's llama, from the Alp mod: a colour picture, so it's drawn with image() and never tinted.
@@ -78,28 +70,21 @@ export default class WorkspaceChrome extends View {
   }
   /**
    * The Alp entry: Alp's icon and "Alp", lit while Alp shows in place of the terminals. A click
-   * shows Alp, or goes back to the terminal you were in. It notes that terminal as the focus
-   * moves, and shows the terminals again when another tab or space is picked while Alp shows.
+   * shows Alp, or goes back to the terminal you were in (Herdr's focus stayed on it); the tooltip
+   * names it. It shows the terminals again when another tab or space is picked while Alp shows.
    * @param {Record<string, string>} t The theme.
    * @param {boolean} collapsed Whether the sidebar is the rail.
    * @returns {object}
    */
   alpEntry(t, collapsed) {
     const on = pinnedShown(layout());
-    const noted = noteTerminal(focused());
-    if (noted) this.lastTerminal = noted;
     const space = spaces().find((each) => each.active);
     const where = `${space?.id}:${space?.tabs?.find((tab) => tab.active)?.id}`;
     const moved = this.where !== undefined && where !== this.where;
     this.where = where;
-    if (on && moved) run("layout.select", { stack: WORK_STACK, child: WORK_BODY });
-    const target = on ? backTarget(this.lastTerminal, panes(), spaces()) : null;
-    const tip = on ? `Back to ${target?.label ?? "the terminals"}` : "Show Alp";
-    const press = () => {
-      if (!on) return run("layout.select", { stack: WORK_STACK, child: ALP_VIEW });
-      for (const [command, args] of backCommands(target, { pinned: true, shownSpace: space?.id ?? null }))
-        run(command, args);
-    };
+    if (on && moved) goBack(run);
+    const tip = on ? backTooltip(focused(), panes(), spaces()) : "Show Alp";
+    const press = () => (on ? goBack(run) : run("layout.select", { stack: WORK_STACK, child: ALP_VIEW }));
     return v_flex()
       .size_full()
       .bg(t.chrome)
