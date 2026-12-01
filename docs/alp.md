@@ -77,7 +77,7 @@ any starting view you deleted, at its old place.
 
 Your GitHub as a whole, or one workspace, picked from the Workspace dropdown on
 top (each row in its list says what that workspace covers). It is a dashboard: a grid of
-widgets, 4 columns on a wide tab and 2 on a narrow one (under 1000 px; the narrow grid is the
+widgets, 4 columns on a wide tab and 2 on a narrow one (under 960 px; the narrow grid is the
 wide one in reading order, never saved apart). All repos and each workspace have a layout of
 their own. Until you edit one, it is the layout Alp ships for that scope, described below, with
 its searches read from your settings, so it looks as the Overview always did. A widget that
@@ -122,8 +122,8 @@ the layout has ("2 here"), the size it lands at and **Add**. Find a type narrows
 puts the type on the grid with a filter that works (a PR list and a Count card on Waiting
 for your review, an Issue list and a Statistics card on Your issues, an Action process on the
 default branches' checks, a Milestone on Next) and opens its settings at **Filter**. The
-grid takes the width the pane leaves and shows 4 columns only when that is 1000 px or more,
-else 2 until you close the pane; on a tab under 1000 px the pane lies over the grid's right
+grid takes the width the pane leaves and shows 4 columns only when that is 960 px or more,
+else 2 until you close the pane; on a tab under 960 px the pane lies over the grid's right
 side instead. A widget's settings open in the same pane; opened from Add widget, they take its
 place with a ← back to it. A new widget lands in the first free spot its size fits (a gap counts), with a purple
 ring, and the tab scrolls to it. Any widget can be added twice,
