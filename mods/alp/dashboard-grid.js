@@ -11,7 +11,7 @@
 // gaps stay; a widget in the way is pushed down, and anything it then hits is pushed down too.
 // `pack` is then the one-off "Tidy up".
 
-/** How many columns the grid has: wide (tab ≥ 1000 px) and narrow. */
+/** How many columns the grid has: wide (tab ≥ 960 px) and narrow. */
 export const COLUMNS = { wide: 4, narrow: 2 };
 
 /** The tallest a double-click on the resize handle makes a list. */

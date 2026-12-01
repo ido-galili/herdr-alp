@@ -7,7 +7,7 @@ import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import { TILE, tileRows } from "../mods/alp/tile-layout.js";
 import { FRAME, GRID, cellHeight } from "../mods/alp/widget-layout.js";
-import { GAP, ROW, cellBox } from "../mods/alp/dashboard-drag.js";
+import { GAP, ROW, WIDE_PX, cellBox } from "../mods/alp/dashboard-drag.js";
 
 describe("the grid's sizes, in one place", () => {
   it("keeps 66 px rows and 10 px gaps in GRID", () => {
@@ -18,6 +18,11 @@ describe("the grid's sizes, in one place", () => {
     assert.equal(ROW, GRID.rowPx);
     assert.equal(GAP, GRID.gapPx);
     assert.equal(cellBox({ x: 0, y: 0, w: 1, h: 3 }, 200).height, cellHeight(3));
+  });
+
+  it("has 4 columns from 960 unzoomed px: an Alp tab at zoom 1.4 in a 1686 px window (about 994) is wide", () => {
+    assert.equal(WIDE_PX, 960);
+    assert.ok(1392 / 1.4 >= WIDE_PX);
   });
 
   it("works out a tile's lines from GRID, loaded tile-layout.js first", () => {

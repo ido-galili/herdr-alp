@@ -15,7 +15,7 @@ export const GAP = GRID.gapPx;
  * The tab's width from which the grid has 4 columns, in unzoomed pixels: compare ui.js
  * `unzoomed(width)` with it, as main.js does with the header's breakpoints.
  */
-export const WIDE_PX = 1000;
+export const WIDE_PX = 960;
 
 /** A press that moves less than this (window pixels) is a click, not a drag, as on the Herds map. */
 export const DRAG_SLOP = 4;

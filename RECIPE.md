@@ -290,7 +290,7 @@ in `alp-view`, shown from the sidebar's Alp entry; it also opens as a tab with
     workspace, each row with a dim line saying what it covers ("repo … · board …"), and Edit
     (pencil, right-aligned; tooltip "Move, resize, add and remove this dashboard's widgets").
     Under it the shown scope's layout (`dashboard-view.js`): widgets placed on a grid of 4
-    columns (2 when the tab is under 1000px), rows 66px and gaps 10px, each widget drawn by
+    columns (2 when the tab is under 960px), rows 66px and gaps 10px, each widget drawn by
     `widgets.js` at its size in cells. Narrow is worked out from the wide layout (reading
     order, widths capped at 2, packed upward), never stored. Lists have a fixed height: their
     rows scroll inside and a footer says "5 more ↓". A widget whose own content scrolls (rows
@@ -347,9 +347,9 @@ in `alp-view`, shown from the sidebar's Alp entry; it also opens as a tab with
     scroll), and Add widget and a widget's settings open in the edit pane: a 340px column at the
     right of Alp's content, from under the header to the bottom of the tab (a top and left
     `border`, the top-left corner rounded, `background`), with its own scroll, so scrolling the
-    grid doesn't move it and the other way round. Beside the grid when the tab is 1000px or
-    wider; the grid takes the width left and is 4 columns only when that is 1000px or more.
-    Under 1000px the pane lies over the grid's right side, full height, with a shadow, and the
+    grid doesn't move it and the other way round. Beside the grid when the tab is 960px or
+    wider; the grid takes the width left and is 4 columns only when that is 960px or more.
+    Under 960px the pane lies over the grid's right side, full height, with a shadow, and the
     grid keeps its width. The pane shows one panel at a time: a widget's settings opened while
     Add widget is open take its place, with a ← back arrow before "Widget settings" (back,
     Cancel and Esc show Add widget again as it was; × closes both). Add widget lists only the
@@ -407,7 +407,7 @@ in `alp-view`, shown from the sidebar's Alp entry; it also opens as a tab with
     - Red default branches | Your failing PRs (the old Red checks tile, in two), then your lists (below),
       across every repository in scope (with `"all"`, everything the searches find): Waiting for
       your review, then Your open PRs | Your issues, two equal columns when the tab is at least
-      1000px wide. Narrower, one column in that order.
+      960px wide. Narrower, one column in that order.
     - Repos: every repository in scope, most recently pushed first, its rows scrolling inside
       the widget, with a "With open work" toggle (remembered). A row: `owner/name` (dim without open
       work), then chips for private, archived, "local" (a folder is set), open issues, open PRs,
@@ -416,10 +416,10 @@ in `alp-view`, shown from the sidebar's Alp entry; it also opens as a tab with
   - **A workspace**'s default layout; the repository's widgets show only with a `repo` (a
     board-only workspace says what adding one would show). Top to bottom: the tiles, Milestone |
     Waiting for your review, Team in flight (full width), then Your open PRs | Your issues; two
-    equal columns when the tab is at least 1000px wide, else one column in the same order. A
+    equal columns when the tab is at least 960px wide, else one column in the same order. A
     widget the workspace has no part for is left out and its row's other widget takes the width:
     without a board no Team in flight; with only a board no tiles and no Milestone. The parts:
-    - Three tiles, in one row when the tab is at least 1000px wide: open bugs by priority
+    - Three tiles, in one row when the tab is at least 960px wide: open bugs by priority
       (total, a strip and a chip per priority, counted from the workspace's `priorityField`),
       triage bugs, and open customer issues (any label whose name contains the widget's
       `source.labelMatch`, `customer` by default). A file migrated with a
