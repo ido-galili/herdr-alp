@@ -33,6 +33,31 @@ function find(node, id) {
 // The sidebar's rail goes by its width, not a flag: dragging its edge narrows it too.
 const narrow = () => (find(layout(), "sidebar")?.size?.px ?? Infinity) < 160;
 
+/**
+ * Whether Alp shows in place of the terminals (the Alp layout's `work-stack` on `alp-view`, from
+ * the sidebar's Alp entry): no agent is drawn focused then, the Alp entry is the one lit.
+ * @returns {boolean}
+ */
+const alpShown = () => find(layout(), "work-stack")?.active === "alp-view";
+
+/**
+ * Whether an agent's row is drawn focused: its pane has the focus, unless Alp shows in its place.
+ * @param {{ focused: boolean }} a The agent.
+ * @returns {boolean}
+ */
+const lit = (a) => a.focused && !alpShown();
+
+/**
+ * Focuses a pane (or a terminal). While Alp shows in place of the terminals, the terminals come
+ * back first, so the agent you came from (which still has the focus) shows in one click too.
+ * @param {{ pane?: string, terminal?: string }} target What `pane.focus` takes.
+ * @returns {void}
+ */
+function focusPane(target) {
+  if (alpShown()) run("layout.select", { stack: "work-stack", child: "work-body" });
+  run("pane.focus", target);
+}
+
 // Drops what an agent puts before its title: a status glyph or spinner and the separator
 // after it ("✦  Working", "⠋ - Thinking"), and Codex's blinking "[ ! ] " / "[ . ] " mark.
 // Stops at an opening bracket or quote, so a title that starts with one ("[web] login") keeps it.
@@ -286,7 +311,7 @@ export default class Agents extends View {
     const k = s.t;
     const st = kidStatus(k, this.listed);
     const pic = icon(k.program, 14, t.foreground);
-    const on = k.address === shown;
+    const on = k.address === shown && !alpShown();
     return h_flex()
       .id(`sub-${k.address}`)
       .pl(39)
@@ -299,7 +324,7 @@ export default class Agents extends View {
       .text_size(12.5)
       .when(on, (el) => el.bg(t.raised))
       .hover((s) => s.bg(t.hover))
-      .on_click(() => (this.listed.has(k.address) ? run("pane.focus", { terminal: k.address }) : this.peek(k.address)))
+      .on_click(() => (this.listed.has(k.address) ? focusPane({ terminal: k.address }) : this.peek(k.address)))
       .children(
         s.lines.map((l) =>
           div()
@@ -469,7 +494,7 @@ export default class Agents extends View {
         const color = colors[a.space] ?? "ansi6";
         const fill = color.startsWith("#") ? color : (MARK[color] ?? t[color]);
         const quiet = a.status === "idle";
-        const ring = a.focused ? t.selected : t.chrome;
+        const ring = lit(a) ? t.selected : t.chrome;
         // The status tile, small, on a ring of the row's own background.
         const tile = statusTile(t, a.status, 12);
         const badge = tile ? div().absolute().top(-5).right(-5).p(1).rounded(5).bg(ring).child(tile) : null;
@@ -484,9 +509,9 @@ export default class Agents extends View {
           .justify_center()
           .cursor_pointer()
           .tooltip(`${name}${a.space_name ? ` · ${a.space_name}` : ""}`)
-          .when(a.focused, (el) => el.bg(t.selected))
-          .when(!a.focused, (el) => el.hover((s) => s.bg(t.hover)))
-          .on_click(() => run("pane.focus", { pane: a.pane }))
+          .when(lit(a), (el) => el.bg(t.selected))
+          .when(!lit(a), (el) => el.hover((s) => s.bg(t.hover)))
+          .on_click(() => focusPane({ pane: a.pane }))
           .child(
             div()
               .relative()
@@ -536,7 +561,7 @@ export default class Agents extends View {
         .rounded(8)
         .items_center()
         .gap(9)
-        .when(a.focused, (el) => el.bg(t.selected))
+        .when(lit(a), (el) => el.bg(t.selected))
         .cursor_pointer()
         .hover((s) => s.bg(t.hover))
         .on_hover((on, cx) => {
@@ -544,7 +569,7 @@ export default class Agents extends View {
           else if (this.hovered === a.address) this.hovered = null;
           cx.notify();
         })
-        .on_click(() => run("pane.focus", { pane: a.pane }))
+        .on_click(() => focusPane({ pane: a.pane }))
         .when(Boolean(pic), (el) =>
           el.child(
             div()
