@@ -20,7 +20,7 @@ What's inside:
 | `mods/alp-usage-limits/` | sidebar block: session (5h) and weekly (7d) usage, with time to reset |
 | `mods/alp-pane-agent/` | pane header: icon, name, folder, model/effort/context chips, worktree, branch, status, split/zoom/close |
 | `mods/alp-files/` | Files: Basecamp's file tree, and the editor a file opens in, as a pane beside the terminals: `ctrl-s` saves, edits survive switching files, and a file another program changed asks before it's overwritten (Herdr's `files`, cloned) |
-| `mods/alp-chrome/` | sidebar brand row, the Alp entry under it (Alp in place of the terminals, and back) and the footer: Herdr's `workspace-chrome`, with a 60px rail whose unfold button sits at the top |
+| `mods/alp-chrome/` | sidebar brand row, the Alp entry between the usage limits and Spaces (Alp in place of the terminals, and back) and the footer: Herdr's `workspace-chrome`, with a 60px rail whose unfold button sits at the top |
 | `mods/alp-spaces/` | sidebar spaces list: Herdr's `spaces`, with each space's avatar on the folded rail |
 | `mods/alp-agents/` | sidebar agents list: grouped or priority views, sub-agents under their parent, each Space shown by its avatar |
 | `mods/alp/` | Alp, a team lead's start-of-day tab, in views you can add, rename, reorder and delete, each a Dashboard, a Board, a Table or Herds: an Overview of all your repos or one workspace, a dashboard of widgets you can move, resize, add and remove (bugs by priority, triage, customer issues, nightly, Waiting for your review, Your open PRs, Your issues, milestone, team in flight, Today, repositories), a Board, Herds (sessions and their agents), plain tables of issues and PRs, and Settings |
@@ -93,8 +93,8 @@ Restart running Claude sessions after installing or changing the plugin.
 ## Alp
 
 In an alp cooperative, the senn works the herd. The `alp` mod is the team lead's view of the
-whole alp; it shows as **Alp**. Its entry sits at the top of the sidebar, under the brand row (on
-the folded rail, its icon alone), and belongs to no space. Click it and Alp takes the whole work
+whole alp; it shows as **Alp**. Its entry sits in the sidebar between the usage limits and Spaces,
+with a line above and below it (on the folded rail, its icon alone), and belongs to no space. Click it and Alp takes the whole work
 column in place of the terminals and their tab bar; the entry stays lit while it shows, and Alp's
 header row drags the window. Click it again, or "Back to terminal" at the end of Alp's header (their
 tooltip names the terminal), to go back to the terminal you were in, in its tab and space, or pick a

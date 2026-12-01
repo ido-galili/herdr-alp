@@ -23,19 +23,6 @@
           "window_drag": true
         },
         {
-          "id": "alp-entry",
-          "type": "block",
-          "content": {
-            "mod": "alp-chrome",
-            "props": {
-              "alp": true
-            }
-          },
-          "size": {
-            "px": 40
-          }
-        },
-        {
           "id": "sidebar-lists",
           "type": "column",
           "children": [
@@ -47,6 +34,19 @@
               },
               "content": {
                 "mod": "alp-usage-limits"
+              }
+            },
+            {
+              "id": "alp-entry",
+              "type": "block",
+              "content": {
+                "mod": "alp-chrome",
+                "props": {
+                  "alp": true
+                }
+              },
+              "size": {
+                "px": 40
               }
             },
             {

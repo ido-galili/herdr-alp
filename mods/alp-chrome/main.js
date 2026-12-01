@@ -1,7 +1,7 @@
 // The sidebar's brand row, its Alp entry and its footer: Herdr's workspace-chrome, with Alp's
 // rail. The footer is Settings alone: Add machine is in the Spaces "+" menu (alp-spaces).
 //
-// The Alp entry ({ alp } props), under the brand row, shows Alp in place of the terminals (the
+// The Alp entry ({ alp } props), between the usage limits and Spaces, shows Alp in place of the terminals (the
 // layout's `work-stack` swaps to its `alp-view`, the space's tab bar with the terminals) and is
 // lit while it shows, as the active space's row is. Clicked again, it goes back to the terminal
 // you were in: the stack swaps back, and Herdr's focus, which stayed on it, shows it. Going to another tab or space while Alp shows (a space in
@@ -85,7 +85,8 @@ export default class WorkspaceChrome extends View {
     if (on && moved) goBack(run);
     const tip = on ? backTooltip(focused(), panes(), spaces()) : "Show Alp";
     const press = () => (on ? goBack(run) : run("layout.select", { stack: WORK_STACK, child: ALP_VIEW }));
-    // A 1px `border` line under it, as the footer has over it, sets it apart from the usage limits.
+    // Between the usage limits (whose own 1px `border` line is over it) and Spaces: a 1px `border`
+    // line under it sets it apart from the Spaces list.
     return v_flex()
       .size_full()
       .bg(t.chrome)
