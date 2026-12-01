@@ -4,7 +4,7 @@
 // resolve hook (registered before the modules load) answers "herdr" with a stub, so the modules
 // load as they ship, unchanged.
 
-import { test } from "node:test";
+import { describe, it, test } from "node:test";
 import assert from "node:assert/strict";
 import { registerHooks } from "node:module";
 
@@ -20,7 +20,7 @@ registerHooks({
 
 const { needsWrite, normalizeConfig } = await import("../mods/alp/config.js");
 const { DEFAULT_QUERIES } = await import("../mods/alp/defaults.js");
-const { OLD_ACCOUNT_KEYS, OLD_WORKSPACE_KEYS, migrateFilters, migrateSettings, needsMigration } =
+const { OLD_ACCOUNT_KEYS, OLD_WORKSPACE_KEYS, markGrid, migrateFilters, migrateGrid, migrateSettings, needsMigration } =
   await import("../mods/alp/migrate.js");
 const { ALL_REPOS, OVERVIEW, defaultLayout, layoutFor } = await import("../mods/alp/widget-schema.js");
 const { boardFor } = await import("../mods/alp/view-state.js");
@@ -297,8 +297,8 @@ test("a file package 16 wrote keeps its saved layout's sources and gets the stat
   assert.deepEqual(saved.mine.show, { hideGroups: ["Backlog", "Done", "Parked"] });
   // A Milestone gets nothing: its list's choices went with the list.
   assert.equal(saved.ms.show, undefined);
-  // A widget of a type this Alp doesn't know is kept as it is.
-  assert.deepEqual(saved.w9, { id: "w9", type: "chart", source: { kind: "future" }, x: 2, y: 4, w: 2, h: 2 });
+  // A widget of a type this Alp doesn't know is kept as it is, moved into 120ths of the row.
+  assert.deepEqual(saved.w9, { id: "w9", type: "chart", source: { kind: "future" }, x: 60, y: 4, w: 60, h: 2 });
   // The saved scope isn't written over; the others are written out with the old searches.
   assert.equal(config.dashboards.dashboard.Tuned.length, 5);
   assert.equal(src(byId(config.dashboards.dashboard[ALL_REPOS]).reviews).query, "is:pr review-requested:@me");
@@ -521,7 +521,7 @@ test("F2: a file with no search of a widget's own comes back as it is and needs 
   const onFilters = [own("ms", "milestone", { kind: "milestone" }), own("p", "prList", { filter: "reviews" })];
   for (const raw of [
     { workspaces: [{ name: "W", repo: "a/w" }] },
-    { dashboards: { dashboard: { "*": onFilters } } },
+    { gridUnits: 120, dashboards: { dashboard: { "*": onFilters } } },
     {
       views: [
         { id: "t", name: "T", layout: "table" },
@@ -593,4 +593,91 @@ test("F2 runs once: a second run changes nothing, and a search kept on a widget 
     assert.equal(needsWrite(edited), false);
     assert.deepEqual(byId(normalizeConfig(edited).dashboards.dashboard[ALL_REPOS]).own.source, extra.source);
   }
+});
+
+describe("layouts in 120ths of the row", () => {
+  /** A saved layout on the 4 columns, as a released file has it. */
+  const OLD = [
+    { id: "a", type: "count", x: 0, y: 0, w: 1, h: 1 },
+    { id: "b", type: "prList", x: 1, y: 0, w: 3, h: 3 },
+    { id: "c", type: "repoList", x: 0, y: 3, w: 4, h: 2 },
+    { id: "z", type: "chart", x: 2, y: 5, w: 2, h: 1, settings: { a: 1 } },
+  ];
+  /** The same in 120ths. */
+  const UNITS = [
+    ["a", 0, 0, 30, 1],
+    ["b", 30, 0, 90, 3],
+    ["c", 0, 3, 120, 2],
+    ["z", 60, 5, 60, 1],
+  ];
+  const places = (layout) => layout.map(({ id, x, y, w, h }) => [id, x, y, w, h]);
+
+  it("moves a file without the mark: x and w times 30, rows as they are", () => {
+    const raw = { workspaces: [], dashboards: { dashboard: { "*": OLD }, v1: { Core: [OLD[0]] } } };
+    const before = copy(raw);
+    const { raw: moved, changed } = migrateGrid(raw);
+    assert.equal(changed, true);
+    assert.deepEqual(raw, before, "the file given is not changed");
+    assert.equal(moved.gridUnits, 120);
+    assert.deepEqual(places(moved.dashboards.dashboard["*"]), UNITS);
+    assert.deepEqual(moved.dashboards.v1.Core[0], { ...OLD[0], w: 30 });
+    assert.deepEqual(moved.dashboards.dashboard["*"][3].settings, { a: 1 }, "an unknown type keeps its fields");
+  });
+
+  it("moves a file a 12-column build wrote (gridColumns: 12): times 10, and drops that key", () => {
+    const twelve = OLD.map((one) => ({ ...one, x: one.x * 3, w: one.w * 3 }));
+    const { raw: moved, changed } = migrateGrid({ gridColumns: 12, dashboards: { dashboard: { "*": twelve } } });
+    assert.equal(changed, true);
+    assert.equal("gridColumns" in moved, false);
+    assert.equal(moved.gridUnits, 120);
+    assert.deepEqual(places(moved.dashboards.dashboard["*"]), UNITS);
+  });
+
+  it("moves once: a file with the mark, or with no saved widget, stays as it is", () => {
+    const once = migrateGrid({ dashboards: { dashboard: { "*": OLD } } }).raw;
+    assert.deepEqual(migrateGrid(once), { raw: once, changed: false });
+    const empty = { workspaces: [] };
+    assert.deepEqual(migrateGrid(empty), { raw: empty, changed: false });
+    assert.equal(needsWrite(empty), false);
+  });
+
+  it("reads an older file's layouts with every card in its place, and writes it once", () => {
+    const raw = { workspaces: [{ name: "Core", repo: "acme/core" }], dashboards: { dashboard: { Core: OLD } } };
+    assert.equal(needsWrite(raw), true);
+    const config = normalizeConfig(raw);
+    assert.deepEqual(
+      places(layoutFor(config, OVERVIEW, "Core")),
+      UNITS.filter(([id]) => id !== "z"),
+    );
+    // Its view never picked a column count: it has 4, so it looks as it did.
+    assert.equal(config.views.find((view) => view.id === "dashboard").gridColumns, undefined);
+    const file = written(raw);
+    assert.equal(file.gridUnits, 120);
+    assert.equal(needsWrite(file), false);
+    assert.deepEqual(normalizeConfig(file).dashboards, config.dashboards);
+  });
+
+  it("marks a file with a layout, and only such a file, never with the old key", () => {
+    assert.equal(markGrid({ dashboards: { d: { "*": [OLD[0]] } } }).gridUnits, 120);
+    assert.equal("gridUnits" in markGrid({ gridUnits: 120, dashboards: { d: { "*": [] } } }), false);
+    assert.equal("gridColumns" in markGrid({ gridColumns: 12, dashboards: { d: { "*": [OLD[0]] } } }), false);
+    assert.equal("gridUnits" in markGrid({}), false);
+  });
+
+  it("writes the default layouts an older file's searches fill in, in 120ths, and says so", () => {
+    const raw = {
+      workspaces: [{ name: "Core", repo: "acme/core", queries: { triage: "is:issue label:triage-me" } }],
+    };
+    const { raw: moved, changed } = migrateSettings(raw);
+    assert.equal(changed, true);
+    assert.equal(moved.gridUnits, 120);
+    // Its tiles are a quarter of the row each, its Milestone half: 30 and 60 of 120.
+    assert.deepEqual(moved.dashboards.dashboard.Core.map(({ id, x, w }) => [id, x, w]).slice(0, 4), [
+      ["openBugs", 0, 30],
+      ["triage", 30, 30],
+      ["customer", 60, 30],
+      ["milestone", 0, 60],
+    ]);
+    assert.deepEqual(normalizeConfig(moved).dashboards.dashboard.Core, normalizeConfig(raw).dashboards.dashboard.Core);
+  });
 });

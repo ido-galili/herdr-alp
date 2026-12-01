@@ -47,7 +47,20 @@ import {
 } from "./defaults.js";
 import { BUILTIN_FILTERS, filterFromSource, normalizeFilters, returnsFor, uniqueFilterName } from "./filters.js";
 import { normalizeViews, uniqueName } from "./views.js";
+import { UNITS } from "./dashboard-grid.js";
 import { ALL_REPOS, OVERVIEW, TYPES, defaultLayout, presetFilter, widgetName } from "./widget-schema.js";
+
+/**
+ * The settings key that says the stored layouts' `x` and `w` are in 120ths of the row (`gridUnits:
+ * 120`). A file without it has them in the 4 columns every dashboard had before (`migrateGrid`).
+ */
+export const GRID_KEY = "gridUnits";
+
+/**
+ * The key a build that was never released wrote for layouts on 12 columns (`gridColumns: 12`):
+ * read, then replaced by `GRID_KEY`.
+ */
+const TWELVE_KEY = "gridColumns";
 
 /** The keys a workspace no longer has, each moved into widgets or views first. */
 export const OLD_WORKSPACE_KEYS = Object.freeze([
@@ -494,18 +507,97 @@ export function migrateSearches(raw) {
 }
 
 /**
- * The parsed file with everything an older Alp kept moved: the old settings into the widgets and
- * views (`migrateSearches`), then the widgets' and Table views' searches into filters
- * (`migrateFilters`). A file with nothing to move comes back as it is.
+ * The parsed file with its stored layouts in 120ths of the row: in a file without
+ * `gridUnits: 120`, every saved widget's `x` and `w` times 30 (they were in 4 columns, a quarter
+ * of the row each), or times 10 in one with `gridColumns: 12` (a build that was never released),
+ * rows and heights as they are, so every card keeps its place and size; then `gridUnits: 120`
+ * (and no `gridColumns`), so it happens once. The layouts are found whatever their view and
+ * scope, a widget of a type this Alp doesn't know too. The dashboards keep their column count:
+ * one that never picked has 4, as before (dashboard-grid.js `DEFAULT_COLUMNS`).
+ * @param {object} raw The parsed file, in the workspaces shape.
+ * @returns {{ raw: object, changed: boolean }} `raw`: a new object with `gridUnits: 120` when a
+ *   layout moved or the old key went, else the one given (a file with no saved widget gains the
+ *   key when a layout is written, config.js); `changed`: whether anything did, so the file is
+ *   written once.
+ */
+export function migrateGrid(raw) {
+  if (!plain(raw) || raw[GRID_KEY] === UNITS) return { raw, changed: false };
+  const scale = raw[TWELVE_KEY] === 12 ? UNITS / 12 : UNITS / 4;
+  let changed = Object.hasOwn(raw, TWELVE_KEY);
+  /**
+   * One stored widget in 120ths.
+   * @param {unknown} entry The stored entry.
+   * @returns {unknown} A new widget, or the entry as it is when it has no whole `x` and `w`.
+   */
+  const widened = (entry) => {
+    if (!plain(entry) || !Number.isInteger(entry.x) || !Number.isInteger(entry.w)) return entry;
+    changed = true;
+    return { ...entry, x: entry.x * scale, w: entry.w * scale };
+  };
+  const { [TWELVE_KEY]: _twelve, ...rest } = raw;
+  const next = { ...rest, [GRID_KEY]: UNITS };
+  if (plain(raw.dashboards)) {
+    next.dashboards = Object.fromEntries(
+      Object.entries(raw.dashboards).map(([viewId, scopes]) => [
+        viewId,
+        plain(scopes)
+          ? Object.fromEntries(
+              Object.entries(scopes).map(([key, widgets]) => [
+                key,
+                Array.isArray(widgets) ? widgets.map(widened) : widgets,
+              ]),
+            )
+          : scopes,
+      ]),
+    );
+  }
+  return changed ? { raw: next, changed } : { raw, changed: false };
+}
+
+/**
+ * Whether a parsed file holds a saved layout with a widget in it.
+ * @param {object} raw The parsed file.
+ * @returns {boolean}
+ */
+const hasLayouts = (raw) =>
+  plain(raw?.dashboards) &&
+  Object.values(raw.dashboards).some(
+    (scopes) => plain(scopes) && Object.values(scopes).some((widgets) => Array.isArray(widgets) && widgets.length),
+  );
+
+/**
+ * The parsed file marked as having its layouts in 120ths (`gridUnits: 120`) when it holds a saved
+ * layout, and without the mark when it holds none (there is nothing it would say); never with the
+ * old `gridColumns`. For a file whose layouts are in 120ths already, as one about to be written is.
+ * @param {object} next The file; changed in place.
+ * @returns {object} `next`.
+ */
+export function markGrid(next) {
+  if (hasLayouts(next)) next[GRID_KEY] = UNITS;
+  else delete next[GRID_KEY];
+  delete next[TWELVE_KEY];
+  return next;
+}
+
+/**
+ * The parsed file with everything an older Alp kept moved: its layouts into 120ths of the row
+ * (`migrateGrid`), the old settings into the widgets and views (`migrateSearches`), then the
+ * widgets' and Table views' searches into filters (`migrateFilters`). A file with nothing to
+ * move comes back as it is; one that moved anything has `gridUnits: 120` when it holds a layout.
  * @param {object} raw The parsed file, in the workspaces shape (config.js upgrades the one-repo
  *   shape first).
  * @returns {{ raw: object, changed: boolean }} `raw`: a new object when anything changed, else the
  *   one given; `changed`: whether it did, so the file is written once.
  */
 export function migrateSettings(raw) {
-  const searches = migrateSearches(raw);
+  // The grid first: the layouts the moves below write are in 120ths already.
+  const grid = migrateGrid(raw);
+  const searches = migrateSearches(grid.raw);
   const filters = migrateFilters(searches.raw);
-  return { raw: filters.raw, changed: searches.changed || filters.changed };
+  const changed = grid.changed || searches.changed || filters.changed;
+  // A file the moves wrote layouts into says they are in 120ths.
+  const out = changed && filters.raw[GRID_KEY] !== UNITS ? markGrid({ ...filters.raw }) : filters.raw;
+  return { raw: out, changed };
 }
 
 /**

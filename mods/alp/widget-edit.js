@@ -9,10 +9,11 @@ import { hasTerm, termOf, valuesOf } from "./search-terms.js";
 import { resolveSource } from "./sources.js";
 import { filterById, filtersFor } from "./filters.js";
 import { savedFilterId } from "./filter-picker.js";
+import { UNITS } from "./dashboard-grid.js";
 import { ALL_REPOS, TYPES, canAdd, presetById, typeWidget } from "./widget-schema.js";
 
-/** How many columns a stored layout has. */
-const COLUMNS = 4;
+/** What a stored layout's widths count in: 120ths of the row (dashboard-grid.js `UNITS`). */
+const COLUMNS = UNITS;
 
 /** A deep copy of plain JSON data. */
 const copy = (value) => (value === undefined ? undefined : JSON.parse(JSON.stringify(value)));

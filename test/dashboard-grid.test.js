@@ -1,19 +1,106 @@
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
-import {
-  COLUMNS,
-  clampToLimits,
+import * as grid from "../mods/alp/dashboard-grid.js";
+
+const {
+  COLUMN_CHOICES,
+  DEFAULT_COLUMNS,
+  NEW_COLUMNS,
+  UNITS,
+  columnsOf,
   fitHeight,
-  move,
-  narrow,
+  fromCells,
+  narrowWidth,
   overlaps,
-  pack,
-  place,
   readingOrder,
-  remove,
-  resize,
-  settle,
-} from "../mods/alp/dashboard-grid.js";
+  toCells,
+  wideWidth,
+} = grid;
+
+/**
+ * The columns most of these tests are written in: the layout functions work on any number of
+ * columns, and 4 keeps the cases small. The 12-column grid has its own tests below.
+ */
+const OLD = 4;
+
+/**
+ * `pack` on `OLD` columns unless told otherwise.
+ * @param {object[]} widgets
+ * @param {number} [columns]
+ * @returns {object[]}
+ */
+const pack = (widgets, columns = OLD) => grid.pack(widgets, columns);
+
+/**
+ * `settle` on `OLD` columns unless told otherwise.
+ * @param {object[]} widgets
+ * @param {number} [columns]
+ * @returns {object[]}
+ */
+const settle = (widgets, columns = OLD) => grid.settle(widgets, columns);
+
+/**
+ * `place` on `OLD` columns unless told otherwise.
+ * @param {object[]} widgets
+ * @param {object} one
+ * @param {number} [columns]
+ * @param {object} [options]
+ * @returns {object[]}
+ */
+const place = (widgets, one, columns = OLD, options) => grid.place(widgets, one, columns, options);
+
+/**
+ * `move` on `OLD` columns unless told otherwise.
+ * @param {object[]} widgets
+ * @param {string} id
+ * @param {number} x
+ * @param {number} y
+ * @param {number} [columns]
+ * @param {object} [options]
+ * @returns {object[]}
+ */
+const move = (widgets, id, x, y, columns = OLD, options) => grid.move(widgets, id, x, y, columns, options);
+
+/**
+ * `resize` on `OLD` columns unless told otherwise.
+ * @param {object[]} widgets
+ * @param {string} id
+ * @param {number} w
+ * @param {number} h
+ * @param {number} [columns]
+ * @param {object} [limits]
+ * @param {object} [options]
+ * @returns {object[]}
+ */
+const resize = (widgets, id, w, h, columns = OLD, limits, options) =>
+  grid.resize(widgets, id, w, h, columns, limits, options);
+
+/**
+ * `remove` on `OLD` columns unless told otherwise.
+ * @param {object[]} widgets
+ * @param {string} id
+ * @param {number} [columns]
+ * @param {object} [options]
+ * @returns {object[]}
+ */
+const remove = (widgets, id, columns = OLD, options) => grid.remove(widgets, id, columns, options);
+
+/**
+ * `clampToLimits` on `OLD` columns unless told otherwise.
+ * @param {object} size
+ * @param {object} [limits]
+ * @param {number} [columns]
+ * @returns {object}
+ */
+const clampToLimits = (size, limits, columns = OLD) => grid.clampToLimits(size, limits, columns);
+
+/**
+ * The narrow layout of an `OLD`-column layout on 2 columns, unless told otherwise.
+ * @param {object[]} widgets
+ * @param {number} [columns]
+ * @returns {object[]}
+ */
+const narrow = (widgets, columns = 2) => grid.narrow(widgets, columns, { from: OLD });
 
 /** Sizes as widget-schema gives them: numbers, lists and Today. */
 const NUMBER = { min: { w: 1, h: 1 }, max: { w: 2, h: 6 } };
@@ -84,9 +171,19 @@ const ALL_REPOS = [
   widget("repos", 0, 6, 4, 3),
 ];
 
-describe("COLUMNS", () => {
-  it("is 4 wide and 2 narrow", () => {
-    assert.deepEqual(COLUMNS, { wide: 4, narrow: 2 });
+describe("the column counts", () => {
+  it("stores 120ths of the row, which every count divides", () => {
+    assert.equal(UNITS, 120);
+    assert.deepEqual(COLUMN_CHOICES, [4, 6, 8, 10, 12]);
+    for (const columns of COLUMN_CHOICES) assert.equal(UNITS % columns, 0, `${columns}`);
+  });
+
+  it("gives a dashboard that never picked 4, a new one 12", () => {
+    assert.equal(DEFAULT_COLUMNS, 4);
+    assert.equal(NEW_COLUMNS, 12);
+    assert.equal(columnsOf(undefined), 4);
+    assert.equal(columnsOf(7), 4, "not a choice");
+    assert.equal(columnsOf(10), 10);
   });
 });
 
@@ -140,8 +237,8 @@ describe("clampToLimits", () => {
   });
 
   it("holds the width inside the columns, even below the type's minimum", () => {
-    assert.deepEqual(clampToLimits({ w: 4, h: 3 }, LIST, COLUMNS.narrow), { w: 2, h: 3 });
-    assert.deepEqual(clampToLimits({ w: 3, h: 1 }, { min: { w: 3, h: 1 } }, COLUMNS.narrow), { w: 2, h: 1 });
+    assert.deepEqual(clampToLimits({ w: 4, h: 3 }, LIST, 2), { w: 2, h: 3 });
+    assert.deepEqual(clampToLimits({ w: 3, h: 1 }, { min: { w: 3, h: 1 } }, 2), { w: 2, h: 1 });
   });
 
   it("gives whole cells, at least 1×1, without limits", () => {
@@ -193,7 +290,7 @@ describe("pack", () => {
   it("narrows a widget wider than the columns and brings it inside", () => {
     assert.deepEqual(cells(pack([widget("a", 0, 0, 6, 2)])), ["a 0,0 4×2"]);
     assert.deepEqual(cells(pack([widget("a", 3, 0, 2, 1)])), ["a 2,0 2×1"]);
-    assert.deepEqual(cells(pack([widget("a", 1, 0, 4, 1)], COLUMNS.narrow)), ["a 0,0 2×1"]);
+    assert.deepEqual(cells(pack([widget("a", 1, 0, 4, 1)], 2)), ["a 0,0 2×1"]);
   });
 
   it("pushes overlapping widgets down until they don't", () => {
@@ -338,7 +435,7 @@ describe("move", () => {
 
   it("works on the narrow grid", () => {
     const tiles = [widget("a", 0, 0, 1, 1), widget("b", 1, 0, 1, 1), widget("c", 0, 1, 2, 2)];
-    const moved = move(tiles, "a", 1, 0, COLUMNS.narrow);
+    const moved = move(tiles, "a", 1, 0, 2);
     assertSound(moved, 2);
     assertPacked(moved);
     assert.deepEqual(cells(moved), ["a 1,0 1×1", "b 1,1 1×1", "c 0,2 2×2"]);
@@ -396,7 +493,7 @@ describe("resize", () => {
   });
 
   it("clamps to the narrow grid", () => {
-    assert.deepEqual(cells(resize([widget("a", 0, 0, 2, 2)], "a", 4, 2, COLUMNS.narrow, LIST)), ["a 0,0 2×2"]);
+    assert.deepEqual(cells(resize([widget("a", 0, 0, 2, 2)], "a", 4, 2, 2, LIST)), ["a 0,0 2×2"]);
   });
 
   it("gives the layout packed for an unknown widget", () => {
@@ -431,19 +528,20 @@ describe("remove", () => {
 });
 
 describe("narrow", () => {
-  it("turns a row of four tiles into two rows of two", () => {
+  it("turns a row of four quarter tiles into two rows of two on half the columns", () => {
     const tiles = [widget("a", 0, 0, 1, 1), widget("b", 1, 0, 1, 1), widget("c", 2, 0, 1, 1), widget("d", 3, 0, 1, 1)];
     assert.deepEqual(cells(narrow(tiles)), ["a 0,0 1×1", "b 1,0 1×1", "c 0,1 1×1", "d 1,1 1×1"]);
   });
 
-  it("stacks a 4-column layout in reading order, each at most 2 wide", () => {
+  it("keeps each widget's share of the row, rounded up, in reading order", () => {
     const narrowed = narrow(ALL_REPOS);
+    // Halves of 4 are halves of 2; the whole row stays the whole row.
     assert.deepEqual(cells(narrowed), [
-      "reviews 0,0 2×3",
-      "red 0,3 2×1",
-      "mine 0,4 2×5",
-      "myPrs 0,9 2×3",
-      "repos 0,12 2×3",
+      "reviews 0,0 1×3",
+      "red 1,0 1×1",
+      "mine 1,1 1×5",
+      "myPrs 0,3 1×3",
+      "repos 0,6 2×3",
     ]);
     assertSound(narrowed, 2);
     assertPacked(narrowed);
@@ -463,7 +561,7 @@ describe("narrow", () => {
       readingOrder(narrowed).map((one) => one.id),
       ["bugs", "triage", "customer", "run", "milestone", "inFlight"],
     );
-    assert.deepEqual(cells(narrowed).slice(4), ["milestone 0,2 2×3", "inFlight 0,5 2×4"]);
+    assert.deepEqual(cells(narrowed).slice(4), ["milestone 0,2 1×3", "inFlight 1,2 1×4"]);
   });
 
   it("never puts a widget before the one ahead of it", () => {
@@ -707,5 +805,148 @@ describe("every free change", () => {
       assert.deepEqual([landed.x, landed.y], [x, y]);
       assertSound(layout, 4);
     }
+  });
+});
+
+/**
+ * A layout written on 4 columns, on 12: every `x` and `w` times 3, as a stored layout moves.
+ * @param {object[]} widgets
+ * @returns {object[]}
+ */
+const twelve = (widgets) => widgets.map((one) => ({ ...one, x: one.x * 3, w: one.w * 3 }));
+
+describe("the 12-column grid on a narrower tab", () => {
+  it("gives a width its share of the narrower row, rounded up, never under minW", () => {
+    assert.deepEqual(
+      [2, 3, 4, 6, 9, 12].map((w) => narrowWidth(w, 6)),
+      [1, 2, 2, 3, 5, 6],
+    );
+    assert.deepEqual(
+      [2, 3, 4, 6, 9, 12].map((w) => narrowWidth(w, 4)),
+      [1, 1, 2, 2, 3, 4],
+    );
+    assert.equal(narrowWidth(2, 6, { minW: 2 }), 2);
+    assert.equal(narrowWidth(12, 4, { minW: 9 }), 4, "never over the row");
+    assert.equal(narrowWidth(6, 12), 6, "on 12 columns, as it is");
+  });
+
+  it("takes a narrow width back to its share of the 12", () => {
+    assert.deepEqual(
+      [1, 2, 3, 6].map((w) => wideWidth(w, 6)),
+      [2, 4, 6, 12],
+    );
+    assert.deepEqual(
+      [1, 2, 3, 4].map((w) => wideWidth(w, 4)),
+      [3, 6, 9, 12],
+    );
+  });
+
+  it("lays All repos out on 6 columns: halves stay halves, side by side", () => {
+    const narrowed = grid.narrow(twelve(ALL_REPOS), 6);
+    assert.deepEqual(cells(narrowed), [
+      "reviews 0,0 3×3",
+      "red 3,0 3×1",
+      "mine 3,1 3×5",
+      "myPrs 0,3 3×3",
+      "repos 0,6 6×3",
+    ]);
+    assertSound(narrowed, 6);
+    assertPacked(narrowed);
+  });
+
+  it("lays a row of four tiles out four to a row on 4 columns, two to a row on 6", () => {
+    const tiles = twelve([
+      widget("a", 0, 0, 1, 1),
+      widget("b", 1, 0, 1, 1),
+      widget("c", 2, 0, 1, 1),
+      widget("d", 3, 0, 1, 1),
+    ]);
+    assert.deepEqual(cells(grid.narrow(tiles, 4)), ["a 0,0 1×1", "b 1,0 1×1", "c 2,0 1×1", "d 3,0 1×1"]);
+    assert.deepEqual(cells(grid.narrow(tiles, 6)), ["a 0,0 2×1", "b 2,0 2×1", "c 4,0 2×1", "d 0,1 2×1"]);
+    // Where a cell is too thin to read, each tile takes two.
+    assert.deepEqual(cells(grid.narrow(tiles, 4, { minW: 2 })), ["a 0,0 2×1", "b 2,0 2×1", "c 0,1 2×1", "d 2,1 2×1"]);
+  });
+
+  it("stays sound and packed on 6 and 4 columns after many random changes on 12", () => {
+    let seed = 5;
+    const random = (below) => {
+      seed = (seed * 1103515245 + 12345) % 2147483648;
+      return seed % below;
+    };
+    let layout = [];
+    for (let step = 0; step < 300; step += 1) {
+      const pick = layout.length > 0 ? layout[random(layout.length)].id : null;
+      const roll = random(4);
+      if (roll === 0 || !pick) {
+        layout = grid.place(layout, widget(`w${step}`, 0, 0, 2 + random(11), 1 + random(4)), 12, FREE);
+      } else if (roll === 1) layout = grid.move(layout, pick, random(13), random(12), 12, FREE);
+      else if (roll === 2) layout = grid.resize(layout, pick, 1 + random(13), 1 + random(7), 12, {}, FREE);
+      else layout = grid.remove(layout, pick, 12, FREE);
+      assertSound(layout, 12);
+      for (const columns of [6, 4]) {
+        const narrowed = grid.narrow(layout, columns, { minW: columns === 4 ? 2 : 1 });
+        assertSound(narrowed, columns);
+        assertPacked(narrowed);
+      }
+    }
+  });
+});
+
+describe("a stored layout in 120ths, drawn in cells", () => {
+  /** All repos as stored: quarters of the row, in 120ths. */
+  const STORED = ALL_REPOS.map((one) => ({ ...one, x: one.x * 30, w: one.w * 30 }));
+
+  it("draws it in whole cells of the dashboard's count", () => {
+    assert.deepEqual(cells(toCells(STORED, 4)), cells(ALL_REPOS));
+    assert.deepEqual(
+      cells(toCells(STORED, 12)),
+      cells(STORED.map((one) => ({ ...one, x: one.x / 10, w: one.w / 10 }))),
+    );
+    // On 10 columns a quarter is 2.5 cells: rounded, and two that then overlap are settled apart.
+    const tiles = [
+      { id: "a", type: "count", x: 0, y: 0, w: 30, h: 1 },
+      { id: "b", type: "count", x: 30, y: 0, w: 30, h: 1 },
+    ];
+    const ten = toCells(tiles, 10);
+    assertSound(ten, 10);
+    assert.deepEqual(tiles[1], { id: "b", type: "count", x: 30, y: 0, w: 30, h: 1 }, "stored as it was");
+  });
+
+  it("changes nothing stored when the count changes and nothing moves: 12, then 10, then 12", () => {
+    let stored = STORED;
+    for (const columns of [12, 10, 12, 4, 8]) {
+      const before = toCells(stored, columns);
+      // A move that leaves every widget where it was.
+      const after = grid.move(
+        before,
+        "red",
+        before.find((one) => one.id === "red").x,
+        before.find((one) => one.id === "red").y,
+        columns,
+        { free: true },
+      );
+      stored = fromCells(after, before, stored, columns);
+    }
+    assert.deepEqual(stored, STORED);
+  });
+
+  it("stores what moved in 120ths of the row, and the rest as it was", () => {
+    const before = toCells(STORED, 10);
+    const moved = grid.resize(before, "red", 2, 1, 10, {}, { free: true });
+    const stored = fromCells(moved, before, STORED, 10);
+    assert.deepEqual(
+      stored.find((one) => one.id === "red"),
+      { ...STORED.find((one) => one.id === "red"), w: 24 },
+    );
+    for (const id of ["reviews", "mine", "myPrs", "repos"]) {
+      assert.deepEqual(
+        stored.find((one) => one.id === id),
+        STORED.find((one) => one.id === id),
+        `${id} as it was`,
+      );
+    }
+    // A width set on a narrower grid stores at its exact share.
+    const exact = fromCells(moved, before, STORED, 10, { red: 40 });
+    assert.equal(exact.find((one) => one.id === "red").w, 40);
   });
 });

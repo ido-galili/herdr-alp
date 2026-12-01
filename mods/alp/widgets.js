@@ -3,6 +3,10 @@
 //
 //   renderWidget(widget, { w, h, wide, editing, result, missing, ctx })
 //
+// `w` is the widget's span (widget-layout.js `spanOf`): how wide it is on screen, in quarters of
+// the row at the grid's 960 px edge, not the columns it takes on its dashboard's grid. The sizes
+// below ("1×1", "2×1", "at 4 columns") are spans by rows, so a widget lays out by its width.
+//
 // A number widget (Count card, Statistics card, Action process) is a tile: its label, the number
 // and one line at 1×1 (a Count card's number is 30 px and stands alone), at 2×1 the next most
 // useful thing beside it, and from 2 rows high as many lines under it as fit (tile-layout.js): a
@@ -82,6 +86,7 @@ import {
   sourceWorkspace,
   statLines,
   statValues,
+  tileBeside,
   todaySections,
   contentRows as layoutContentRows,
 } from "./widget-layout.js";
@@ -166,6 +171,14 @@ function seeAll(count) {
  */
 
 /**
+ * A widget's span from its stored width alone (in 120ths of the row), for a caller that gives no
+ * span: its quarters of the row, which is its span at the grid's 960 px edge.
+ * @param {{ w?: number }} widget The widget.
+ * @returns {number} The span, from 1.
+ */
+const storedSpan = (widget) => Math.max(1, Math.round((Number(widget?.w) || 30) / 30));
+
+/**
  * The options every render function takes, filled in: the size from the widget when left out.
  * @param {object} widget The widget.
  * @param {object} [options] `{ w, h, wide, editing, result, missing, ctx }`.
@@ -175,7 +188,7 @@ function seeAll(count) {
 function filled(widget, options = {}) {
   const ctx = options.ctx ?? {};
   return {
-    w: options.w ?? widget.w ?? 1,
+    w: options.w ?? storedSpan(widget),
     h: options.h ?? widget.h ?? 1,
     wide: options.wide ?? true,
     editing: Boolean(options.editing),
@@ -233,11 +246,11 @@ export function layoutContext(widget, ctx = {}) {
  * double-click "fit height" (pass it to dashboard-grid.js `fitHeight`).
  * @param {object} widget The widget.
  * @param {{ data?: any, error?: string } | undefined} result Its source's result.
- * @param {number} [w] Columns; the widget's own by default.
+ * @param {number} [w] Its span (widget-layout.js `spanOf`); from its stored width by default.
  * @param {WidgetContext} [ctx] The context the widget is drawn with.
  * @returns {number} Grid rows, at least its type's smallest height.
  */
-export function contentRows(widget, result, w = widget.w, ctx = {}) {
+export function contentRows(widget, result, w = storedSpan(widget), ctx = {}) {
   return layoutContentRows(widget, result, w, layoutContext(widget, ctx));
 }
 
@@ -809,7 +822,7 @@ function TileFrame(
   const click = editing ? null : (press ?? (url ? () => openUrl(url) : null));
   // The room the corner's buttons take: each a small button, 2 apart.
   const cornerRoom = (CONTROL.sm + 2) * corner.length;
-  const beside = Boolean(more) && h < 2 && w >= 2;
+  const beside = Boolean(more) && tileBeside(w, h);
   const under = (Boolean(more) || Boolean(foot)) && h >= 2;
   const main = v_flex()
     .flex_none()
@@ -1742,9 +1755,9 @@ export const RENDERERS = { prList, issueList, count, statistics, action, milesto
  * @param {object} widget The widget: `{ id, type, preset?, name?, source?, show?, w, h }`.
  * @param {{ w?: number, h?: number, wide?: boolean, editing?: boolean,
  *   result?: { data?: any, error?: string }, missing?: { missing: string, message: string } | null,
- *   ctx?: WidgetContext }} [options] `w`, `h`: the size to draw at (the widget's own by
- *   default; the grid passes the size being resized to); `wide`: the tab is wide (4 grid
- *   columns); `editing`: edit mode, the widget inert; `result`: its source's `{ data }` or
+ *   ctx?: WidgetContext }} [options] `w`: the span to draw at (widget-layout.js `spanOf`, from its
+ *   width on screen; the grid passes it, during a resize at the size being dragged to), `h` its
+ *   rows (the widget's own by default); `wide`: the tab is wide (all 12 grid columns); `editing`: edit mode, the widget inert; `result`: its source's `{ data }` or
  *   `{ error }` (both, when a refresh failed over earlier data), undefined while loading;
  *   `missing`: resolveSource's `{ missing, message }` when it can't be fetched; `ctx`: what
  *   main.js gives (see WidgetContext).

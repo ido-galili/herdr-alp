@@ -2,26 +2,83 @@
 
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
-import { narrow, readingOrder } from "../mods/alp/dashboard-grid.js";
-import {
+import * as grid from "../mods/alp/dashboard-grid.js";
+import * as drag from "../mods/alp/dashboard-drag.js";
+
+const { readingOrder } = grid;
+const {
   GAP,
+  MIN_CARD_PX,
+  MIN_COLUMN_PX,
   ROW,
   applyNarrowSize,
   cellAt,
   cellBox,
   columnWidth,
-  flow,
   gridHeight,
-  keyGrow,
-  keyStep,
   limitsIn,
+  minCells,
   orderOf,
-  reorder,
   rowsForHeight,
   sameCells,
+  shownColumns,
   sizeAt,
   tabTarget,
-} from "../mods/alp/dashboard-drag.js";
+} = drag;
+
+/** The columns most of these tests are written in: the moves work on any number of columns. */
+const OLD = 4;
+
+/**
+ * The narrow layout of an `OLD`-column layout on 2 columns.
+ * @param {object[]} widgets
+ * @returns {object[]}
+ */
+const narrow = (widgets) => grid.narrow(widgets, 2, { from: OLD });
+
+/**
+ * `keyStep` on `OLD` columns unless told otherwise.
+ * @param {object[]} widgets
+ * @param {string} id
+ * @param {string} key
+ * @param {number} [columns]
+ * @param {object} [options]
+ * @returns {object[]}
+ */
+const keyStep = (widgets, id, key, columns = OLD, options) => drag.keyStep(widgets, id, key, columns, options);
+
+/**
+ * `keyGrow` on `OLD` columns unless told otherwise.
+ * @param {object[]} widgets
+ * @param {string} id
+ * @param {string} key
+ * @param {number} [columns]
+ * @param {object} [limits]
+ * @param {object} [options]
+ * @returns {object[]}
+ */
+const keyGrow = (widgets, id, key, columns = OLD, limits, options) =>
+  drag.keyGrow(widgets, id, key, columns, limits, options);
+
+/**
+ * `flow` on `OLD` columns unless told otherwise.
+ * @param {object[]} widgets
+ * @param {string[]} order
+ * @param {number} [columns]
+ * @returns {object[]}
+ */
+const flow = (widgets, order, columns = OLD) => drag.flow(widgets, order, columns);
+
+/**
+ * `reorder` on `OLD` columns unless told otherwise.
+ * @param {object[]} widgets
+ * @param {string} id
+ * @param {number} index
+ * @param {number} [columns]
+ * @param {object} [options]
+ * @returns {object[]}
+ */
+const reorder = (widgets, id, index, columns = OLD, options) => drag.reorder(widgets, id, index, columns, options);
 
 const NUMBER = { min: { w: 1, h: 1 }, max: { w: 2, h: 6 } };
 const LIST = { min: { w: 2, h: 2 }, max: { w: 4, h: 6 } };
@@ -107,10 +164,51 @@ describe("rowsForHeight", () => {
 });
 
 describe("limitsIn", () => {
-  it("caps the width at 2 on the narrow grid", () => {
-    assert.deepEqual(limitsIn(LIST, 2).max, { w: 2, h: 6 });
-    assert.equal(limitsIn(LIST, 4), LIST);
-    assert.deepEqual(limitsIn(NUMBER, 2).max, { w: 2, h: 6 });
+  /** A list's limits, widths in 120ths: the whole row at most. */
+  const LIST = { min: { w: 1, h: 2 }, max: { w: 120, h: 6 } };
+  /** A Count card's: half the row at most. */
+  const COUNT = { min: { w: 1, h: 1 }, max: { w: 60, h: 6 } };
+
+  it("lets any widget be 1 column, and as wide as its share of the row, in this grid's cells", () => {
+    assert.deepEqual(limitsIn(LIST, 12), { min: { w: 1, h: 2 }, max: { w: 12, h: 6 } });
+    assert.deepEqual(limitsIn(LIST, 10), { min: { w: 1, h: 2 }, max: { w: 10, h: 6 } });
+    assert.deepEqual(limitsIn(COUNT, 10), { min: { w: 1, h: 1 }, max: { w: 5, h: 6 } });
+    assert.deepEqual(limitsIn(COUNT, 4), { min: { w: 1, h: 1 }, max: { w: 2, h: 6 } });
+  });
+
+  it("never lets a card under the cells it needs to be read", () => {
+    assert.equal(limitsIn(LIST, 4, 2).min.w, 2);
+    assert.equal(limitsIn(COUNT, 4, 3).max.w, 3, "the largest is never under the smallest");
+    assert.equal(limitsIn(COUNT, 4, 9).min.w, 4, "never over the row");
+  });
+});
+
+describe("shownColumns and minCells", () => {
+  it("shows the dashboard's columns while each is at least MIN_COLUMN_PX, else the largest even count that is", () => {
+    assert.equal(MIN_COLUMN_PX, 70);
+    // 12 columns need about 950 px; 10 about 790; 8 about 630; 6 about 470; 4 about 310.
+    assert.equal(shownColumns(12, 1400), 12);
+    assert.equal(shownColumns(12, 924), 10);
+    assert.equal(shownColumns(12, 700), 8);
+    assert.equal(shownColumns(12, 500), 6);
+    assert.equal(shownColumns(12, 320), 4);
+    assert.equal(shownColumns(12, 200), 2, "never under 2");
+    assert.equal(shownColumns(4, 924), 4, "never more than the dashboard's");
+    assert.equal(shownColumns(10, 924), 10);
+    assert.equal(shownColumns(4, 200), 2);
+    assert.equal(shownColumns(8, 0), 8, "a grid not measured yet shows the dashboard's");
+  });
+
+  it("gives a card the cells that make it at least MIN_CARD_PX wide", () => {
+    // 12 columns at the 960 px edge: a column is about 68 px, so 2 of them.
+    assert.equal(minCells(columnWidth(924, 12), 12), 2);
+    // 6 at 640 px: about 92 px, so 2; at 959 px, about 145, so 1.
+    assert.equal(minCells(columnWidth(604, 6), 6), 2);
+    assert.equal(minCells(columnWidth(923, 6), 6), 1);
+    // 4 on a very narrow tab: half the row.
+    assert.equal(minCells(columnWidth(300, 4), 4), 2);
+    assert.ok(cellBox({ x: 0, y: 0, w: 2, h: 1 }, columnWidth(924, 12)).width >= MIN_CARD_PX);
+    assert.equal(minCells(0, 4), 1);
   });
 });
 
@@ -251,17 +349,29 @@ describe("flow", () => {
 });
 
 describe("applyNarrowSize", () => {
+  /** All repos on 12 columns, in cells. */
+  const WIDE12 = ALL_REPOS.map((one) => ({ ...one, x: one.x * 3, w: one.w * 3 }));
+  const LIST12 = { min: { w: 1, h: 2 }, max: { w: 12, h: 6 } };
+
   it("keeps the wide width when only the height changed", () => {
-    const next = applyNarrowSize(ALL_REPOS, "repos", 2, { w: 2, h: 5 }, LIST);
+    const next = applyNarrowSize(WIDE12, "repos", 6, { w: 6, h: 5 }, LIST12, { columns: 6, from: 12 });
     const repos = next.find((w) => w.id === "repos");
-    assert.equal(repos.w, 4);
+    assert.equal(repos.w, 12);
     assert.equal(repos.h, 5);
   });
 
-  it("takes the narrow width when it changed", () => {
-    const layout = [at("a", 0, 0, 2, 1), at("b", 2, 0, 2, 1)];
-    const next = applyNarrowSize(layout, "a", 2, { w: 1, h: 1 }, NUMBER);
-    assert.equal(next.find((w) => w.id === "a").w, 1);
+  it("writes a width changed on a narrow tab back at its share of the 12", () => {
+    // A list filling the row on 6 columns, made a third of it: 4 of 12.
+    const third = applyNarrowSize(WIDE12, "repos", 6, { w: 2, h: 3 }, LIST12, { columns: 6, free: true, from: 12 });
+    assert.equal(third.find((w) => w.id === "repos").w, 4);
+    // On 4 columns, a quarter: 3 of 12.
+    const quarter = applyNarrowSize(WIDE12, "repos", 4, { w: 1, h: 3 }, LIST12, { columns: 4, free: true, from: 12 });
+    // On a 10-column dashboard shown on 4, a quarter of the row is 2.5 of its cells: 3.
+    const ten = ALL_REPOS.map((one) => ({ ...one, x: Math.round(one.x * 2.5), w: Math.round(one.w * 2.5) }));
+    const LIST10 = { min: { w: 1, h: 2 }, max: { w: 10, h: 6 } };
+    const tenth = applyNarrowSize(ten, "repos", 4, { w: 1, h: 3 }, LIST10, { columns: 4, free: true, from: 10 });
+    assert.equal(tenth.find((w) => w.id === "repos").w, 3);
+    assert.equal(quarter.find((w) => w.id === "repos").w, 3);
   });
 });
 

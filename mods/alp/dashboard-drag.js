@@ -4,7 +4,17 @@
 // are the ones an element is written in (`.left(..)`, `.w(..)`): divide window pixels (event
 // positions, `on_size_change`) by the app's zoom before passing them in.
 
-import { COLUMNS, move, pack, readingOrder, resize, settle } from "./dashboard-grid.js";
+import {
+  NEW_COLUMNS,
+  UNITS,
+  move,
+  narrowWidth,
+  pack,
+  readingOrder,
+  resize,
+  settle,
+  wideWidth,
+} from "./dashboard-grid.js";
 import { GRID } from "./widget-layout.js";
 
 /** A grid row's height and the gap between cells, in pixels (widget-layout.js `GRID`). */
@@ -12,10 +22,50 @@ export const ROW = GRID.rowPx;
 export const GAP = GRID.gapPx;
 
 /**
- * The tab's width from which the grid has 4 columns, in unzoomed pixels: compare ui.js
- * `unzoomed(width)` with it, as main.js does with the header's breakpoints.
+ * The tab's width from which the edit pane goes beside the grid instead of over it, in unzoomed
+ * pixels: compare ui.js `unzoomed(width)` with it, as main.js does with the header's breakpoints.
  */
 export const WIDE_PX = 960;
+
+/**
+ * The narrowest a column is drawn, in unzoomed pixels: on a grid too narrow for a dashboard's
+ * columns at this width, it shows fewer (`shownColumns`).
+ */
+export const MIN_COLUMN_PX = 70;
+
+/**
+ * The narrowest a card is drawn, in unzoomed pixels: a card takes at least the cells that make
+ * it this wide (`minCells`), so none is too thin to read, whatever the dashboard's columns.
+ */
+export const MIN_CARD_PX = 140;
+
+/**
+ * How many columns a grid this wide shows for a dashboard's column count: the count itself when
+ * each column is at least `MIN_COLUMN_PX` wide there, else the largest even count under it that
+ * is, never fewer than 2. A grid not measured yet shows the count.
+ * @param {number} chosen The dashboard's column count (4, 6, 8, 10 or 12).
+ * @param {number} width The grid's width, in unzoomed pixels.
+ * @returns {number} The columns shown.
+ */
+export function shownColumns(chosen, width) {
+  if (!(width > 0)) return chosen;
+  for (let columns = chosen; columns > 2; columns -= columns % 2 ? 1 : 2) {
+    if (columnWidth(width, columns) >= MIN_COLUMN_PX) return columns;
+  }
+  return Math.min(chosen, 2);
+}
+
+/**
+ * The fewest cells a card takes on a grid with columns this wide, so it is at least
+ * `MIN_CARD_PX` across: 1 or more, never over the columns.
+ * @param {number} colWidth A column's width (`columnWidth`).
+ * @param {number} columns The grid's columns.
+ * @returns {number} Cells.
+ */
+export function minCells(colWidth, columns) {
+  if (!(colWidth > 0)) return 1;
+  return clamp(Math.ceil((MIN_CARD_PX + GAP) / (colWidth + GAP) - 1e-9), 1, columns);
+}
 
 /** A press that moves less than this (window pixels) is a click, not a drag, as on the Herds map. */
 export const DRAG_SLOP = 4;
@@ -144,15 +194,18 @@ export function rowsForHeight(height) {
 }
 
 /**
- * A type's size limits as the narrow grid allows them: at most 2 columns wide.
+ * A type's size limits (widths in 120ths of the row, widget-schema.js `TYPES`) in the cells of a
+ * grid of `columns`: no narrower than `minW` cells (1, or the cells that make a card readable,
+ * `minCells`), no wider than its largest share of the row, rounded up, nor the row. Heights stay.
  * @param {{ min?: object, max?: object } | undefined} limits The type's sizes.
  * @param {number} columns The grid's columns.
- * @returns {{ min?: object, max?: object }} The limits, narrowed when `columns` is narrow.
+ * @param {number} [minW] The fewest cells a card takes on this grid.
+ * @returns {{ min?: object, max?: object }} The limits in this grid's cells.
  */
-export function limitsIn(limits = {}, columns = COLUMNS.wide) {
-  if (columns >= COLUMNS.wide) return limits;
-  const maxW = Math.min(limits.max?.w ?? columns, columns);
-  return { ...limits, max: { ...limits.max, w: maxW } };
+export function limitsIn(limits = {}, columns = NEW_COLUMNS, minW = 1) {
+  const min = Math.min(columns, Math.max(1, minW));
+  const max = Math.max(min, narrowWidth(limits.max?.w ?? UNITS, columns, { from: UNITS }));
+  return { ...limits, min: { ...limits.min, w: min }, max: { ...limits.max, w: max } };
 }
 
 /** The step each arrow key takes, in cells. */
@@ -181,7 +234,7 @@ export const isArrow = (key) => Object.hasOwn(STEPS, key);
  * @param {{ free?: boolean }} [options] `free`: keep the gaps (edit mode), else pack.
  * @returns {object[]} The new layout, packed unless `free`; the input is not changed.
  */
-export function keyStep(widgets, id, key, columns = COLUMNS.wide, { free = false } = {}) {
+export function keyStep(widgets, id, key, columns = NEW_COLUMNS, { free = false } = {}) {
   const me = widgets.find((widget) => widget.id === id);
   const step = STEPS[key];
   const tidy = (layout) => (free ? settle(layout, columns) : pack(layout, columns));
@@ -232,15 +285,16 @@ export function keyStep(widgets, id, key, columns = COLUMNS.wide, { free = false
  * @param {string} id The widget to resize.
  * @param {"left" | "right" | "up" | "down"} key The arrow.
  * @param {number} [columns] The grid's columns.
- * @param {{ min?: object, max?: object }} [limits] The widget type's sizes.
+ * @param {{ min?: object, max?: object }} [limits] The widget type's sizes on this grid (`limitsIn` for a narrower one).
  * @param {{ free?: boolean }} [options] `free`: keep the gaps (edit mode), else pack.
  * @returns {object[]} The new layout, packed unless `free`; the input is not changed.
  */
-export function keyGrow(widgets, id, key, columns = COLUMNS.wide, limits = {}, { free = false } = {}) {
+export function keyGrow(widgets, id, key, columns = NEW_COLUMNS, limits = {}, { free = false } = {}) {
   const me = widgets.find((widget) => widget.id === id);
   const step = STEPS[key];
   if (!me || !step) return free ? settle(widgets, columns) : pack(widgets, columns);
-  return resize(widgets, id, me.w + step[0], me.h + step[1], columns, limitsIn(limits, columns), { free });
+  // The limits are this grid's own: a narrower grid's caller passes them through `limitsIn`.
+  return resize(widgets, id, me.w + step[0], me.h + step[1], columns, limits, { free });
 }
 
 /**
@@ -251,7 +305,7 @@ export function keyGrow(widgets, id, key, columns = COLUMNS.wide, limits = {}, {
  * @param {number} [columns] The grid's columns.
  * @returns {object[]} New widgets, in the layout's own order.
  */
-export function flow(widgets, order, columns = COLUMNS.wide) {
+export function flow(widgets, order, columns = NEW_COLUMNS) {
   const items = widgets.map((widget) => ({ ...widget, w: clamp(widget.w, 1, columns) }));
   const byId = new Map(items.map((item) => [item.id, item]));
   const placed = [];
@@ -294,7 +348,7 @@ export function flow(widgets, order, columns = COLUMNS.wide) {
  *   mode), else it packs.
  * @returns {object[]} The new wide layout; the input is not changed.
  */
-export function reorder(widgets, id, index, columns = COLUMNS.wide, { free = false } = {}) {
+export function reorder(widgets, id, index, columns = NEW_COLUMNS, { free = false } = {}) {
   const tidy = (layout) => (free ? settle(layout, columns) : pack(layout, columns));
   const before = orderOf(widgets);
   if (!before.includes(id)) return tidy(widgets);
@@ -313,22 +367,33 @@ export function reorder(widgets, id, index, columns = COLUMNS.wide, { free = fal
 }
 
 /**
- * The wide layout after a widget was resized on the narrow grid. Its height carries over as it
- * is. Its width carries over only when it changed (narrow allows 1 or 2), so a 4-wide list made
- * taller while narrow stays 4 wide.
- * @param {object[]} widgets The wide layout.
+ * The dashboard's own layout (in cells of its column count) after a widget was resized on a
+ * narrower grid. Its height carries over as it is. Its width carries over only when it changed,
+ * at the same share of the row (`wideWidth`: 2 of 6 is 4 of 12, 1 of 4 is 3 of 12), so a list
+ * made taller while narrow keeps its width. To store the width at that share exactly, give
+ * dashboard-grid.js `fromCells` `size.w * 120 / columns` for it.
+ * @param {object[]} widgets The dashboard's layout, in cells of `from` columns.
  * @param {string} id The widget resized.
  * @param {number} narrowW Its width on the narrow grid before the resize.
  * @param {{ w: number, h: number }} size Its size on the narrow grid after it.
- * @param {{ min?: object, max?: object }} [limits] The widget type's sizes.
- * @param {{ free?: boolean }} [options] `free`: keep the wide layout's gaps (edit mode), else pack.
- * @returns {object[]} The new wide layout; the input is not changed.
+ * @param {{ min?: object, max?: object }} [limits] The widget's limits in `from` columns' cells.
+ * @param {{ free?: boolean, columns?: number, from?: number }} [options] `free`: keep the
+ *   layout's gaps (edit mode), else pack; `columns`: the narrow grid's columns (6); `from`: the
+ *   dashboard's (12).
+ * @returns {object[]} The new layout, in cells of `from` columns; the input is not changed.
  */
-export function applyNarrowSize(widgets, id, narrowW, size, limits = {}, { free = false } = {}) {
+export function applyNarrowSize(
+  widgets,
+  id,
+  narrowW,
+  size,
+  limits = {},
+  { free = false, columns = 6, from = NEW_COLUMNS } = {},
+) {
   const me = widgets.find((widget) => widget.id === id);
-  if (!me) return free ? settle(widgets, COLUMNS.wide) : pack(widgets, COLUMNS.wide);
-  const w = size.w === narrowW ? me.w : size.w;
-  return resize(widgets, id, w, size.h, COLUMNS.wide, limits, { free });
+  if (!me) return free ? settle(widgets, from) : pack(widgets, from);
+  const w = size.w === narrowW ? me.w : wideWidth(size.w, columns, from);
+  return resize(widgets, id, w, size.h, from, limits, { free });
 }
 
 /**

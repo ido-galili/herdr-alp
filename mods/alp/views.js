@@ -6,7 +6,9 @@
 // which keep the old tab ids ("dashboard", "board", "herds") so links and the remembered tab keep
 // working. A view's dashboard layouts are under `dashboards[<view id>]` (config.js).
 //
-//   { id, name, layout: "dashboard", switch }                  switch: a layout per workspace
+//   { id, name, layout: "dashboard", switch, gridColumns? }    switch: a layout per workspace;
+//                                                               gridColumns: 4, 6, 8, 10 or 12, its
+//                                                               grid's columns (none: 4, as before)
 //   { id, name, layout: "board", workspace?, boardView?, source? }  boardView overrides the workspace's;
 //                                                               source { filter } names the saved board filter
 //                                                               boardView.query was copied from
@@ -113,7 +115,11 @@ function normalizeView(entry) {
     layout,
     ...rest,
   };
-  if (layout === "dashboard") view.switch = view.switch !== false;
+  if (layout === "dashboard") {
+    view.switch = view.switch !== false;
+    // Its grid's column count (dashboard-grid.js `COLUMN_CHOICES`); without one it has 4.
+    if (![4, 6, 8, 10, 12].includes(view.gridColumns)) delete view.gridColumns;
+  }
   if (layout === "board") {
     if (typeof view.workspace !== "string" || !view.workspace.trim()) delete view.workspace;
     if (plain(view.boardView)) {

@@ -56,8 +56,9 @@ import {
   withViewsAndDashboards,
 } from "./config.js";
 import { MODEL_VERSION, boardFilter, loadBoard, loadBoardView, loadPickStates } from "./data.js";
-import { COLUMNS, place, resize } from "./dashboard-grid.js";
-import { WIDE_PX as WIDE } from "./dashboard-drag.js";
+import { NEW_COLUMNS, UNITS, columnsOf, fromCells, place, resize, toCells } from "./dashboard-grid.js";
+import { WIDE_PX as WIDE, limitsIn } from "./dashboard-drag.js";
+import { migrateGrid } from "./migrate.js";
 import { DashboardView, EditButton } from "./dashboard-view.js";
 import { FocusStore, pickId } from "./focus.js";
 import { FilterDialog, openFilterDialog } from "./filter-dialog.js";
@@ -1670,7 +1671,8 @@ export default class AlpView extends View {
    */
   async writeLayout(key, layout, viewId = this.dashId()) {
     if (this.demo) {
-      const next = withDashboardLayout({ dashboards: this.config.dashboards }, viewId, key, layout);
+      // The demo's layouts are in 120ths already (`gridUnits`), so none moves as it is written.
+      const next = withDashboardLayout({ gridUnits: UNITS, dashboards: this.config.dashboards }, viewId, key, layout);
       this.demoDashboards = normalizeDashboards(next.dashboards);
       this.config = { ...this.config, dashboards: this.demoDashboards };
       this.knownMemo = null;
@@ -2176,6 +2178,8 @@ export default class AlpView extends View {
     } catch (error) {
       throw new Error(`${configPath()} is not valid JSON: ${error}`);
     }
+    // Layouts still in 4 columns move into 120ths first, so a change that copies them copies those.
+    raw = migrateGrid(raw ?? {}).raw;
     const result = change(normalizeViews(raw?.views), raw?.dashboards ?? {});
     if (!result) return null;
     const next = withViewsAndDashboards(raw ?? {}, viewsToWrite(result.views), result.dashboards ?? null);
@@ -2523,9 +2527,11 @@ export default class AlpView extends View {
      * @returns {{ views: object[], dashboards: Record<string, object> | null, id: string }}
      */
     const change = (views, dashboards) => {
-      const next = addView(views, { ...view, id });
-      const added = next[next.length - 1];
       const from = copyLayoutsFrom ? views.find((each) => each.id === copyLayoutsFrom) : null;
+      // A new Dashboard starts on 12 columns; a copy of one takes its count.
+      const grid = view.layout === "dashboard" ? { gridColumns: from ? columnsOf(from.gridColumns) : NEW_COLUMNS } : {};
+      const next = addView(views, { ...view, ...grid, id });
+      const added = next[next.length - 1];
       return { views: next, dashboards: from ? copyLayouts(dashboards, from, added.id, config) : null, id: added.id };
     };
     const shown = change(this.views(), config?.dashboards ?? {});
@@ -3495,6 +3501,9 @@ export default class AlpView extends View {
       scope,
       draft,
       start: JSON.stringify(draft),
+      // The view's column count, picked in the edit bar and saved on Done.
+      columns: columnsOf(view.gridColumns),
+      startColumns: columnsOf(view.gridColumns),
       prev: null,
       newId: null,
       undo: null,
@@ -3571,7 +3580,12 @@ export default class AlpView extends View {
     if (!edit) return;
     const id = newWidgetId(edit.draft);
     const before = edit.draft;
-    edit.draft = place(before, { ...widget, id }, COLUMNS.wide, { free: true });
+    // Placed in whole cells of the dashboard's columns, then stored in 120ths of the row.
+    const columns = edit.columns;
+    const cells = toCells(before, columns);
+    const w = Math.min(columns, Math.max(1, Math.round((widget.w * columns) / UNITS)));
+    const placed = place(cells, { ...widget, id, w }, columns, { free: true });
+    edit.draft = fromCells(placed, cells, before, columns);
     edit.prev = before;
     edit.newId = id;
     edit.undo = { note: `Added ${widgetName(widget, allFilters(this.filters()))}`, layout: before };
@@ -3620,7 +3634,8 @@ export default class AlpView extends View {
   finishEdit(layout, cx) {
     const edit = this.edit;
     if (!edit || edit.saving) return;
-    if (JSON.stringify(layout) === edit.start) {
+    const columnsChanged = edit.columns !== edit.startColumns;
+    if (JSON.stringify(layout) === edit.start && !columnsChanged) {
       this.dropWidgetSettings(cx);
       this.edit = null;
       cx.notify();
@@ -3632,7 +3647,14 @@ export default class AlpView extends View {
     cx.notify();
     cx.spawn(async (cx) => {
       try {
-        await this.writeLayout(edit.key, layout, edit.viewId);
+        if (JSON.stringify(layout) !== edit.start) await this.writeLayout(edit.key, layout, edit.viewId);
+        // The column count is the view's: every scope of it draws with it.
+        if (columnsChanged) {
+          await this.changeViews((views) => {
+            const next = updateView(views, edit.viewId, { gridColumns: edit.columns });
+            return next === views ? null : { views: next };
+          });
+        }
         if (this.edit === edit) this.edit = null;
       } catch (error) {
         edit.error = String(error?.message ?? error);
@@ -3700,6 +3722,7 @@ export default class AlpView extends View {
         milestones: (name) => (this.milestonesOf(name)?.list ?? []).map((milestone) => milestone.title),
         filters: this.filters(),
         focus: focus === "filter" ? "filter" : null,
+        columns: this.edit.columns,
       }),
     };
     this.edit.renaming = null;
@@ -3816,7 +3839,14 @@ export default class AlpView extends View {
     if (!old) return;
     let next = before.map((each) => (each.id === widget.id ? { ...widget, x: old.x, y: old.y } : each));
     const limits = TYPES[widget.type]?.sizes;
-    if (limits) next = resize(next, widget.id, widget.w, widget.h, COLUMNS.wide, limits, { free: true });
+    if (limits) {
+      // Kept inside its new type's limits, in whole cells of the dashboard's columns.
+      const columns = edit.columns;
+      const cells = toCells(next, columns);
+      const me = cells.find((each) => each.id === widget.id);
+      const resized = resize(cells, widget.id, me.w, me.h, columns, limitsIn(limits, columns), { free: true });
+      next = fromCells(resized, cells, next, columns);
+    }
     edit.prev = before;
     edit.draft = next;
     edit.settings = null;
@@ -3964,6 +3994,7 @@ export default class AlpView extends View {
         config: this.config,
         query: edit.add.query,
         added: edit.newId ? edit.addedType : null,
+        columns: edit.columns,
         onQuery: (text, cx) => {
           edit.add.query = text;
           cx.notify();
@@ -4125,6 +4156,13 @@ export default class AlpView extends View {
       layout,
       editing: Boolean(edit),
       wide,
+      // The view's column count (4 for one that never picked); in edit mode, the one being picked.
+      columns: edit ? edit.columns : columnsOf(view.gridColumns),
+      onColumns: (columns, cx) => {
+        if (!this.edit) return;
+        this.edit.columns = columns;
+        cx.notify();
+      },
       title: view.name,
       subtitle: view.switch === false ? undefined : ws ? ws.name : "All repos",
       renderWidget: (widget, size) => this.drawWidget(widget, size, scope, ctx),

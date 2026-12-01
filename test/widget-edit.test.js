@@ -94,7 +94,7 @@ test("Add puts a type on the grid with a filter or source that works at once", (
     source: { filter: "reviews" },
     x: 0,
     y: 0,
-    w: 2,
+    w: 60,
     h: 3,
   });
   assert.deepEqual(newWidget("issueList").source, { filter: "mine" });
@@ -155,9 +155,9 @@ test("Change type keeps the name and the source, resets Show and fits the size",
     name: "Escalations",
     source: { kind: "search", query: "is:issue is:open", where: "workspace" },
     show: { line: "open", wide: "newest", redAbove: 3 },
-    x: 2,
+    x: 60,
     y: 0,
-    w: 2,
+    w: 60,
     h: 1,
   };
   const list = changeType(widget, "issueList");
@@ -166,15 +166,15 @@ test("Change type keeps the name and the source, resets Show and fits the size",
   assert.equal(list.preset, "customer");
   assert.deepEqual(list.source, widget.source);
   assert.deepEqual(list.show, TYPES.issueList.showDefaults);
-  assert.deepEqual([list.x, list.y, list.w, list.h], [2, 0, 2, 2]);
+  assert.deepEqual([list.x, list.y, list.w, list.h], [60, 0, 60, 2]);
   assert.equal(widget.type, "count", "the widget given is not changed");
   // Back down to a number: the width shrinks to fit, the height stays (a number grows as tall as a list).
   assert.deepEqual(
-    [changeType({ ...list, w: 4, h: 5 }, "count").w, changeType({ ...list, w: 4, h: 5 }, "count").h],
-    [2, 5],
+    [changeType({ ...list, w: 120, h: 5 }, "count").w, changeType({ ...list, w: 120, h: 5 }, "count").h],
+    [60, 5],
   );
   // A source the new type doesn't take is dropped; a board filter stays on a PR list.
-  const onBoard = { type: "issueList", source: { kind: "board", filter: "" }, w: 2, h: 3 };
+  const onBoard = { type: "issueList", source: { kind: "board", filter: "" }, w: 60, h: 3 };
   assert.equal(changeType(onBoard, "milestone").source, undefined);
   assert.deepEqual(changeType(onBoard, "prList").source, onBoard.source);
   // A saved filter stays when the new type can draw it, and goes when it can't.
@@ -221,7 +221,7 @@ test("the draft is saved cleaned, and only a real edit counts as a change", () =
   assert.equal(widgetChanged(original, edited), true);
   assert.deepEqual(changedParts(original, edited), ["name", "show"]);
   assert.deepEqual(changedParts(original, changeType(original, "count")), ["type", "show"]);
-  const wide = { ...original, w: 4 };
+  const wide = { ...original, w: 120 };
   assert.deepEqual(changedParts(wide, changeType(wide, "count")), ["type", "show", "size"]);
   const workflow = cleanWidget({
     type: "action",
