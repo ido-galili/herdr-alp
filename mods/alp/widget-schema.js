@@ -60,7 +60,8 @@ const sizes = (min, max, fallback) => ({ min: size(...min), max: size(...max), d
  * settings"):
  *
  * - prList: `columns` (review, checks, author, repo, age), `sort` (updated, oldest, created),
- *   `rowAction` ("review" or null), `oldAfterDays` (the age turns orange after it).
+ *   `rowAction` ("review" or null), `oldAfterDays` (the age turns orange after it). On a board
+ *   filter it lists the board's PRs only.
  * - issueList: `groupBy` (status, milestone, assignee, label, or null), `hideGroups` (null: the
  *   statuses each workspace's board most likely means as not started or done, defaults.js
  *   `guessRoles`), `rows` (faces, pr, type, priority, since: how long a board
@@ -70,7 +71,8 @@ const sizes = (min, max, fallback) => ({ min: size(...min), max: size(...max), d
  *   "inStatus": the longest in their status first).
  * - count: `wide` (what it lists with room, 2 beside the number at 2×1 or as many as fit under
  *   it from 2 rows high: "oldest", "newest" or "none"), `redAbove` (a number, or null for never
- *   red). Its number stands alone: a stored `line` (the words an older card had under it) is
+ *   red). On a board filter it counts the board's items, and lists them by how long each has
+ *   been in its status. Its number stands alone: a stored `line` (the words an older card had under it) is
  *   ignored.
  * - statistics: `by` (`{ kind: "field", field }`, `{ kind: "labelPrefix", prefix }`,
  *   `{ kind: "status" }`, `{ kind: "reviewDecision" }`, `{ kind: "assignee" }`, or null for no
@@ -91,9 +93,10 @@ export const TYPES = {
   prList: {
     label: "PR list",
     sizes: sizes([2, 2], [4, 6], [2, 3]),
-    filters: ["prs"],
+    // A board filter lists the board's PRs that match it; its issues and drafts are left out.
+    filters: ["prs", "items"],
     defaultFilter: "reviews",
-    sources: ["search"],
+    sources: ["search", "board"],
     showDefaults: {
       columns: ["review", "checks", "author", "repo", "age"],
       sort: "updated",
@@ -120,9 +123,10 @@ export const TYPES = {
   count: {
     label: "Count card",
     sizes: sizes([1, 1], [2, 6], [1, 1]),
-    filters: ["prs", "issues"],
+    // A board filter counts the board's items that match it.
+    filters: ["prs", "issues", "items"],
     defaultFilter: "reviews",
-    sources: ["search"],
+    sources: ["search", "board"],
     showDefaults: { wide: "oldest", redAbove: null },
   },
   statistics: {

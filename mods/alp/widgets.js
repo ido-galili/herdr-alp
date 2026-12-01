@@ -61,6 +61,8 @@ import {
   SPREAD,
   bodyHeight,
   cellHeight,
+  countRows,
+  countValue,
   editRoom,
   fitColumns,
   fitLines,
@@ -675,7 +677,8 @@ function stateFrame(widget, opts) {
 const isReviewRequests = (query) => /(^|\s)review-requested:/i.test(query ?? "");
 
 /**
- * A PR list (Review requests, Your PRs, Open PRs, Waiting on CI): one PR row each.
+ * A PR list (Review requests, Your PRs, Open PRs, Waiting on CI): one PR row each, from a search
+ * or a board filter's PRs (sources.js `boardPrs`).
  * @param {object} widget The widget, `type: "prList"`.
  * @param {object} [options] `{ w, h, wide, editing, result, missing, ctx }`.
  * @returns {object} The widget.
@@ -704,7 +707,13 @@ export function prList(widget, options) {
         line.kind === "band"
           ? ErrorLine(opts)
           : PrRow(opts, line.item, { show, quietReview: quiet, homeRepo: ctx.workspace?.repo }),
-      { empty: quiet ? "No reviews waiting on you." : "No open PRs." },
+      {
+        empty: quiet
+          ? "No reviews waiting on you."
+          : typeof data.filter === "string"
+            ? "No PRs on the board match."
+            : "No open PRs.",
+      },
     ),
   });
 }
@@ -944,9 +953,10 @@ function TileLine(t, text, right, color) {
 }
 
 /**
- * A Count card (To triage, Customer issues, Review requests, Your failing PRs, …): a search,
- * counted, its number at 30 px with nothing under it. With room it lists the oldest or newest
- * items (its Show's `wide`) when its result has rows, else the search in words: two beside the
+ * A Count card (To triage, Customer issues, Review requests, Your failing PRs, …): a search or a
+ * board filter, counted, its number at 30 px with nothing under it. With room it lists the oldest
+ * or newest items (its Show's `wide`, a board's by their time in status) when its result has
+ * rows, else the search in words: two beside the
  * number at 2×1, and from 2 rows high, at any width, as many under it as fit (20 at most). It
  * turns red above its "turn red" number.
  * @param {object} widget The widget, `type: "count"`.
@@ -960,23 +970,22 @@ export function count(widget, options) {
   const { t, now } = opts;
   const data = opts.result.data ?? {};
   const show = showOf(widget);
-  const value = data.count ?? 0;
+  const value = countValue(data);
   const red = show.redAbove != null && value > show.redAbove;
   let more = null;
   if (show.wide !== "none") {
-    const rows = [...(data.rows ?? [])].sort((a, b) =>
-      show.wide === "newest" ? (b.updatedAt ?? 0) - (a.updatedAt ?? 0) : (a.updatedAt ?? 0) - (b.updatedAt ?? 0),
-    );
+    const rows = countRows(data, show.wide);
+    const words = data.query ?? data.filter;
     more = rows.length
       ? v_flex()
           .gap(2)
           .children(
             rows
               .slice(0, opts.h >= 2 ? Math.min(TILE_ROWS_MAX, tileRows(opts.h)) : 2)
-              .map((row) => TileLine(t, row.title, row.updatedAt ? ago(now - row.updatedAt) : null)),
+              .map((row) => TileLine(t, row.title, row.at ? ago(now - row.at) : null)),
           )
-      : data.query
-        ? div().text_size(TYPE.small).text_color(t.dim).child(data.query)
+      : words
+        ? div().text_size(TYPE.small).text_color(t.dim).child(words)
         : null;
   }
   return TileFrame(widget, opts, {

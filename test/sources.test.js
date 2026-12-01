@@ -417,6 +417,23 @@ describe("a widget on a saved filter", () => {
     assert.equal(table.query, DEFAULT_QUERIES.mine);
   });
 
+  it("gives a PR list on a board filter the board's PRs, and shares one board fetch for the rest", () => {
+    const config = settings();
+    const source = { kind: "board", filter: "status:Review" };
+    const prs = resolveSource({ type: "prList", source }, WEB, config);
+    assert.equal(prs.kind, "board");
+    assert.equal(prs.as, "prs");
+    assert.equal(prs.filter, "status:Review");
+    const shared = ["issueList", "count", "statistics"].map((type) => resolveSource({ type, source }, WEB, config));
+    assert.ok(shared.every((spec) => sourceKey(spec) === sourceKey(shared[0])));
+    assert.equal(shared[0].as, undefined);
+    assert.notEqual(sourceKey(prs), sourceKey(shared[0]));
+    // On a saved board filter, as on an inline one.
+    assert.deepEqual(resolveSource({ type: "prList", source: { filter: "inFlight" } }, WEB, config).as, "prs");
+    assert.equal(resolveSource({ type: "count", source: { filter: "inFlight" } }, WEB, config).kind, "board");
+    assert.equal(resolveSource({ type: "prList", source }, CORE, config).missing, "board");
+  });
+
   it("follows the filter's edits, and says when the filter was removed", () => {
     const edited = saveFilter([], {
       id: "reviews",
@@ -892,6 +909,100 @@ describe("loadOne, through data.js with gh stubbed", () => {
     assert.equal(globalThis.herdrStub.calls.length, 1, "one page, no query per item");
   });
 
+  it("lists a board's PRs and no issues, each with a PR row's fields; a Count card counts every item", async () => {
+    const content = (typename, number) => ({
+      __typename: typename,
+      id: `${typename}${number}`,
+      number,
+      title: `${typename} ${number}`,
+      url: `https://github.com/acme/web/${typename === "Issue" ? "issues" : "pull"}/${number}`,
+      state: "OPEN",
+      isDraft: false,
+      reviewDecision: null,
+      milestone: null,
+      repository: { nameWithOwner: "acme/web" },
+      assignees: { nodes: [] },
+      closedByPullRequestsReferences: { nodes: [] },
+    });
+    const page = {
+      owner: {
+        projectV2: {
+          id: "P",
+          statusMeta: null,
+          iterationMeta: null,
+          items: {
+            totalCount: 4,
+            pageInfo: { hasNextPage: false, endCursor: null },
+            nodes: [
+              { id: "a", status: { name: "Review", updatedAt: "2026-11-20T08:00:00Z" }, content: content("Issue", 1) },
+              {
+                id: "b",
+                status: { name: "Review", updatedAt: "2026-11-21T08:00:00Z" },
+                content: content("PullRequest", 5),
+              },
+              { id: "c", status: null, content: { __typename: "DraftIssue", title: "Idea", assignees: { nodes: [] } } },
+              { id: "d", status: { name: "Review", updatedAt: "2026-11-22T08:00:00Z" }, content: content("Issue", 2) },
+            ],
+          },
+        },
+      },
+    };
+    answerGraphql({
+      "nodes(ids:": {
+        viewer: { login: "me" },
+        owner: { projectV2: { url: "https://github.com/orgs/acme/projects/4" } },
+        nodes: [
+          {
+            ...content("PullRequest", 5),
+            author: { login: "lena" },
+            updatedAt: "2026-11-27T10:00:00Z",
+            commits: { nodes: [{ commit: { statusCheckRollup: { state: "SUCCESS" } } }] },
+          },
+        ],
+      },
+      "items(first: 100": page,
+    });
+    const config = settings();
+    const source = { kind: "board", filter: "status:Review" };
+    const data = await loadOne(resolveSource({ type: "prList", source }, WEB, config), config);
+    assert.deepEqual(
+      data.rows.map((row) => [row.kind, row.number, row.author, row.checks, row.updatedAt]),
+      [["pr", 5, "lena", "SUCCESS", Date.parse("2026-11-27T10:00:00Z")]],
+    );
+    assert.equal(data.count, 1);
+    assert.equal(data.url, "https://github.com/orgs/acme/projects/4?filterQuery=status%3AReview");
+    // Only the PR's fields are fetched: the issues' ids are not asked for.
+    const documents = globalThis.herdrStub.calls.map(([, args]) => args.find((arg) => arg.startsWith("query=")));
+    const byId = documents.find((document) => document.includes("nodes(ids:"));
+    assert.match(byId, /"PullRequest5"/);
+    assert.doesNotMatch(byId, /"Issue1"|"Issue2"/);
+
+    answerGraphql({ "items(first: 100": page });
+    const counted = await loadOne(resolveSource({ type: "count", source }, WEB, config), config);
+    assert.equal(counted.total, 4, "every item the filter matches: issues, the PR and the draft");
+    assert.equal(globalThis.herdrStub.calls.length, 1, "a count reads the board's page alone");
+  });
+
+  it("gives a PR list on a board with no PRs no rows, and fetches no PR fields", async () => {
+    answerGraphql({
+      "items(first: 100": {
+        owner: {
+          projectV2: {
+            id: "P",
+            statusMeta: null,
+            iterationMeta: null,
+            items: { totalCount: 0, pageInfo: { hasNextPage: false, endCursor: null }, nodes: [] },
+          },
+        },
+      },
+    });
+    const config = settings();
+    const widget = { type: "prList", source: { kind: "board", filter: "is:issue" } };
+    const data = await loadOne(resolveSource(widget, WEB, config), config);
+    assert.deepEqual([data.rows, data.count], [[], 0]);
+    assert.equal(globalThis.herdrStub.calls.length, 1);
+  });
+
   it("looks up the next milestone it doesn't know, once per run", async () => {
     answerGraphql({
       "milestones(states: OPEN": {
@@ -1069,6 +1180,25 @@ describe("demoFetcher", () => {
     assert.ok(data[6].repos.length > 0);
     assert.ok(data[7].items.length > 0);
     assert.equal(globalThis.herdrStub.calls.length, 0);
+  });
+
+  it("lists a demo board's PRs on a PR list, and counts its items on a Count card", async () => {
+    const { demoFetcher } = await import("../mods/alp/sources.js");
+    const { demoConfig } = await import("../mods/alp/demo-data.js");
+    const { config } = demoConfig();
+    const website = config.workspaces.find((ws) => ws.name === "Website");
+    const source = { kind: "board", filter: "" };
+    const board = await demoFetcher(resolveSource({ type: "issueList", source }, website, config), config);
+    assert.ok(
+      board.items.some((item) => item.kind === "issue"),
+      "the demo board holds issues too",
+    );
+    const prs = await demoFetcher(resolveSource({ type: "prList", source }, website, config), config);
+    assert.ok(prs.rows.length > 0);
+    assert.ok(prs.rows.every((row) => row.kind === "pr" && row.author && Number.isFinite(row.updatedAt)));
+    assert.equal(prs.count, board.items.filter((item) => item.kind === "pr").length);
+    const count = await demoFetcher(resolveSource({ type: "count", w: 2, h: 2, source }, website, config), config);
+    assert.equal(count.total, board.items.length);
   });
 
   it("gives a 2×2 Action process its last runs", async () => {

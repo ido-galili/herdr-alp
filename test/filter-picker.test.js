@@ -82,11 +82,13 @@ test("the picker lists Alp's filters, then yours, only the kinds the type draws"
   assert.deepEqual(
     prs.map((group) => [group.key, group.label]),
     [
-      ["builtin", "Alp's filters · PRs"],
-      ["yours", "Your filters · PRs"],
+      ["builtin", "Alp's filters · PRs, Board"],
+      ["yours", "Your filters · PRs, Board"],
     ],
   );
-  assert.ok(prs[0].rows.every((row) => row.returns === "prs" && row.locked));
+  // A PR list sees PR filters and board filters (it lists a board's PRs), never issue filters.
+  assert.ok(prs[0].rows.every((row) => (row.returns === "prs" || row.returns === "items") && row.locked));
+  assert.ok(prs[0].rows.some((row) => row.id === "inFlight"));
   assert.deepEqual(
     prs[1].rows.map((row) => [row.name, row.locked]),
     [["Stale PRs", false]],
@@ -94,9 +96,10 @@ test("the picker lists Alp's filters, then yours, only the kinds the type draws"
   const reviews = prs[0].rows.find((row) => row.id === "reviews");
   assert.equal(reviews.current, true);
   assert.equal(reviews.usedLabel, "Used by 1 widget");
-  // A Count card sees PR and issue filters; To triage says it was edited.
+  // A Count card sees PR, issue and board filters; To triage says it was edited.
   const count = pickerGroups({ stored: STORED, type: "count", config });
-  assert.equal(count[0].label, "Alp's filters · PRs, Issues");
+  assert.equal(count[0].label, "Alp's filters · PRs, Issues, Board");
+  assert.ok(count[0].rows.some((row) => row.id === "inFlight"));
   assert.equal(count[0].rows.find((row) => row.id === "triage").edited, true);
   assert.equal(count[0].rows.find((row) => row.id === "mine").edited, false);
   assert.equal(count[1].rows.find((row) => row.id === "f1").usedLabel, "Used by 3 widgets");

@@ -228,6 +228,30 @@ export function prRows(data, show) {
 }
 
 /**
+ * The number a Count card shows: its search's count, or on a board filter every item the filter
+ * matches (the board's `total`).
+ * @param {{ count?: number, total?: number } | null | undefined} data Its source's data.
+ * @returns {number} The number, 0 before any is known.
+ */
+export const countValue = (data) => Number(data?.count ?? data?.total) || 0;
+
+/**
+ * The rows a Count card lists beside or under its number, in its Show's `wide` order, each with
+ * the time its age is counted from (`at`): a search's rows by when each was last updated, a
+ * board's items by when each entered its status, so "oldest" is the longest in its status.
+ * @param {{ rows?: object[], items?: object[] } | null | undefined} data Its source's data.
+ * @param {"oldest" | "newest" | string} wide Its Show's `wide`.
+ * @returns {Array<object & { at: number | null }>} The rows, every one of them.
+ */
+export function countRows(data, wide) {
+  const rows = Array.isArray(data?.rows)
+    ? data.rows.map((row) => ({ ...row, at: row.updatedAt ?? null }))
+    : (data?.items ?? []).map((item) => ({ ...item, at: item.since ?? null }));
+  const newest = wide === "newest";
+  return rows.sort((a, b) => (newest ? (b.at ?? 0) - (a.at ?? 0) : (a.at ?? 0) - (b.at ?? 0)));
+}
+
+/**
  * The workspace a widget's board or milestone source reads: the one it names, else the shown one.
  * A widget on a saved filter reads the filter's (its board's workspace, or its Where).
  * @param {object} widget The widget.
@@ -769,7 +793,7 @@ export function tileLines(widget, data, w = widget.w) {
   const show = showOf(widget);
   switch (widget.type) {
     case "count":
-      return show.wide === "none" ? 0 : Math.min(TILE_ROWS_MAX, Math.max(0, Number(data?.count) || 0));
+      return show.wide === "none" ? 0 : Math.min(TILE_ROWS_MAX, countValue(data));
     case "statistics":
       return statLines(show, statValues(data, show).length, w ?? 1);
     case "action": {
