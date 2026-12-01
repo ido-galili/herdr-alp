@@ -96,8 +96,8 @@ In an alp cooperative, the senn works the herd. The `alp` mod is the team lead's
 whole alp; it shows as **Alp**. Its entry sits at the top of the sidebar, under the brand row (on
 the folded rail, its icon alone), and belongs to no space. Click it and Alp takes the whole work
 column in place of the terminals and their tab bar; the entry stays lit while it shows, and Alp's
-header row drags the window. Click it again, or the × at the end of Alp's header (their tooltip
-names the terminal), to go back to the terminal you were in, in its tab and space, or pick a
+header row drags the window. Click it again, or "Back to terminal" at the end of Alp's header (their
+tooltip names the terminal), to go back to the terminal you were in, in its tab and space, or pick a
 space or a tab to get the terminals back there. It can also open as a tab of its own in a space:
 
 ```sh

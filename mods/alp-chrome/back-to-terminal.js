@@ -8,7 +8,7 @@
 // Herdr's own focus brings back the terminal you came from.
 //
 // Two copies, kept the same (test/back-to-terminal.test.js checks): mods/alp-chrome (the
-// sidebar's Alp entry) and mods/alp (the × in Alp's header). A mod can't import another's files.
+// sidebar's Alp entry) and mods/alp ("Back to terminal" in Alp's header). A mod can't import another's files.
 
 /** The Alp layout's stack that shows the terminals or, in their place, Alp. */
 export const WORK_STACK = "work-stack";

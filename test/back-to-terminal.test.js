@@ -1,5 +1,5 @@
-// Tests for back-to-terminal.js, in mods/alp-chrome (the sidebar's Alp entry) and mods/alp (the ×
-// in Alp's header): the two copies are the same, they tell when Alp shows in place of the
+// Tests for back-to-terminal.js, in mods/alp-chrome (the sidebar's Alp entry) and mods/alp ("Back to
+// terminal" in Alp's header): the two copies are the same, they tell when Alp shows in place of the
 // terminals, go back with the stack's swap alone, and name the terminal in the tooltip. Run with
 // `node --test test/`.
 

@@ -2897,17 +2897,20 @@ export default class AlpView extends View {
   }
 
   /**
-   * The × that closes Alp shown in place of the terminals: they show again, on the terminal you
-   * came from (Herdr's focus stayed on it), as the sidebar's Alp entry does when clicked again.
-   * Only in the Alp layout's copy while it shows; an Alp tab in a space has none.
+   * "Back to terminal", at the header's end while Alp shows in place of the terminals: a text
+   * button (no fill, no frame) with the terminal icon. The terminals show again, on the terminal
+   * you came from (Herdr's focus stayed on it), as the sidebar's Alp entry does when clicked
+   * again; the tooltip names it. Only in the Alp layout's copy while it shows; an Alp tab in a
+   * space has none.
    * @returns {object | null} The button, or null for none.
    */
-  closeButton() {
+  backButton() {
     if (!this.windowDrag() || !pinnedShown(layout())) return null;
-    return Button("close-alp", {
-      variant: "icon",
+    return Button("back-terminal", {
+      label: "Back to terminal",
+      variant: "text",
       size: "sm",
-      icon: ICONS.close,
+      icon: ICONS.terminal,
       tooltip: backTooltip(focused(), panes(), spaces()),
       keepPress: true,
       onPress: () => goBack(run),
@@ -2974,7 +2977,7 @@ export default class AlpView extends View {
   /**
    * The header. In a view: the llama and "Alp", the view bar (a tab per view, New view, and "▾ N
    * more" for those that don't fit), "Updated · Refresh", Settings, then in the Alp layout's copy
-   * the × that goes back to the terminals (`closeButton`) and, where the system draws none, the
+   * "Back to terminal" (`backButton`) and, where the system draws none, the
    * window's buttons (`windowButtons`); a narrow tab drops their
    * words before it cuts off a button, and New view shrinks to its +. In the Alp layout's copy its
    * blank room drags the window. On a Herds view, Refresh
@@ -3014,7 +3017,7 @@ export default class AlpView extends View {
         )
         .child(title("Alp settings"))
         .child(div().flex_1())
-        .children([this.closeButton(), this.windowButtons(t)].filter(Boolean));
+        .children([this.backButton(), this.windowButtons(t)].filter(Boolean));
     }
     const layout = this.view()?.layout;
     const herds = layout === "herds";
@@ -3029,9 +3032,9 @@ export default class AlpView extends View {
     // into the bar's "▾ N more".
     const room = unzoomed(this.width) - 36;
     const fit = { when: room >= HEADER_FULL, settingsLabel: room >= HEADER_NO_WHEN };
-    const close = this.closeButton();
+    const back = this.backButton();
     const buttons = this.windowButtons(t);
-    const right = (fit.when ? 170 : 70) + (fit.settingsLabel ? 90 : 34) + (close ? 32 : 0) + (buttons ? 84 : 0);
+    const right = (fit.when ? 170 : 70) + (fit.settingsLabel ? 90 : 34) + (back ? 130 : 0) + (buttons ? 84 : 0);
     return (
       h_flex()
         .items_center()
@@ -3053,7 +3056,7 @@ export default class AlpView extends View {
                 this.updated(t, fetchedAt, busy, (cx) => (herds ? this.reloadHerds(cx) : this.refresh(cx)), fit.when),
               )
               .child(this.settingsButton(t, fit.settingsLabel))
-              .when(Boolean(close), (el) => el.child(close))
+              .when(Boolean(back), (el) => el.child(back))
               .when(Boolean(buttons), (el) => el.child(buttons)),
           ),
         )
