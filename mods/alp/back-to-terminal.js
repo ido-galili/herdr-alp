@@ -1,10 +1,10 @@
 // "Back to terminal" in Alp's header, as data: which terminal it goes back to, and the commands
 // that show it again. No UI, no Herdr: main.js reads the live state and runs the commands.
 //
-// The tab bar (alp-tabs) keeps the last terminal you were in under the shared key `alp.backTo`,
-// `{ space, tab, pane, terminal }`, each time the focus moves to a terminal pane, so showing Alp
-// (its pinned tab, a key, Basecamp's Settings link, or an Alp tab in a space) leaves it pointing
-// at the terminal you came from.
+// The tab bar (alp-tabs) notes the last terminal pane you focused, and shares it under the key
+// `alp.backTo`, `{ space, tab, pane, terminal }`, as Alp shows: pinned in place of the terminals
+// (its pinned tab, a key, Basecamp's Settings link) or as a tab in a space (the focus on its mod
+// pane). So it names the terminal you came from, and a move between terminals redraws no mod.
 
 /** The shared key the tab bar keeps the last terminal you were in under (alp-tabs writes it). */
 export const BACK_TO_KEY = "alp.backTo";

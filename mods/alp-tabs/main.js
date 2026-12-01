@@ -209,19 +209,36 @@ function publishChanged(count) {
 }
 
 /**
- * Keeps the terminal you are in under `alp.backTo`, for the "Back to terminal" button in Alp's
- * header: each time the focus is on a terminal pane and it isn't the one kept. A mod pane (an Alp
- * tab) or a layout's terminal block leaves the last one kept, so it still names the terminal you
- * were in before Alp showed.
+ * The last terminal pane the focus was on, `{ space, tab, pane, terminal }`, kept here and not
+ * shared: a move from one terminal to another redraws no other mod.
+ * @type {{ space: string, tab: string, pane: string, terminal: string } | null}
+ */
+let lastTerminal = null;
+
+/** The `alp.backTo` this tab bar last wrote or asked to write, as JSON, so it asks once. */
+let sharedBackTo;
+
+/**
+ * Notes the terminal you are in, and shares it under `alp.backTo` for the "Back to terminal"
+ * button in Alp's header only as Alp shows: pinned in place of the terminals (the focus stays on
+ * the terminal), or with the focus on a mod pane, such as an Alp tab. The one write happens after
+ * this render (setShared redraws every mod), and only when the shared value would change.
+ * @param {boolean} alpOn Whether Alp shows pinned in place of the terminals.
+ * @param {object} cx The render's context, to write after it.
  * @returns {void}
  */
-function keepBackTo() {
+function keepBackTo(alpOn, cx) {
   const f = focused();
-  if (!f?.pane || !f.terminal) return;
-  const kept = shared(BACK_TO_KEY);
-  const next = { space: f.space, tab: f.tab, pane: f.pane, terminal: f.terminal };
-  if (kept && Object.keys(next).every((key) => kept[key] === next[key])) return;
-  setShared(BACK_TO_KEY, next);
+  const onTerminal = Boolean(f?.pane && f.terminal);
+  if (onTerminal) lastTerminal = { space: f.space, tab: f.tab, pane: f.pane, terminal: f.terminal };
+  // Another terminal, or a layout's terminal block: nothing to share yet.
+  if (!lastTerminal || !(alpOn || (f && !f.terminal))) return;
+  const next = JSON.stringify(lastTerminal);
+  sharedBackTo ??= JSON.stringify(shared(BACK_TO_KEY) ?? null);
+  if (next === sharedBackTo) return;
+  sharedBackTo = next;
+  const value = lastTerminal;
+  cx.spawn(async () => setShared(BACK_TO_KEY, value));
 }
 
 /**
@@ -835,7 +852,6 @@ export default class Tabs extends View {
   render(cx) {
     const t = theme();
     if (props()?.menu) return this.menu(t);
-    keepBackTo();
     this.syncTrail(cx);
     const space = spaces().find((p) => p.active);
     const shown = space?.tabs ?? [];
@@ -862,6 +878,7 @@ export default class Tabs extends View {
       stack = find(root, WORK_STACK);
     const pinned = Boolean(stack && find(stack, ALP_VIEW));
     const alpOn = pinned && stack.active === ALP_VIEW;
+    keepBackTo(alpOn, cx);
     const showTerminals = () => {
       if (alpOn) run("layout.select", { stack: WORK_STACK, child: WORK_BODY });
     };
