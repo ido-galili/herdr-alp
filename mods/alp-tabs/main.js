@@ -55,6 +55,8 @@ const DOCK_FIRST = "basecamp-daypack";
 // The changed-file count, shared with the dock's Changes tab.
 const CHANGED_KEY = "alp.changedFiles";
 const FOCUS_STAMP = "alp.focusStamp";
+// The last terminal you were in, for Alp's "Back to terminal" (mods/alp/back-to-terminal.js).
+const BACK_TO_KEY = "alp.backTo";
 // Alp's full-tab and exit-full-tab drawings (mods/alp): one file per drawing.
 const ZOOMED_ICON = "mods/alp/full-tab.svg";
 const UNZOOM_ICON = "mods/alp/exit-full-tab.svg";
@@ -204,6 +206,22 @@ function saveDocks(docks) {
  */
 function publishChanged(count) {
   if ((shared(CHANGED_KEY) ?? 0) !== count) setShared(CHANGED_KEY, count);
+}
+
+/**
+ * Keeps the terminal you are in under `alp.backTo`, for the "Back to terminal" button in Alp's
+ * header: each time the focus is on a terminal pane and it isn't the one kept. A mod pane (an Alp
+ * tab) or a layout's terminal block leaves the last one kept, so it still names the terminal you
+ * were in before Alp showed.
+ * @returns {void}
+ */
+function keepBackTo() {
+  const f = focused();
+  if (!f?.pane || !f.terminal) return;
+  const kept = shared(BACK_TO_KEY);
+  const next = { space: f.space, tab: f.tab, pane: f.pane, terminal: f.terminal };
+  if (kept && Object.keys(next).every((key) => kept[key] === next[key])) return;
+  setShared(BACK_TO_KEY, next);
 }
 
 /**
@@ -817,6 +835,7 @@ export default class Tabs extends View {
   render(cx) {
     const t = theme();
     if (props()?.menu) return this.menu(t);
+    keepBackTo();
     this.syncTrail(cx);
     const space = spaces().find((p) => p.active);
     const shown = space?.tabs ?? [];

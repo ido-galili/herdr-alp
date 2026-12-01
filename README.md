@@ -334,6 +334,10 @@ the Overview starts on all your repositories, with a card that offers to add a w
   flight) waits for it, so it is fetched once. Switching workspace draws at once from the cache. Adding
   a widget, or saving one widget's filter or settings, fetches only that widget; Done fetches
   nothing.
+- **Back to terminal:** the header ends in "Back to terminal" whenever there is a terminal to go
+  back to: shown in place of the terminals (the Alp layout's pinned tab), or as a tab in a space.
+  It goes back to the terminal you were in before Alp, in its tab and space, with the keyboard
+  in it (the tab bar keeps which one; its tooltip names it).
 - **Today** lives in Basecamp's Today tab (the `alp-daypack` mod), its open count on the tab: the
   rows you Pin to Today here and the todos you type there ("Add a todo and press Enter"),
   carried over the next day. A key says what the Claude mark and the pin do ("set it in

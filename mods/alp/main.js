@@ -26,6 +26,7 @@ import { h_flex, v_flex, ScrollHandle } from "gpui-base";
 import {
   checking,
   exec,
+  layout,
   panes,
   props,
   readTextFile,
@@ -39,6 +40,7 @@ import {
   writeTextFile,
 } from "herdr";
 import { Avatars } from "./avatars.js";
+import { BACK_TO_KEY, backCommands, backTarget, pinnedShown } from "./back-to-terminal.js";
 import { BoardState } from "./board-state.js";
 import { Board, COLUMN_PADDING, MoveToast, NoBoard } from "./board-view.js";
 import {
@@ -2860,9 +2862,47 @@ export default class AlpView extends View {
   }
 
   /**
+   * Where "Back to terminal" goes, when there is a terminal to go back to: Alp pinned in place of
+   * the terminals always has them behind it (the one you were in, when the tab bar kept it); an
+   * Alp tab in a space has the terminal you were in before it, while that pane is still there.
+   * The settings copy and a popup have none.
+   * @returns {{ pinned: boolean, target: object | null } | null} Whether Alp is pinned, and the
+   *   terminal (`backTarget`); null for no button.
+   */
+  backTo() {
+    if (this.tab === SETTINGS_TAB || props()?.overlay) return null;
+    const own = props()?.pane ?? null;
+    const pinned = !own && pinnedShown(layout());
+    const target = backTarget(shared(BACK_TO_KEY), panes(), spaces(), own);
+    return pinned || target ? { pinned, target } : null;
+  }
+
+  /**
+   * "Back to terminal", in the header's buttons: shows the terminal you were in before Alp, in its
+   * tab and space, with the keyboard in it. A narrow tab shows the terminal icon alone.
+   * @param {{ pinned: boolean, target: object | null }} back From `backTo`.
+   * @param {boolean} [label] Whether it shows its words.
+   * @returns {object} The button.
+   */
+  backButton(back, label = true) {
+    const { pinned, target } = back;
+    return Button("back-terminal", {
+      label: label ? "Back to terminal" : undefined,
+      size: "sm",
+      icon: ICONS.terminal,
+      tooltip: target ? `Back to ${target.label}` : "Show the space's terminals again",
+      onPress: () => {
+        const shownSpace = spaces().find((space) => space.active)?.id ?? null;
+        for (const [command, args] of backCommands(target, { pinned, shownSpace })) run(command, args);
+      },
+    });
+  }
+
+  /**
    * The header. In a view: the llama and "Alp", the view bar (a tab per view, New view, and "▾ N
-   * more" for those that don't fit), "Updated · Refresh" and Settings; a narrow tab drops their
-   * words before it cuts off a button, and New view shrinks to its +. On a Herds view, Refresh
+   * more" for those that don't fit), "Updated · Refresh", Settings and, with a terminal to go back
+   * to, "Back to terminal" (`backTo`); a narrow tab drops their words before it cuts off a button,
+   * and New view shrinks to its +. On a Herds view, Refresh
    * reads the sessions again; elsewhere it fetches from GitHub. With Settings in place: "Back to
    * <view>" and "Alp settings". The settings copy shows its title alone.
    * @param {object} t The theme.
@@ -2910,7 +2950,8 @@ export default class AlpView extends View {
     // into the bar's "▾ N more".
     const room = unzoomed(this.width) - 36;
     const fit = { when: room >= HEADER_FULL, settingsLabel: room >= HEADER_NO_WHEN };
-    const right = (fit.when ? 170 : 70) + (fit.settingsLabel ? 90 : 34);
+    const back = this.backTo();
+    const right = (fit.when ? 170 : 70) + (fit.settingsLabel ? 90 : 34) + (back ? (fit.settingsLabel ? 142 : 34) : 0);
     return (
       h_flex()
         .items_center()
@@ -2930,7 +2971,8 @@ export default class AlpView extends View {
             .child(
               this.updated(t, fetchedAt, busy, (cx) => (herds ? this.reloadHerds(cx) : this.refresh(cx)), fit.when),
             )
-            .child(this.settingsButton(t, fit.settingsLabel)),
+            .child(this.settingsButton(t, fit.settingsLabel))
+            .when(Boolean(back), (el) => el.child(this.backButton(back, fit.settingsLabel))),
         )
     );
   }
