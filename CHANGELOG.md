@@ -3,6 +3,13 @@
 Every release of herdr-alp: the layout, theme and mods, and the `alp` Claude Code plugin, which
 share one version. Made by git-cliff from the titles of merged pull requests.
 
+## [0.11.0](https://github.com/ido-galili/herdr-alp/releases/tag/v0.11.0) - 2026-12-01
+
+### Added
+
+- **overview**: pick 4 to 12 columns for each dashboard, so cards can be made narrower ([#72](https://github.com/ido-galili/herdr-alp/pull/72))
+- **overview,alp,layout**: a PR list or Count card filters by a project board, a Milestone card fits one column, dashboards get 4 columns from 960 px, and Alp opens from the sidebar ([#69](https://github.com/ido-galili/herdr-alp/pull/69))
+
 ## [0.10.0](https://github.com/ido-galili/herdr-alp/releases/tag/v0.10.0) - 2026-11-29
 
 ### Added
