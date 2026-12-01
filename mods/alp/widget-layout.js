@@ -616,24 +616,30 @@ export function statusOrder(byStatus, statuses) {
 }
 
 /**
- * How a Milestone lays out its bars at a height: Progress (closed of total, the due date and the
+ * How a Milestone lays out its bars at a size: Progress (closed of total, the due date and the
  * bar with today's tick; "No milestone" says how many open issues have none), By status (a
  * stacked bar by board status, with a chip per status under 3 rows) and, from 3 rows, By type
  * (a bar per issue type, closed of total), each under its title from 3 rows. A section with
- * nothing to draw is left out.
+ * nothing to draw is left out. At 1 column (`narrow`) the header drops the widget's title for
+ * the milestone dropdown, the Progress line shortens its words ("6 of 10", "5d left"), and the
+ * status chips wrap two to a line, as many lines as they take.
  * @param {object | null} shown The shown milestone, or "No milestone"'s parts with `none`.
  * @param {number} h Grid rows.
  * @param {string[]} [statuses] The workspace's statuses, for By status's order.
- * @returns {{ titled: boolean, statuses: string[], types: Array<{ type: string, total: number,
- *   closed: number }>, height: number }} `height`: the px the bars take.
+ * @param {number} [w] Grid columns; 2 by default.
+ * @returns {{ titled: boolean, narrow: boolean, statuses: string[], types: Array<{ type: string,
+ *   total: number, closed: number }>, height: number }} `height`: the px the bars take.
  */
-export function milestoneLayout(shown, h, statuses = []) {
+export function milestoneLayout(shown, h, statuses = [], w = 2) {
   const titled = h >= 3;
+  const narrow = w < 2;
   const order = statusOrder(shown?.byStatus, statuses);
   const types = titled ? (shown?.byType ?? []) : [];
+  // Narrow, the chips wrap two to a line.
+  const chipLines = narrow ? Math.ceil(order.length / 2) : 1;
   const status = titled
     ? MILESTONE.line + MILESTONE.lineGap + MILESTONE.status
-    : MILESTONE.status + MILESTONE.chipsGap + MILESTONE.chips;
+    : MILESTONE.status + MILESTONE.chipsGap + chipLines * MILESTONE.chips + (chipLines - 1) * MILESTONE.chipsGap;
   const parts = [
     shown?.none ? MILESTONE.line : MILESTONE.line + MILESTONE.lineGap + MILESTONE.progress,
     order.length ? status : 0,
@@ -641,7 +647,7 @@ export function milestoneLayout(shown, h, statuses = []) {
   ].filter((px) => px > 0);
   const gap = titled ? MILESTONE.titledGap : MILESTONE.sectionGap;
   const height = parts.reduce((sum, px) => sum + px, 0) + (parts.length - 1) * gap;
-  return { titled, statuses: order, types, height };
+  return { titled, narrow, statuses: order, types, height };
 }
 
 /** The sections of Today, in the dock's order. */
@@ -833,7 +839,7 @@ export function contentRows(widget, result, w = widget.w, context = {}) {
     // By type comes in from 3 rows: a milestone with issue types needs 3 at least to show it.
     const from = shown.byType?.length ? Math.max(min, 3) : min;
     for (let h = from; h < 24; h += 1) {
-      if (milestoneLayout(shown, h, statuses).height <= bodyHeight(h)) return h;
+      if (milestoneLayout(shown, h, statuses, w).height <= bodyHeight(h)) return h;
     }
     return 24;
   }

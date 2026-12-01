@@ -593,6 +593,20 @@ describe("milestones", () => {
     assert.equal(layout.height, MILESTONE.line + titled + types + 2 * MILESTONE.titledGap);
   });
 
+  it("at 1 column, are narrow and wrap the status chips two to a line", () => {
+    const v24 = data.list[1];
+    const statuses = ["Todo", "In Progress", "Done"];
+    const wide = milestoneLayout(v24, 2, statuses, 2);
+    const narrow = milestoneLayout(v24, 2, statuses, 1);
+    assert.equal(wide.narrow, false);
+    assert.equal(narrow.narrow, true);
+    assert.equal(milestoneLayout(v24, 2, statuses).narrow, false, "2 columns by default");
+    // Three statuses take two chip lines at 1 column, one at 2.
+    assert.equal(narrow.height - wide.height, MILESTONE.chips + MILESTONE.chipsGap);
+    // From 3 rows the counts are one line in the section's title: no chips to wrap.
+    assert.equal(milestoneLayout(v24, 3, statuses, 1).height, milestoneLayout(v24, 3, statuses, 2).height);
+  });
+
   it("fit their height to their bars: 2 rows, and 3 once By type comes in", () => {
     const widget = { type: "milestone", w: 2, h: 2, source: { kind: "milestone" } };
     const config = { workspaces: [{ name: "Website", repo: "acme/web", statuses: ["Todo", "In Progress", "Done"] }] };

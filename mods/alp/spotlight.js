@@ -26,6 +26,20 @@ export function dueWords(t, milestone) {
 }
 
 /**
+ * A milestone's due date in few words, for a narrow card: "5d left", "Overdue", "No due date",
+ * in `dueWords`' color.
+ * @param {object} t The theme.
+ * @param {{ due: number | null, overdue: boolean }} milestone The milestone.
+ * @returns {{ text: string, color: string }}
+ */
+export function dueShort(t, milestone) {
+  const full = dueWords(t, milestone);
+  if (milestone.due == null) return full;
+  if (milestone.overdue) return { text: "Overdue", color: full.color };
+  return { text: `${daysUntil(milestone.due)}d left`, color: full.color };
+}
+
+/**
  * The milestone dropdown: a ui.js `Dropdown` with a small (24 px) trigger naming the shown choice
  * ("v2.4 · next ▾"), its list 4 px under it. A row is `{ key, title, tag, sub, subColor, right }`
  * (a MenuItem: the title with its dim tag, `sub` as its note in `subColor`, `right` as its hint),
@@ -36,12 +50,13 @@ export function dueWords(t, milestone) {
  *   tooltip?: string, anchor?: string }} options `picked` is the key of the row shown as chosen;
  *   `onToggle` opens it, `onOutside` closes it (a press outside, Escape, a pick); `anchor` is the
  *   trigger's corner the list lines up with: "top_left" (default) or "top_right" for a trigger at
- *   a card's right end.
+ *   a card's right end; `fill`: the trigger takes its row's width and cuts its words with "…" (a
+ *   narrow card, which puts it in a box that shrinks).
  * @returns {object} The dropdown.
  */
 export function MilestoneMenu(
   id,
-  { open, label, tag, rows, picked, onToggle, onOutside, onPick, tooltip, anchor = "top_left" },
+  { open, label, tag, rows, picked, onToggle, onOutside, onPick, tooltip, anchor = "top_left", fill = false },
 ) {
   const t = theme();
   /**
@@ -63,11 +78,13 @@ export function MilestoneMenu(
     open,
     anchor,
     minWidth: 300,
+    fill,
     tooltip: open ? undefined : tooltip,
     label: tag
       ? h_flex()
+          .min_w(0)
           .gap(5)
-          .child(div().flex_none().child(label))
+          .child(div().min_w(0).truncate().child(label))
           .child(div().flex_none().text_color(t.dim).child(`· ${tag}`))
       : label,
     value: picked,
@@ -153,7 +170,9 @@ function StatusBar(t, statuses, byStatus) {
  * a 6 px stacked bar by board status, in the board's order, with a chip per status under 3 rows
  * and the counts in its title line from 3. By type, from 3 rows: a line per issue type, its name,
  * a 6 px bar filled to the share closed in the type's color, and "6 of 10" (for "No milestone",
- * how many are open, the bar their share). Each section has its title from 3 rows.
+ * how many are open, the bar their share). Each section has its title from 3 rows. Narrow (1
+ * column, `layout.narrow`), Progress says "6 of 10" and the due date in few words (`dueShort`),
+ * the whole due date in its tooltip.
  * @param {object} t The theme.
  * @param {object} shown The shown milestone, or "No milestone"'s parts with `none: true`.
  * @param {{ titled: boolean, statuses: string[], types: Array<{ type: string, total: number,
@@ -163,7 +182,7 @@ function StatusBar(t, statuses, byStatus) {
  * @returns {object} The bars.
  */
 export function MilestoneBars(t, shown, layout, { id, now = Date.now() }) {
-  const { titled, statuses, types } = layout;
+  const { titled, statuses, types, narrow = false } = layout;
   const title = (words) => (titled ? div().flex_none().text_color(t.dim).child(words) : null);
   const sections = [];
   if (shown.none) {
@@ -181,7 +200,8 @@ export function MilestoneBars(t, shown, layout, { id, now = Date.now() }) {
   } else {
     const { fraction, elapsed, behind } = progressOf(shown, now);
     const ahead = shown.start != null && shown.start > now;
-    const due = dueWords(t, shown);
+    const dueFull = dueWords(t, shown);
+    const due = narrow ? dueShort(t, shown) : dueFull;
     const today =
       elapsed == null
         ? null
@@ -196,6 +216,7 @@ export function MilestoneBars(t, shown, layout, { id, now = Date.now() }) {
         : null;
     const tooltip = [
       `${shown.closed} of ${shown.total} closed (${Math.round(fraction * 100)}%)${behind ? ", behind schedule" : ""}`,
+      narrow ? dueFull.text : null,
       started,
       today ? `Today, ${formatDate(now)}: ${today} (the tick)` : null,
     ]
@@ -210,7 +231,7 @@ export function MilestoneBars(t, shown, layout, { id, now = Date.now() }) {
             div()
               .flex_none()
               .text_color(t.muted)
-              .child(`${shown.closed} of ${shown.total}${titled ? "" : " closed"}`),
+              .child(`${shown.closed} of ${shown.total}${titled || narrow ? "" : " closed"}`),
             div().flex_1(),
             div().min_w(0).truncate().text_color(due.color).child(due.text),
           ]),

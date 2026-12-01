@@ -469,10 +469,12 @@ const FilterOf = (widget, opts) => (opts.editing ? null : (opts.ctx.filter?.(wid
  * @param {object} widget The widget.
  * @param {object} opts The widget's filled options.
  * @param {{ extras?: Array<object | null>, note?: string | null, outline?: string | null, body: object,
- *   lead?: Array<object | null> }} parts `lead`: elements right after the name (the milestone dropdown).
+ *   lead?: Array<object | null>, titled?: boolean }} parts `lead`: elements right after the name
+ *   (the milestone dropdown); `titled: false` leaves the name out (a 1-column Milestone, whose
+ *   dropdown names it).
  * @returns {object} The widget.
  */
-function Frame(widget, opts, { extras = [], note = null, outline = null, body, lead = [] }) {
+function Frame(widget, opts, { extras = [], note = null, outline = null, body, lead = [], titled = true }) {
   const { t, h, prefix } = opts;
   return v_flex()
     .id(prefix)
@@ -495,15 +497,17 @@ function Frame(widget, opts, { extras = [], note = null, outline = null, body, l
         .gap(8)
         // The grid's edit chrome sits over the header's right end: leave it that room.
         .when(opts.editing, (el) => el.pr(editRoom(FRAME.pad)))
-        .child(
-          div()
-            .flex_none()
-            .max_w(260)
-            .truncate()
-            .text_size(TYPE.cardTitle)
-            .font_semibold()
-            .text_color(t.foreground)
-            .child(titleOf(widget, opts)),
+        .when(titled, (el) =>
+          el.child(
+            div()
+              .flex_none()
+              .max_w(260)
+              .truncate()
+              .text_size(TYPE.cardTitle)
+              .font_semibold()
+              .text_color(t.foreground)
+              .child(titleOf(widget, opts)),
+          ),
         )
         .children(lead.filter(Boolean))
         .when(Boolean(note), (el) =>
@@ -1394,8 +1398,10 @@ export function action(widget, options) {
  * an open milestone, or No milestone) as bars, as the Overview's milestone card drew them
  * (spotlight.js `MilestoneBars`): Progress against time, By status and, from 3 rows high, By
  * type. Its issues are an Issue list's and Team in flight's to show. A milestone picked by hand
- * outlines it in the accent, and "Back to next" shows from 3 columns. When its bars are taller
- * than its room they scroll, and the wheel over them stays in it.
+ * outlines it in the accent, and "Back to next" shows from 3 columns. At 1 column the dropdown
+ * takes the header in place of the title and cuts its words, and the bars shorten theirs
+ * (`milestoneLayout`'s `narrow`). When its bars are taller than its room they scroll, and the
+ * wheel over them stays in it.
  * @param {object} widget The widget, `type: "milestone"`.
  * @param {object} [options] `{ w, h, wide, editing, result, missing, ctx }`.
  * @returns {object} The widget.
@@ -1424,13 +1430,18 @@ export function milestone(widget, options) {
     },
   ];
   const label = pick === "" ? "No milestone" : (shown?.title ?? "Next");
-  const tag = pick === null && next ? "next" : null;
+  // At 1 column the dropdown takes the header in place of the title, and drops its "· next".
+  const narrow = opts.w < 2;
+  const tag = pick === null && next && !narrow ? "next" : null;
   const menu =
     !editing && ctx.milestone?.onPick
       ? MilestoneMenu(`${prefix}-ms`, {
           open: Boolean(ctx.milestone.menuOpen?.(widget)),
           label,
           tag,
+          fill: narrow,
+          // A narrow card on the right half lines the list up with its right end, so it stays in.
+          anchor: narrow && (widget.x ?? 0) >= 2 ? "top_right" : "top_left",
           rows: menuRows,
           picked: pick === null ? "next" : pick === "" ? "none" : `ms:${pick}`,
           tooltip: "Pick the milestone this widget shows",
@@ -1440,6 +1451,7 @@ export function milestone(widget, options) {
             ctx.milestone.onPick(widget, key === "next" ? null : key === "none" ? "" : key.slice(3), cx),
         })
       : Chip(tag ? `${label} · ${tag}` : label, { color: t.foreground });
+  const lead = narrow ? div().flex_1().min_w(0).child(menu) : menu;
   const back =
     pick !== null && !editing && ctx.milestone?.onPick && opts.w >= SPREAD.chips
       ? Button(`${prefix}-ms-back`, {
@@ -1466,16 +1478,18 @@ export function milestone(widget, options) {
       "no-milestones": "No open milestones.",
     }[view.state];
     return Frame(widget, opts, {
-      lead: [menu, back],
+      lead: [lead, back],
+      titled: !narrow,
       extras,
       outline,
       body: Note(words, error ? t.blocked : undefined),
     });
   }
-  const layout = milestoneLayout(shown, opts.h, ws.statuses ?? []);
+  const layout = milestoneLayout(shown, opts.h, ws.statuses ?? [], opts.w);
   const scrolls = layout.height > bodyHeight(opts.h);
   return Frame(widget, opts, {
-    lead: [menu, back],
+    lead: [lead, back],
+    titled: !narrow,
     extras,
     outline,
     body: keepWheel(v_flex().size_full().min_h(0), scrolls, editing).child(

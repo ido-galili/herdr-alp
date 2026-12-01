@@ -149,7 +149,8 @@ export const TYPES = {
   },
   milestone: {
     label: "Milestone",
-    sizes: sizes([2, 2], [4, 6], [2, 3]),
+    // 1 column wide too: the dropdown takes the header, the Progress line shortens its words.
+    sizes: sizes([1, 2], [4, 6], [2, 3]),
     filters: [],
     // No `pick` is Next, which moves on by itself.
     defaultSource: { kind: "milestone" },
