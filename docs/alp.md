@@ -71,6 +71,10 @@ any starting view you deleted, at its old place.
 
 ## Overview
 
+![Alp's Overview of one workspace: open bugs, triage, customer issues and last night's run, the milestone's progress, PRs waiting for your review, and the team's issues in flight](screenshots/overview-workspace.png)
+
+![The All repos Overview: red default branches, your failing PRs, a board's PRs in review and in-progress count, and PRs waiting for your review](screenshots/overview-all-repos.png)
+
 Your GitHub as a whole, or one workspace, picked from the Workspace dropdown on
 top (each row in its list says what that workspace covers). It is a dashboard: a grid of
 widgets, 4 columns on a wide tab and 2 on a narrow one (under 1000 px; the narrow grid is the
@@ -234,6 +238,8 @@ added from Add widget (Action process), with the workflow in its settings.
 
 ## Board
 
+![A workspace's project board under a current iteration filter, a column per status](screenshots/board.png)
+
 A workspace's board items, a column per status, with each card's assignee avatars.
 The filter in words on the header ("Filter: current iteration · 5 columns") opens the same
 filter dialog: chips for Type, Columns and People, and the board filter in the board's own
@@ -249,6 +255,8 @@ Claude button. These write to GitHub at once, so `gh` needs the `project` scope;
 a move, a toast at the board's bottom left offers Undo.
 
 ## Herds
+
+![Herds on the Map: lead sessions on top with lines to the sessions they messaged or made worktrees for, their agents and forks underneath](screenshots/herds.png)
 
 Your Claude Code sessions and their agents, and how they are linked. A session that messaged others
 (`SendMessage`) or made their worktrees is a herdsman, marked with a crook: drawn on top, with a line down to each
@@ -270,6 +278,8 @@ directly with `herdr-app do tab.new '{"mod":"alp","props":{"tab":"herds"}}'`.
 
 ## Table
 
+![The Bugs table view: open bugs with repository, priority, assignees, labels and when each was updated](screenshots/table.png)
+
 A plain table of a search's or a board's issues and PRs, like GitHub's table view
 without its extras: no editing in cells, grouping, sums or dragging rows. The toolbar shows
 the search and its count (on a saved filter, the filter's name first), Filter (the same dialog
@@ -282,6 +292,8 @@ columns drop from the right until Title has room. Filter, columns and sort are a
 the orange dot until Save writes them into the view.
 
 ## Settings
+
+![Alp's Settings, on GitHub › Repositories](screenshots/settings.png)
 
 Everything in [Settings](settings.md), as a form, shown in place of the
 view, with "Back to Overview" (or the view you came from). It isn't a view. A side list picks the page, and the

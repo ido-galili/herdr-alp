@@ -2,6 +2,8 @@
 
 Part of [herdr-alp](../README.md): see also [the Alp tab](alp.md), [Settings](settings.md), [Runs](runs.md), [Updates](updates.md) and [Status files](status-files.md).
 
+![Basecamp's Run tab with a running dev server, a passed test run and a failed build, beside the bottom panel showing the build's output and the Runs list](screenshots/runs.png)
+
 Basecamp's **Run** tab lists what the focused workspace can run: the runs in Alp's config. The
 workspace is the focused terminal's git checkout, or the repo the space's terminals are in.
 
