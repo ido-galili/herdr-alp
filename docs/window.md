@@ -12,7 +12,8 @@ Part of [herdr-alp](../README.md): see also [the Alp tab](alp.md), [Runs](runs.m
 - **Usage limits** (`alp-usage-limits`): Session (5h) and Weekly (7d), each with a bar, the share
   used and the time to its reset; orange from 70%, red from 90%. The tooltip has the full text.
 - **Alp** (`alp-entry`): the entry that shows Alp in place of the terminals, and goes back to the
-  terminal you were in. Picking another space, tab or pane brings the terminals back too.
+  terminal you were in. Picking another space, tab or pane brings the terminals back too. After
+  it, two icons open Basecamp on Today (the backpack) or Run (play), or close it from there.
 - **Spaces** and **Agents**: Herdr's own (`sheet-side`), with its rail, space marks and helper folds.
 
 <br clear="right">
@@ -48,8 +49,8 @@ ones must be added by hand.
 ## Basecamp
 
 Herdr's side panel on the sheet, with a tab strip (`alp-basecamp`) and two more tabs, Today and
-Run. The tab bar's Files and Changes buttons open it, and so do "Basecamp: Today" and "Basecamp:
-Run" in the palette. Each space brings back the tab it last showed. Files and Changes show once
+Run. The tab bar's Files and Changes buttons open it, the Today and Run icons in the sidebar's Alp row
+open it on those, and so do "Basecamp: Today" and "Basecamp: Run" in the palette. Each space brings back the tab it last showed. Files and Changes show once
 Herdr's welcome turned them on:
 
 - **Files** (`alp-files`): the folder's tree; a file opens in an editor pane beside the terminals.
