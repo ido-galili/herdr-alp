@@ -3,6 +3,12 @@
 Every release of herdr-alp: the layout, theme and mods, and the `alp` Claude Code plugin, which
 share one version. Made by git-cliff from the titles of merged pull requests.
 
+## [0.12.0](https://github.com/ido-galili/herdr-alp/releases/tag/v0.12.0) - 2026-12-10
+
+### Breaking
+
+- **layout**: rebuild Alp on Herdr's main layout ([#74](https://github.com/ido-galili/herdr-alp/pull/74))
+
 ## [0.11.0](https://github.com/ido-galili/herdr-alp/releases/tag/v0.11.0) - 2026-12-01
 
 ### Added
