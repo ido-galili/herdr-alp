@@ -2,7 +2,7 @@
   "place": "none",
   "title": "Pane header (agent)",
   "cloned_from": {
-    "name": "pane",
-    "version": "0.1.14"
+    "name": "sheet-pane",
+    "version": "0.1.21"
   }
 }

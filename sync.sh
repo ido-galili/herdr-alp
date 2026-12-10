@@ -11,9 +11,12 @@ repo="$(cd "$(dirname "$0")" && pwd)"
 home="${HERDR_APP_HOME:-$HOME/.config/herdr-app}"
 alp="$HOME/.config/alp"
 state="$HOME/.local/state/alp"
-mods=(alp-chrome alp-usage-limits alp-spaces alp-pane-agent alp-files alp alp-daypack alp-agents alp-tabs alp-basecamp alp-runs alp-status)
-# Mods an earlier version installed and this one doesn't: install removes them.
-retired=()
+mods=(alp-usage-limits alp-entry alp-pane-agent alp-files alp alp-daypack alp-basecamp alp-runs)
+# Mods an earlier version installed and this one doesn't: install removes them. The layout uses
+# Herdr's own sidebar (sheet-side), tab bar (sheet-tabs) and pane frame in their place.
+retired=(alp-chrome alp-spaces alp-agents alp-tabs alp-status)
+# The oldest Herdr whose layout and shipped mods the alp layout is built on (its `cloned_from`).
+herdr_min=0.1.21
 # Mods renamed since an earlier version, as old:new. install removes the old one and moves its
 # Herdr data (localStorage, avatars) to the new name, so nothing it remembered is lost.
 renamed_mods=(alpmeister:alp usage-limits:alp-usage-limits pane-agent:alp-pane-agent daypack:alp-daypack basecamp:alp-basecamp)
@@ -31,6 +34,16 @@ esac
 renamed() {
   if [[ -e "$1" && ! -e "$2" ]]; then mv "$1" "$2" && echo "renamed ${1/#"$HOME"/"~"} to ${2##*/}"; fi
 }
+# Herdr older than herdr_min has no sheet-side, sheet-tabs or sheet-pane: the layout would show
+# blank blocks. Install stops before copying anything.
+if [[ "$1" == install ]] && command -v herdr-app >/dev/null; then
+  have=$(herdr-app --version 2>/dev/null | awk '{print $2}')
+  if [[ -n "$have" && "$(printf '%s\n%s\n' "$herdr_min" "$have" | sort -V | head -n 1)" != "$herdr_min" ]]; then
+    echo "sync: this Alp needs Herdr $herdr_min or newer; this is $have. Update Herdr (Settings > Updates), then install again." >&2
+    exit 1
+  fi
+fi
+
 if [[ "$1" == install ]]; then
   renamed "$alp/alpmeister.json" "$alp/settings.json"
   renamed "$alp/alpmeister.json.bak" "$alp/settings.json.bak"

@@ -3,157 +3,475 @@
   "theme": "alp",
   "cloned_from": {
     "name": "main",
-    "version": "0.1.14"
+    "version": "0.1.21"
   },
   "type": "row",
+  "options": {
+    "pane_gaps": {
+      "kind": "choice",
+      "label": "Pane gaps",
+      "description": "Space between split panes.",
+      "default": "off",
+      "choices": [
+        {
+          "value": "off",
+          "label": "Off"
+        },
+        {
+          "value": "4",
+          "label": "4"
+        },
+        {
+          "value": "8",
+          "label": "8"
+        },
+        {
+          "value": "12",
+          "label": "12"
+        }
+      ],
+      "set": {
+        "4": {
+          "sheet": {
+            "background": "chrome",
+            "corners": null,
+            "gap": 4,
+            "divider": null
+          },
+          "main": {
+            "background": "chrome",
+            "content": {
+              "pane": {
+                "gap": 4,
+                "border": {
+                  "width": 1,
+                  "color": "border"
+                },
+                "corners": {
+                  "radii": [11, 11, 11, 11],
+                  "outside": "chrome"
+                }
+              }
+            }
+          },
+          "panel": {
+            "background": "background",
+            "corners": {
+              "radii": [11, 11, 11, 11],
+              "outside": "chrome"
+            },
+            "padding": 0
+          }
+        },
+        "8": {
+          "sheet": {
+            "background": "chrome",
+            "corners": null,
+            "gap": 8,
+            "divider": null
+          },
+          "main": {
+            "background": "chrome",
+            "content": {
+              "pane": {
+                "gap": 8,
+                "border": {
+                  "width": 1,
+                  "color": "border"
+                },
+                "corners": {
+                  "radii": [11, 11, 11, 11],
+                  "outside": "chrome"
+                }
+              }
+            }
+          },
+          "panel": {
+            "background": "background",
+            "corners": {
+              "radii": [11, 11, 11, 11],
+              "outside": "chrome"
+            },
+            "padding": 0
+          }
+        },
+        "12": {
+          "sheet": {
+            "background": "chrome",
+            "corners": null,
+            "gap": 12,
+            "divider": null
+          },
+          "main": {
+            "background": "chrome",
+            "content": {
+              "pane": {
+                "gap": 12,
+                "border": {
+                  "width": 1,
+                  "color": "border"
+                },
+                "corners": {
+                  "radii": [11, 11, 11, 11],
+                  "outside": "chrome"
+                }
+              }
+            }
+          },
+          "panel": {
+            "background": "background",
+            "corners": {
+              "radii": [11, 11, 11, 11],
+              "outside": "chrome"
+            },
+            "padding": 0
+          }
+        }
+      }
+    },
+    "sidebar_button": {
+      "kind": "choice",
+      "label": "Sidebar button",
+      "description": "What clicking the sidebar button does.",
+      "default": "rail",
+      "choices": [
+        {
+          "value": "rail",
+          "label": "Fold to rail"
+        },
+        {
+          "value": "hide",
+          "label": "Hide"
+        }
+      ]
+    },
+    "space_marks": {
+      "kind": "choice",
+      "label": "Space marks",
+      "description": "How spaces are marked in the sidebar.",
+      "default": "color",
+      "choices": [
+        {
+          "value": "color",
+          "label": "Color"
+        },
+        {
+          "value": "letter",
+          "label": "Letter"
+        }
+      ]
+    },
+    "helpers": {
+      "kind": "choice",
+      "label": "Helpers",
+      "description": "How an agent's helpers start in the agents list. Your own folds are kept.",
+      "default": "show",
+      "choices": [
+        {
+          "value": "show",
+          "label": "Show"
+        },
+        {
+          "value": "folded",
+          "label": "Folded"
+        }
+      ]
+    },
+    "alp_refresh": {
+      "kind": "choice",
+      "label": "Alp refresh",
+      "description": "Fetch an Alp view again when you open it and its data is older than this. Refresh fetches it any time.",
+      "default": "15",
+      "choices": [
+        {
+          "value": "5",
+          "label": "5 minutes"
+        },
+        {
+          "value": "15",
+          "label": "15 minutes"
+        },
+        {
+          "value": "30",
+          "label": "30 minutes"
+        },
+        {
+          "value": "60",
+          "label": "1 hour"
+        },
+        {
+          "value": "off",
+          "label": "Only with Refresh"
+        }
+      ]
+    }
+  },
+  "preview": "mods/sheet-tabs/preview.svg",
+  "titlebar": "none",
+  "traffic_lights": [12, 16],
+  "background": "chrome",
+  "terminal_padding": [6, 18],
   "children": [
     {
       "id": "sidebar",
       "type": "column",
+      "size": {
+        "px": 268
+      },
+      "min": 44,
+      "max": 480,
+      "resizable": false,
       "children": [
         {
-          "id": "brand",
+          "id": "sidebar-top",
           "type": "block",
-          "content": {
-            "mod": "alp-chrome"
-          },
           "size": {
             "px": 46
           },
-          "window_drag": true
+          "window_drag": true,
+          "content": {
+            "mod": "sheet-side",
+            "props": {
+              "part": "top"
+            }
+          }
+        },
+        {
+          "id": "limits",
+          "type": "block",
+          "size": {
+            "px": 96
+          },
+          "content": {
+            "mod": "alp-usage-limits"
+          }
+        },
+        {
+          "id": "alp-entry",
+          "type": "block",
+          "size": {
+            "px": 40
+          },
+          "content": {
+            "mod": "alp-entry"
+          }
         },
         {
           "id": "sidebar-lists",
           "type": "column",
+          "divider": {
+            "width": 1,
+            "color": "border",
+            "hover": "accent",
+            "active": "accent"
+          },
           "children": [
-            {
-              "id": "limits",
-              "type": "block",
-              "size": {
-                "px": 96
-              },
-              "content": {
-                "mod": "alp-usage-limits"
-              }
-            },
-            {
-              "id": "alp-entry",
-              "type": "block",
-              "content": {
-                "mod": "alp-chrome",
-                "props": {
-                  "alp": true
-                }
-              },
-              "size": {
-                "px": 40
-              }
-            },
             {
               "id": "spaces",
               "type": "block",
-              "content": {
-                "mod": "alp-spaces"
-              },
               "size": {
                 "weight": 1
               },
-              "min": 90
+              "min": 90,
+              "content": {
+                "mod": "sheet-side",
+                "props": {
+                  "part": "spaces"
+                }
+              }
             },
             {
               "id": "agents",
               "type": "block",
-              "content": {
-                "mod": "alp-agents"
-              },
               "size": {
                 "weight": 1
               },
-              "min": 90
+              "min": 90,
+              "content": {
+                "mod": "sheet-side",
+                "props": {
+                  "part": "agents"
+                }
+              }
             }
           ]
         },
         {
           "id": "sidebar-footer",
           "type": "block",
-          "content": {
-            "mod": "alp-chrome",
-            "props": {
-              "footer": true
-            }
-          },
           "size": {
-            "px": 41
+            "px": 32
+          },
+          "content": {
+            "mod": "sheet-side",
+            "props": {
+              "part": "foot"
+            }
           }
         }
-      ],
-      "size": {
-        "px": 268
-      },
-      "min": 44,
-      "max": 480,
-      "background": "chrome",
-      "resizable": false
+      ]
     },
     {
       "id": "work",
       "type": "column",
+      "resizable": false,
       "children": [
         {
           "id": "work-stack",
           "type": "stack",
+          "active": "work-body",
           "children": [
             {
               "id": "work-body",
               "type": "column",
+              "resizable": false,
               "children": [
                 {
                   "id": "tabs",
                   "type": "block",
-                  "content": {
-                    "mod": "alp-tabs"
-                  },
                   "size": {
-                    "px": 42
+                    "px": 46
                   },
-                  "window_drag": true
+                  "window_drag": true,
+                  "content": {
+                    "mod": "sheet-tabs"
+                  }
                 },
                 {
-                  "id": "work-panes",
+                  "id": "work-sheet",
                   "type": "row",
+                  "resizable": false,
                   "children": [
                     {
-                      "id": "main",
-                      "type": "block",
-                      "content": {
-                        "tab": "active",
-                        "pane": {
-                          "header": {
-                            "content": {
-                              "mod": "alp-pane-agent"
+                      "id": "sheet-left-margin",
+                      "type": "row",
+                      "size": {
+                        "px": 8
+                      },
+                      "hidden": true,
+                      "children": []
+                    },
+                    {
+                      "id": "sheet",
+                      "type": "row",
+                      "background": "background",
+                      "corners": {
+                        "radii": [11, 11, 11, 11],
+                        "outside": "chrome"
+                      },
+                      "children": [
+                        {
+                          "id": "main",
+                          "type": "block",
+                          "background": "border",
+                          "content": {
+                            "tab": "active",
+                            "pane": {
+                              "gap": 1,
+                              "background": "background",
+                              "border": {
+                                "width": 1,
+                                "color": "background"
+                              },
+                              "focus": {
+                                "width": 1,
+                                "color": "accent"
+                              },
+                              "focus_lone": false,
+                              "veil": 0.15,
+                              "lone": true,
+                              "header": {
+                                "content": {
+                                  "mod": "alp-pane-agent"
+                                },
+                                "program_background": true,
+                                "height": 32
+                              }
+                            }
+                          }
+                        },
+                        {
+                          "id": "panel",
+                          "type": "column",
+                          "hidden": true,
+                          "size": {
+                            "px": 368
+                          },
+                          "min": 280,
+                          "max": 900,
+                          "children": [
+                            {
+                              "id": "basecamp-header",
+                              "type": "block",
+                              "size": {
+                                "px": 42
+                              },
+                              "content": {
+                                "mod": "alp-basecamp"
+                              }
                             },
-                            "reveal": "always",
-                            "height": 30,
-                            "position": "top"
-                          },
-                          "background": "background",
-                          "border": {
-                            "width": 1,
-                            "color": "border"
-                          },
-                          "focus": {
-                            "width": 1,
-                            "color": "accent"
-                          },
-                          "radius": 10,
-                          "gap": 8,
-                          "lone": true
+                            {
+                              "id": "panel-body",
+                              "type": "stack",
+                              "active": "files",
+                              "children": [
+                                {
+                                  "id": "files",
+                                  "type": "block",
+                                  "content": {
+                                    "mod": "alp-files",
+                                    "props": {
+                                      "bare": true
+                                    }
+                                  }
+                                },
+                                {
+                                  "id": "changes",
+                                  "type": "block",
+                                  "content": {
+                                    "mod": "changes",
+                                    "props": {
+                                      "bare": true
+                                    }
+                                  }
+                                },
+                                {
+                                  "id": "basecamp-daypack",
+                                  "type": "block",
+                                  "content": {
+                                    "mod": "alp-daypack"
+                                  }
+                                },
+                                {
+                                  "id": "basecamp-run",
+                                  "type": "block",
+                                  "content": {
+                                    "mod": "alp-runs",
+                                    "props": {
+                                      "part": "list"
+                                    }
+                                  }
+                                }
+                              ]
+                            }
+                          ],
+                          "padding": [1, 0]
                         }
+                      ],
+                      "divider": {
+                        "width": 1,
+                        "color": "border"
                       }
+                    },
+                    {
+                      "id": "sheet-right-margin",
+                      "type": "row",
+                      "size": {
+                        "px": 8
+                      },
+                      "children": []
                     }
-                  ],
-                  "padding": 8,
-                  "gap": 8
+                  ]
                 }
               ]
             },
@@ -168,154 +486,110 @@
               },
               "window_drag": true
             }
-          ],
-          "active": "work-body"
+          ]
         },
         {
           "id": "bottom-panel",
           "type": "column",
-          "children": [
-            {
-              "id": "runs-bar",
-              "type": "block",
-              "content": {
-                "mod": "alp-runs",
-                "props": {
-                  "part": "bar"
-                }
-              },
-              "size": {
-                "px": 34
-              }
-            },
-            {
-              "id": "runs-body",
-              "type": "row",
-              "children": [
-                {
-                  "id": "run-output",
-                  "type": "block",
-                  "content": {
-                    "mod": "alp-runs",
-                    "props": {
-                      "part": "empty"
-                    }
-                  }
-                },
-                {
-                  "id": "runs-sessions",
-                  "type": "block",
-                  "content": {
-                    "mod": "alp-runs",
-                    "props": {
-                      "part": "sessions"
-                    }
-                  },
-                  "size": {
-                    "px": 220
-                  },
-                  "min": 160,
-                  "max": 420
-                }
-              ],
-              "divider": {
-                "width": 1,
-                "color": "border"
-              }
-            }
-          ],
+          "hidden": true,
           "size": {
             "px": 280
           },
           "min": 140,
           "max": 720,
-          "background": "chrome",
-          "hidden": true
-        },
-        {
-          "id": "status",
-          "type": "block",
-          "content": {
-            "mod": "alp-status"
-          },
-          "size": {
-            "px": 28
-          }
-        }
-      ],
-      "resizable": false
-    },
-    {
-      "id": "basecamp",
-      "type": "column",
-      "children": [
-        {
-          "id": "basecamp-header",
-          "type": "block",
-          "content": {
-            "mod": "alp-basecamp"
-          },
-          "size": {
-            "px": 42
-          },
-          "window_drag": true
-        },
-        {
-          "id": "basecamp-body",
-          "type": "stack",
           "children": [
             {
-              "id": "files",
-              "type": "block",
-              "content": {
-                "mod": "alp-files"
+              "id": "runs-top-margin",
+              "type": "row",
+              "size": {
+                "px": 8
               },
-              "padding": 8
+              "children": []
             },
             {
-              "id": "changes",
-              "type": "block",
-              "content": {
-                "mod": "changes"
-              },
-              "padding": 8
-            },
-            {
-              "id": "basecamp-daypack",
-              "type": "block",
-              "content": {
-                "mod": "alp-daypack"
-              }
-            },
-            {
-              "id": "basecamp-run",
-              "type": "block",
-              "content": {
-                "mod": "alp-runs",
-                "props": {
-                  "part": "list"
+              "id": "runs-row",
+              "type": "row",
+              "children": [
+                {
+                  "id": "runs-card",
+                  "type": "column",
+                  "background": "background",
+                  "corners": {
+                    "radii": [11, 11, 11, 11],
+                    "outside": "chrome"
+                  },
+                  "children": [
+                    {
+                      "id": "runs-bar",
+                      "type": "block",
+                      "content": {
+                        "mod": "alp-runs",
+                        "props": {
+                          "part": "bar"
+                        }
+                      },
+                      "size": {
+                        "px": 34
+                      }
+                    },
+                    {
+                      "id": "runs-body",
+                      "type": "row",
+                      "children": [
+                        {
+                          "id": "run-output",
+                          "type": "block",
+                          "content": {
+                            "mod": "alp-runs",
+                            "props": {
+                              "part": "empty"
+                            }
+                          }
+                        },
+                        {
+                          "id": "runs-sessions",
+                          "type": "block",
+                          "content": {
+                            "mod": "alp-runs",
+                            "props": {
+                              "part": "sessions"
+                            }
+                          },
+                          "size": {
+                            "px": 220
+                          },
+                          "min": 160,
+                          "max": 420
+                        }
+                      ],
+                      "divider": {
+                        "width": 1,
+                        "color": "border"
+                      }
+                    }
+                  ]
+                },
+                {
+                  "id": "runs-right-margin",
+                  "type": "row",
+                  "size": {
+                    "px": 8
+                  },
+                  "children": []
                 }
-              }
+              ]
             }
-          ],
-          "active": "basecamp-daypack"
+          ]
+        },
+        {
+          "id": "work-bottom",
+          "type": "row",
+          "size": {
+            "px": 8
+          },
+          "children": []
         }
-      ],
-      "size": {
-        "px": 360
-      },
-      "min": 300,
-      "max": 900,
-      "background": "chrome",
-      "hidden": true
+      ]
     }
-  ],
-  "background": "canvas",
-  "terminal_padding": [14, 12],
-  "divider": {
-    "width": 1,
-    "color": "border"
-  },
-  "titlebar": "none",
-  "traffic_lights": [12, 16]
+  ]
 }

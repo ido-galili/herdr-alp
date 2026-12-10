@@ -9,9 +9,9 @@ const BODY_ID = "runs-body";
 const OUTPUT_ID = "run-output";
 const SELECTED_KEY = "alp.runs.selected";
 const SELECTED_AT_KEY = "alp.runs.selectedAt";
-const BASECAMP_ID = "basecamp";
-const BASECAMP_STACK = "basecamp-body";
-const RUN_TAB = "basecamp-run";
+const BASECAMP_ID = "panel";
+const BASECAMP_STACK = "panel-body";
+export const RUN_TAB = "basecamp-run";
 
 /**
  * Finds a node in the layout tree by id.

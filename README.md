@@ -25,10 +25,11 @@ a glance, and **Alp**, a tab with your team's GitHub, your sessions and your day
 - **Today:** the issues and PRs you pin, plus your own todos, carried over to the next day.
 - **Runs:** your repo's dev servers and tasks from `.herdr/alp.json`, with their output in a
   bottom panel, and an import from VS Code. [More](docs/runs.md)
-- **Sidebar:** your session and weekly usage limits, spaces with their branches, and agents by
-  priority with their sub-agents. It folds to a rail.
-- **Pane headers:** each agent's model, effort, context fill, worktree, branch and status.
-- **Basecamp:** one dock on the right for Files (with an editor), Changes, Today and Run.
+- **Herdr's own window:** Alp is Herdr's `main` layout with Alp added, so Herdr's sidebar, tab
+  bar, sheet and Look options come with every Herdr release.
+- **Sidebar:** your session and weekly usage limits, over Herdr's spaces and agents.
+- **Pane headers:** Herdr's, plus each agent's model, effort and context fill.
+- **Basecamp:** Herdr's side panel with Files (with an editor), Changes, Today and Run.
 - **Claude buttons:** review a PR or start an issue in a new Claude Code tab, in the repo's clone.
 - **Settings and Updates** in Alp, with a Dracula theme of its own and a demo with made-up data.
 

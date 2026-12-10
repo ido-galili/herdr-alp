@@ -676,6 +676,7 @@ export function Herds(model, actions) {
     .child(div().w(4))
     .children(pills)
     .child(div().flex_1())
+    .when(Boolean(actions.refresh), (el) => el.child(actions.refresh))
     .children(onMap ? [...canvas.mapControls(t), div().w(1).h(16).mx(4).bg(t.border)] : [])
     .children(canvas.switcher())
     .when(canvas.keyHidden, (el) =>

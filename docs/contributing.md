@@ -20,31 +20,27 @@ named `alp-<name>`, and is listed in `sync.sh`'s `mods`; renaming one adds `old:
 
 ## What's where
 
-| Path                         | What it is                                                                                                                                                                                                      |
-| ---------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `layouts/alp.json`           | the Herdr layout                                                                                                                                                                                                |
-| `themes/alp.json`            | its built-in theme: Dracula                                                                                                                                                                                     |
-| `mods/alp/`                  | Alp: the views (Dashboard, Board, Table, Herds), their widgets and Settings                                                                                                                                     |
-| `mods/alp-chrome/`           | sidebar brand row, the Alp entry between the usage limits and Spaces (Alp in place of the terminals, and back) and the footer: Herdr's `workspace-chrome`, with a 60px rail whose unfold button sits at the top |
-| `mods/alp-usage-limits/`     | sidebar block: session (5h) and weekly (7d) usage, with time to reset                                                                                                                                           |
-| `mods/alp-spaces/`           | sidebar spaces list: Herdr's `spaces`, with each space's avatar on the folded rail                                                                                                                              |
-| `mods/alp-agents/`           | sidebar agents list: grouped or priority views, sub-agents under their parent, each Space shown by its avatar                                                                                                   |
-| `mods/alp-tabs/`             | the tab bar: the space's tabs, +, and the Basecamp button; it goes away with the terminals while Alp shows                                                                                                      |
-| `mods/alp-pane-agent/`       | pane header: icon, name, folder, model/effort/context chips, worktree, branch, status, split/zoom/close                                                                                                         |
-| `mods/alp-basecamp/`         | Basecamp (Files, Changes, Today and Run): the one dock on the right, beside the terminals; its tab strip. Shown or hidden from its button at the end of the tab bar, and remembered per space                   |
-| `mods/alp-files/`            | Files: Basecamp's file tree, and the editor a file opens in, as a pane beside the terminals (Herdr's `files`, cloned)                                                                                           |
-| `mods/alp-daypack/`          | Today: Basecamp's tab with the Today list, grouped or filtered by repo                                                                                                                                          |
-| `mods/alp-runs/`             | Runs: Basecamp's Run tab and the bottom panel with each run's output and the Runs list                                                                                                                          |
-| `mods/alp-status/`           | the status bar: Herdr's, with a Runs button that shows or hides the bottom panel                                                                                                                                |
-| `plugins/alp/`               | the Claude Code plugin that writes the [status files](status-files.md) the mods read, and its `alp-runs` skill                                                                                                  |
-| `schema/alp.schema.json`     | the JSON schema for Alp's config files                                                                                                                                                                          |
-| `test/`                      | the tests                                                                                                                                                                                                       |
-| `RECIPE.md`                  | the brief to rebuild it from scratch (herdr.dev format)                                                                                                                                                         |
-| `sync.sh`                    | copy the layout and mods into Herdr's home (and record what it installed, for Updates), or pull live edits back                                                                                                 |
-| `setup.sh`                   | one-step install: checks `gh`, syncs, installs the plugin and switches to the alp layout                                                                                                                        |
-| `CHANGELOG.md`, `cliff.toml` | every release's notes, made by git-cliff from merged PR titles                                                                                                                                                  |
-| `.github/workflows/`         | checks on each PR; Prepare release (the release PR), and its GitHub Release on merge                                                                                                                            |
-| `package.json`               | dev tools only (oxlint, oxfmt, git-cliff); nothing in it ships to Herdr                                                                                                                                         |
+| Path                         | What it is                                                                                                            |
+| ---------------------------- | --------------------------------------------------------------------------------------------------------------------- |
+| `layouts/alp.json`           | the Herdr layout: Herdr's `main` (0.1.21), with Alp added                                                             |
+| `themes/alp.json`            | its built-in theme: Dracula                                                                                           |
+| `mods/alp/`                  | Alp: the views (Dashboard, Board, Table, Herds), their widgets and Settings                                           |
+| `mods/alp-usage-limits/`     | sidebar block: session (5h) and weekly (7d) usage, with time to reset                                                 |
+| `mods/alp-entry/`            | the sidebar's Alp entry (Alp in place of the terminals, and back), the palette's Alp, Runs and Basecamp commands      |
+| `mods/alp-pane-agent/`       | pane header: Herdr's `sheet-pane`, with the model/effort chip and the context bar                                     |
+| `mods/alp-basecamp/`         | Basecamp (Files, Changes, Today and Run): the tab strip over Herdr's side panel, which Herdr's tab bar opens          |
+| `mods/alp-files/`            | Files: Basecamp's file tree, and the editor a file opens in, as a pane beside the terminals (Herdr's `files`, cloned) |
+| `mods/alp-daypack/`          | Today: Basecamp's tab with the Today list, grouped or filtered by repo                                                |
+| `mods/alp-runs/`             | Runs: Basecamp's Run tab and the bottom panel with each run's output and the Runs list                                |
+| `plugins/alp/`               | the Claude Code plugin that writes the [status files](status-files.md) the mods read, and its `alp-runs` skill        |
+| `schema/alp.schema.json`     | the JSON schema for Alp's config files                                                                                |
+| `test/`                      | the tests                                                                                                             |
+| `RECIPE.md`                  | the brief to rebuild it from scratch (herdr.dev format)                                                               |
+| `sync.sh`                    | copy the layout and mods into Herdr's home (and record what it installed, for Updates), or pull live edits back       |
+| `setup.sh`                   | one-step install: checks `gh`, syncs, installs the plugin and switches to the alp layout                              |
+| `CHANGELOG.md`, `cliff.toml` | every release's notes, made by git-cliff from merged PR titles                                                        |
+| `.github/workflows/`         | checks on each PR; Prepare release (the release PR), and its GitHub Release on merge                                  |
+| `package.json`               | dev tools only (oxlint, oxfmt, git-cliff); nothing in it ships to Herdr                                               |
 
 ## The look
 

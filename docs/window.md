@@ -11,14 +11,10 @@ Part of [herdr-alp](../README.md): see also [the Alp tab](alp.md), [Runs](runs.m
 
 - **Usage limits** (`alp-usage-limits`): Session (5h) and Weekly (7d), each with a bar, the share
   used and the time to its reset; orange from 70%, red from 90%. The tooltip has the full text.
-- **Alp** (`alp-chrome`): the entry that shows Alp in place of the terminals, and goes back to the
-  terminal you were in.
-- **Spaces** (`alp-spaces`): Herdr's list, with each space's avatar, worktrees under their
-  checkout, and the branch of the repo its first terminal is in, where it's unusual.
-- **Agents** (`alp-agents`): grouped by space or by priority (Needs you, Working, Idle), each
-  sub-agent under its parent; grouped by space, the idle agents fold into one row.
-- Folded, the sidebar is a 60px rail: the usage as a small gauge, Alp's icon, and each space and
-  agent as its avatar with its status.
+- **Alp** (`alp-entry`): the entry that shows Alp in place of the terminals, and goes back to the
+  terminal you were in. Picking another space, tab or pane brings the terminals back too. After
+  it, two icons open Basecamp on Today (the backpack) or Run (play), or close it from there.
+- **Spaces** and **Agents**: Herdr's own (`sheet-side`), with its rail, space marks and helper folds.
 
 <br clear="right">
 
@@ -26,22 +22,36 @@ Part of [herdr-alp](../README.md): see also [the Alp tab](alp.md), [Runs](runs.m
 
 ![A pane header: Needs you, the worktree fix-cart-totals and branch fix/cart-totals, then Opus 5.5 · high and a 38% context bar](screenshots/pane-header.png)
 
-`alp-pane-agent` frames every pane: the program's icon and status, then the folder (or the linked
-worktree) and branch. For an agent that reports to the [status files](status-files.md), Claude
-Code with the `alp` plugin, it adds the model and effort chip and the context bar. Split, zoom and
-close show while the header is hovered or the pane is focused.
+`alp-pane-agent` is Herdr's own pane header (`sheet-pane`): the program's icon, the pane's name,
+the folder and branch, the status, and split, zoom and close on hover. For an agent that reports to
+the [status files](status-files.md), Claude Code with the `alp` plugin, it adds the model and
+effort chip and the context bar.
 
-## Tab bar and status bar
+## Tab bar and frame
 
-- **Tabs** (`alp-tabs`): the space's tabs, each agent's status on its tab, shrinking evenly and then
-  folding into "+N"; +, and the Basecamp button, with how many files changed.
-- **Status bar** (`alp-status`): Herdr's, with a Runs button that shows or hides the bottom panel
-  and counts the runs still running.
+Herdr's own: the tab bar (`sheet-tabs`), the sheet and the pane frame, as in Herdr's `main` layout.
+Settings › Look has their options (pane gaps, the sidebar button, space marks, helpers), and Alp
+refresh: how old an Alp view's data may be before it fetches again as you open it.
+
+## Keys and commands
+
+The command palette has "Alp: show Alp or the terminals", "Runs: show or hide the output",
+"Basecamp: Today" and "Basecamp: Run". To give one a key, add a section to
+`~/.config/herdr-app/keys.json`:
+
+```json
+"layout:alp": { "ctrl-shift-j": "alp-entry.runs" }
+```
+
+Herdr gives a `keys.json` you never edited each release's new shortcuts; once you edit it, new
+ones must be added by hand.
 
 ## Basecamp
 
-One dock on the right, beside the terminals, shown from the tab bar's button and remembered per
-space (`alp-basecamp`). Files and Changes show once Herdr's welcome turned them on:
+Herdr's side panel on the sheet, with a tab strip (`alp-basecamp`) and two more tabs, Today and
+Run. The tab bar's Files and Changes buttons open it, the Today and Run icons in the sidebar's Alp row
+open it on those, and so do "Basecamp: Today" and "Basecamp: Run" in the palette. Each space brings back the tab it last showed. Files and Changes show once
+Herdr's welcome turned them on:
 
 - **Files** (`alp-files`): the folder's tree; a file opens in an editor pane beside the terminals.
   `ctrl-s` saves, auto save is in Settings, edits survive switching files, and a file another
