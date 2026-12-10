@@ -320,13 +320,14 @@ again, and every other Alp tab fetches too.
 
 ## Refresh
 
-Alp fetches when the tab opens, when it shows data over 2 hours
-old, and from "Updated 3h ago · Refresh" on the view's own row (beside a Dashboard's Edit, in a
-Board's, a Table's or Herds' toolbar), which turns orange after 2 hours. It fetches the
-layout you're looking at first (or the table), and each widget updates as its search returns
-("Refreshing…" until they all have); then, in the background, the boards, every other layout
-of every Dashboard view (All repos and each workspace) and the other tables, a few at a
-time. Widgets with the same search share one request, and a
+Alp fetches one view at a time: the one you look at. A view fetches when it comes into view
+(Alp opens or swaps in, you pick it, or you switch its workspace) and its data is older than
+**Alp refresh** in Settings › Look (15 minutes; 5, 30, 60, or Only with Refresh), and when you
+press "Updated 3h ago · Refresh" on its own row (beside a Dashboard's Edit, in a Board's, a
+Table's or Herds' toolbar), which turns orange once the data is older than that. A view left
+open doesn't fetch as it ages. Each widget updates as its search returns ("Refreshing…" until
+they all have); a widget never fetched fetches as it first shows. Widgets with the same search
+share one request, and a
 count asks GitHub for the number only. A widget that reads the next milestone (Team in
 flight) waits for it, so it is fetched once. Switching workspace draws at once from the cache. Adding
 a widget, or saving one widget's filter or settings, fetches only that widget; Done fetches

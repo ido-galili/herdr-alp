@@ -29,7 +29,8 @@ effort chip and the context bar.
 ## Tab bar and frame
 
 Herdr's own: the tab bar (`sheet-tabs`), the sheet and the pane frame, as in Herdr's `main` layout.
-Settings › Look has their options (pane gaps, the sidebar button, space marks, helpers).
+Settings › Look has their options (pane gaps, the sidebar button, space marks, helpers), and Alp
+refresh: how old an Alp view's data may be before it fetches again as you open it.
 
 ## Keys and commands
 

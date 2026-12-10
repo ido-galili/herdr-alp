@@ -23,7 +23,7 @@ Left to right:
 - **Basecamp**: Herdr's side panel on the sheet (`panel`, hidden at first), with a 42px tab strip (`alp-basecamp`) over its `panel-body` stack: Files (`alp-files`), Changes (Herdr's), Today and Run (see Basecamp, below).
 - **Status tiles** in Alp itself: every agent status is a still 16px tile (4px radius), the status's colour on that colour at 15% opacity: `working` with Herdr's `spinner.svg` ring, stopped; `blocked` with a bold "!"; `done` with a check; idle in `dim` at 20% with a hollow 8px ring. Nothing turns: an animation redraws the whole window about 30 times a second for as long as an agent works.
 - Theme: Dracula, shipped as the layout's own theme `themes/alp.json` (background `#282a36`, chrome `#21222c`, border `#44475a`, hover `#343746`, muted `#bfbfd0`, dim `#8b95c9`, accent `#bd93f9`, working `#f1fa8c`, warning `#ffb86c`, blocked `#ff5555`, done `#50fa7b`) and set as the root's `theme`. Every color below is a theme name, so another theme from the picker restyles it all. One meaning per color: `working` (yellow) is working or running only, `warning` (orange) marks warnings (usage and context over 70%, stale data, unsaved edits, unassigned, close deadlines, changed on disk); mods fall back to `#ffb86c` when a theme has no `warning`. Words come in Alp's type scale (18, 14, 13, 12.5, 12 and 11.5px: see **The look** under Alp), never under 11.5px; only a single glyph that isn't a word (×, ▾, ✓, a digit in a badge, an avatar's letter) may be smaller. Words reach 4.5:1 against what they sit on.
-- Window and frame: Herdr's `main` (no title bar, traffic lights at 12,16, `chrome` background, terminal padding 6×18, the sheet's 11px corners, panes 1px apart with a 0.15 veil on the unfocused ones). The layout keeps `main`'s Look options: Pane gaps, Sidebar button, Space marks and Helpers.
+- Window and frame: Herdr's `main` (no title bar, traffic lights at 12,16, `chrome` background, terminal padding 6×18, the sheet's 11px corners, panes 1px apart with a 0.15 veil on the unfocused ones). The layout keeps `main`'s Look options (Pane gaps, Sidebar button, Space marks and Helpers) and adds Alp refresh (`alp_refresh`: how old a view's data may be when it comes into view).
 
 **Pane header**, 32px: `alp-pane-agent`, Herdr's `sheet-pane` (0.1.21) as it is, with two chips added. Left to right: the program's icon; the pane's name (a name you gave the pane first, else the agent's or the title); the "Zoomed · N panes" chip while zoomed; `folder · branch` in `dim`; then Alp's chips, only for an agent that reports status (Alp's chip: 20px high, 6px side padding, 5px radius, `hover` fill, 11.5px text): the model and reasoning effort in one chip (`claude-opus-5-5` + `high` → `Opus 5.5 · high`), and the context fill as "context" in `muted`, a 44×5px bar and the percentage, colored `accent`, `warning` from 70%, `blocked` from 90%; then the status (the turning ring while working, `Needs you`, the done dot); and on hover split right, split down, zoom and close. With `program_background`, a full-screen program's header takes its colours, chips too. A Files editor pane gets an empty one (it draws its own top line).
 
@@ -212,15 +212,15 @@ in `alp-view`, shown from the sidebar's Alp entry; it also opens as a tab with
 - **What you see**, top to bottom on the `canvas` background, 18px padding, cards with 10px
   radius and a 1px `border`:
   - A header over a 1px `border` line: "Alp" (18px semibold), then the view bar
-    (`view-bar.js`), then on the right a "Settings" button ("Settings · 2 unsaved" in `warning`
-    while Settings holds unsaved edits; tooltip "Alp settings"). A narrow tab drops words before
-    it cuts off a button: New view's word first, then Settings' word (the gear stays, `warning` with unsaved edits). The open Today
+    (`view-bar.js`), then on the right, in the Alp layout's copy while it shows, "Go Back" (a
+    `text` button: words only, no fill, no frame; its tooltip names the terminal), then the
+    Settings gear alone (an `icon` button, tooltip "Alp settings", or "Alp settings · 2 unsaved"
+    with the gear in `warning`). A narrow tab shrinks New view to its +. The open Today
     count is on Basecamp's Today tab.
   - **Refresh**, on the view's own row: "Updated 3h ago · Refresh" as one button (`warning` once
-    the data is over 2 hours old), just left of a Dashboard's Edit, after a Board's filter,
-    after a Table's Columns, and before Herds' map controls. On a Herds view it reads the
-    sessions again; elsewhere it fetches the shown view first, then every other view in the
-    background (its tooltip says so). Under 440px the "Updated 3h ago ·" goes into the tooltip
+    the data is older than the layout's Alp refresh option), just left of a Dashboard's Edit,
+    after a Board's filter, after a Table's Columns, and before Herds' map controls. On a Herds
+    view it reads the sessions again; elsewhere it fetches the shown view, and only it. Under 440px the "Updated 3h ago ·" goes into the tooltip
     and Refresh itself turns `warning` when the data is old.
   - **The view bar**: a tab per view, 34px, 12.5px medium: its layout's icon (13px:
     `view-overview.svg` for a Dashboard, `view-board.svg`, `view-table.svg`, `view-herds.svg`)
@@ -651,15 +651,16 @@ in `alp-view`, shown from the sidebar's Alp entry; it also opens as a tab with
   the prompt, in the space you are in. The tab starts in the live folder of that space's first
   tab (its first pane's `cwd`) when it is the repository's folder or inside it, such as a
   worktree, else in that folder, else in the space's own.
-  Basecamp's Today tab's Claude buttons do the same. It fetches when the tab opens, when it shows data
-  over 2 hours old, and on Refresh (D6): every widget's source becomes a fetch spec
-  (`sources.js` `resolveSource`), equal specs share one key and one fetch, and the shown
-  layout's specs go first, a few at a time, each widget updating as its spec lands (Refresh reads
-  "Refreshing…" until they have; a Board view fetches the boards first, and its own filter's
-  board; a Table view its rows). Then, in the background: the boards (each workspace's board,
-  iteration and Board items), every other layout's specs (All repos and each workspace's, of
-  every Dashboard view, saved or default), the other Table views' rows, and any spec what
-  landed changed (a board-only workspace's repositories). A spec that reads a workspace's next
+  Basecamp's Today tab's Claude buttons do the same. It fetches one view at a time, the shown
+  one: when it comes into view (`mountCheck`: opened, picked, its workspace switched, back from
+  Settings, the Alp layout's Alp swapped in) with data older than the layout's `alp_refresh`
+  option (a choice of 5, 15, 30, 60 minutes or `off`, "Only with Refresh"; 15 in a layout
+  without it), and on Refresh. Every widget's source becomes a fetch spec (`sources.js`
+  `resolveSource`), equal specs share one key and one fetch, a few at a time, each widget
+  updating as its spec lands (Refresh reads "Refreshing…" until they have); a Board view
+  fetches the boards, and its own filter's board; a Table view its rows. Each result keeps when
+  it landed (`at`), and a view's age is its oldest source's. A spec never fetched is fetched as
+  it first shows (`ensureFetched`), and the boards once when none were ever read. A spec that reads a workspace's next
   milestone (`{milestone}`, `milestone:@next`) waits for it, so it is fetched once under the key
   it keeps: that workspace's Milestone widget is fetched first, or with none, one small lookup
   of its open milestones (`sources.js` `fetchNextFirst`; Refresh looks those up again). Results
@@ -684,7 +685,7 @@ in `alp-view`, shown from the sidebar's Alp entry; it also opens as a tab with
     widths fixed by kind, Title takes the rest; columns drop from the right until Title has
     220px. A row opens on GitHub and shows Pin and Claude on hover. Footer: "23 issues · Open on
     GitHub", or "Showing 100 of 240 · Open on GitHub". The shown table's rows are fetched first
-    (its draft's source when it has one), the other tables' in the background.
+    (its draft's source when it has one) when the view shows.
   - **Herds**: the Claude Code sessions on this machine and the links between them, one view at
     a time behind a Map | Cards switch (Cards in a tab, the Map in full tab, each choice
     remembered; a Herds view with its own `herds.mode` opens on it, and the switch changes it

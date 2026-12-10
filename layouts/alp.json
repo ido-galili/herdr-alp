@@ -176,6 +176,34 @@
           "label": "Folded"
         }
       ]
+    },
+    "alp_refresh": {
+      "kind": "choice",
+      "label": "Alp refresh",
+      "description": "Fetch an Alp view again when you open it and its data is older than this. Refresh fetches it any time.",
+      "default": "15",
+      "choices": [
+        {
+          "value": "5",
+          "label": "5 minutes"
+        },
+        {
+          "value": "15",
+          "label": "15 minutes"
+        },
+        {
+          "value": "30",
+          "label": "30 minutes"
+        },
+        {
+          "value": "60",
+          "label": "1 hour"
+        },
+        {
+          "value": "off",
+          "label": "Only with Refresh"
+        }
+      ]
     }
   },
   "preview": "mods/sheet-tabs/preview.svg",

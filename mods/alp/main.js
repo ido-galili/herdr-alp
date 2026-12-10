@@ -16,10 +16,12 @@
 // add to it, in ~/.local/state/alp/focus.json.
 //   Settings   everything in ~/.config/alp/settings.json, as a form: a copy opened with
 //              props.tab "settings" shows only this. Not a view.
-// It fetches when it opens, when it is shown with data over 2 hours old, and from Refresh: the
-// shown view's sources first (its layout's widgets, or its table), then every Dashboard view's
-// layouts, the boards and the other tables in the background, each distinct source once
-// (sources.js). The results are kept by source in cache.json, so Alp draws at once when it opens.
+// It fetches one view at a time, the one you look at: when it comes into view (opened, picked in
+// the view bar, its workspace switched, Alp swapped in) with data older than the layout's "Alp
+// refresh" option (15 minutes unless set; "Only with Refresh" never), and from its Refresh.
+// A view's sources are its layout's widgets, its table, or the boards; each distinct source is
+// fetched once (sources.js). A source never fetched is fetched as it first shows. The results are
+// kept by source, each with when it landed, in cache.json, so Alp draws at once when it opens.
 
 import { View, div, image, svg } from "gpui-kit";
 import { h_flex, v_flex, ScrollHandle } from "gpui-base";
@@ -28,6 +30,7 @@ import {
   exec,
   focused,
   layout,
+  layoutOptions,
   panes,
   props,
   readTextFile,
@@ -167,15 +170,37 @@ import {
   warningColor,
 } from "./ui.js";
 
-const STALE_AFTER = 2 * 3600000;
+/** How old a view's data may be when it comes into view, unless the layout's `alp_refresh` says. */
+const REFRESH_AFTER_MINUTES = 15;
+
+/**
+ * How old a view's data may be when it comes into view, from the layout's "Alp refresh" option
+ * (`alp_refresh`: minutes, or "off"); 15 minutes in a layout without it.
+ * @returns {number | null} Milliseconds, or null for "Only with Refresh".
+ */
+function refreshAfter() {
+  const option = layoutOptions()?.alp_refresh;
+  if (option === "off") return null;
+  const minutes = Number(option);
+  return (Number.isFinite(minutes) && minutes > 0 ? minutes : REFRESH_AFTER_MINUTES) * 60000;
+}
+
+/**
+ * A span of minutes in words: "15 minutes", "1 hour".
+ * @param {number} ms The span, in milliseconds.
+ * @returns {string}
+ */
+function minutes(ms) {
+  const m = Math.round(ms / 60000);
+  return m % 60 === 0 ? `${m / 60} hour${m === 60 ? "" : "s"}` : `${m} minute${m === 1 ? "" : "s"}`;
+}
 /** The pause after an agents folder changes before it is watched again: agents write often. */
 const AGENT_WATCH_PAUSE = 3000;
 /**
  * The header's room, in unzoomed pixels (ui.js `unzoomed`, as `WIDE` is), from which it shows
- * New view's label, and Settings' label (`header`); under each, that goes.
+ * New view's label (`header`); under it, the label goes.
  */
 const HEADER_FULL = 390;
-const HEADER_NO_WHEN = 370;
 /** The view's room, in unzoomed pixels, from which its Refresh shows "Updated 3m ago ·". */
 const ROW_WHEN = 440;
 /** How many boards fetched for Board views' own filters are kept (`viewBoards`). */
@@ -540,8 +565,10 @@ export default class AlpView extends View {
     // Which workspace picker is open: "overview", "board" or null, and when a press outside closed it.
     this.pickerOpen = null;
     this.pickerClosedAt = 0;
-    // The fetch time of the data a stale fetch was started for, so a failed one is not retried on every draw.
-    this.staleFetchFor = null;
+    // What was in view at the last draw (`mountCheck`): a view coming into view checks its age.
+    this.mounted = undefined;
+    // Whether the settings and the cache are read, so the first view in view can check its age.
+    this.ready = false;
     if (checking()) return;
     if (this.tab === SETTINGS_TAB) {
       // The settings copy edits the file; it fetches nothing from GitHub itself.
@@ -555,8 +582,8 @@ export default class AlpView extends View {
       await this.loadSettings();
       await this.focus.load();
       await this.loadCache();
+      this.ready = true;
       cx.notify();
-      this.refresh(cx);
       if (this.view()?.layout === "herds") this.watchHerds(cx);
     });
   }
@@ -899,7 +926,10 @@ export default class AlpView extends View {
       if (cached?.version !== CACHE_VERSION) return;
       if (!this.model && cached.model?.version === MODEL_VERSION) this.model = cached.model;
       if (!this.results.size && cached.results && typeof cached.results === "object") {
-        this.results = new Map(Object.entries(cached.results));
+        const at = Number.isFinite(cached.fetchedAt) ? cached.fetchedAt : 0;
+        this.results = new Map(
+          Object.entries(cached.results).map(([key, result]) => [key, { ...result, at: result?.at ?? at }]),
+        );
       }
       this.fetchedAt ??= Number.isFinite(cached.fetchedAt) ? cached.fetchedAt : null;
       if (cached.looked && typeof cached.looked === "object")
@@ -973,13 +1003,12 @@ export default class AlpView extends View {
   }
 
   /**
-   * Reads the settings, then fetches again as D6 says: the boards first on a Board view (and the
-   * board its own filter shows), the shown view's sources (a layout's widgets, or a table;
-   * Refresh reads "Refreshing…" until they land, each updating as its source does), then in the
-   * background the boards, every Dashboard view's other layouts (All repos and each workspace's,
-   * saved or default), the other Table views' rows, and any source that what landed changed (a
-   * next milestone, a board-only workspace's repositories). Each source is fetched once. A call while the shown layout is fetched asks for one more after it, so a save is
-   * never fetched with the old settings.
+   * Reads the settings, then fetches the shown view again, and only it: on a Board view the
+   * boards (and the board its own filter shows), else its sources (a layout's widgets, or a
+   * table; Refresh reads "Refreshing…" until they land, each updating as its source does). The
+   * boards are fetched too when none were ever read, since some widgets draw from them. The
+   * other views fetch as they come into view (`mountCheck`). A call while one runs asks for one
+   * more after it, so a save is never fetched with the old settings.
    * @param {object} cx The context.
    * @returns {void}
    */
@@ -1017,11 +1046,8 @@ export default class AlpView extends View {
       cx.notify();
       if (!config) return;
       try {
-        if (this.view()?.layout !== "board") await this.loadBoards(config);
+        if (!this.model) await this.loadBoards(config);
         cx.notify();
-        const shown = new Set(this.shownSpecs(config).keys());
-        await this.fetchResolved(() => new Map([...this.allSpecs(config)].filter(([key]) => !shown.has(key))), redraw);
-        await this.fetchResolved(() => this.unfetched(this.allSpecs(config)), redraw);
         if (!this.demo) {
           await this.saveCache();
           await this.checkPicks(config);
@@ -1182,7 +1208,10 @@ export default class AlpView extends View {
         onResult: (key, result) => {
           this.pending.delete(key);
           const before = this.results.get(key);
-          const kept = result.error && before && "data" in before ? { data: before.data, error: result.error } : result;
+          const kept = {
+            ...(result.error && before && "data" in before ? { data: before.data, error: result.error } : result),
+            at: Date.now(),
+          };
           this.results.set(key, kept);
           this.knownMemo = null;
           redraw();
@@ -2808,18 +2837,14 @@ export default class AlpView extends View {
   /**
    * The shown view's "Updated 3h ago · Refresh", for its own row: the Dashboard's beside Edit,
    * the Board's, the Table's and Herds' toolbars. On a Herds view it reads the sessions again;
-   * elsewhere it fetches the shown view first, then every other view in the background.
+   * elsewhere it fetches the shown view again, and only it.
    * @param {object} t The theme.
    * @returns {object} The button.
    */
   refreshButton(t) {
     const layout = this.view()?.layout;
     const herds = layout === "herds";
-    const fetchedAt = herds
-      ? this.herds?.loadedAt
-      : layout === "board"
-        ? this.model?.fetchedAt
-        : (this.fetchedAt ?? this.model?.fetchedAt);
+    const fetchedAt = herds ? this.herds?.loadedAt : this.viewFetchedAt();
     const busy = herds ? this.herdsLoading : this.loading;
     return this.updated(
       t,
@@ -2827,12 +2852,13 @@ export default class AlpView extends View {
       busy,
       (cx) => (herds ? this.reloadHerds(cx) : this.refresh(cx)),
       unzoomed(this.width) - 36 >= ROW_WHEN,
-      herds ? "Read the sessions again" : "Fetch this view again, then every other view in the background",
+      herds ? "Read the sessions again" : "Fetch this view again",
     );
   }
 
   /**
-   * "Updated 3h ago · Refresh" as one button: orange once the data is over 2 hours old.
+   * "Updated 3h ago · Refresh" as one button: orange once the data is older than the layout's
+   * "Alp refresh" (15 minutes when it is off or unset).
    * @param {object} t The theme.
    * @param {number | null | undefined} fetchedAt When the shown view's data was read.
    * @param {boolean} busy Whether a read runs now.
@@ -2844,10 +2870,15 @@ export default class AlpView extends View {
    */
   updated(t, fetchedAt, busy, onRefresh, showWhen = true, scope = "Fetch again") {
     const age = fetchedAt ? Date.now() - fetchedAt : null;
-    const stale = age != null && age > STALE_AFTER;
+    const limit = refreshAfter() ?? REFRESH_AFTER_MINUTES * 60000;
+    const stale = age != null && age > limit;
     const when = age == null ? null : age < 60000 ? "Updated just now" : `Updated ${ago(age)} ago`;
     const what = `${showWhen || !when ? "" : `${when}. `}`;
-    const tooltip = busy ? undefined : stale ? `${what}Over 2 hours old: Refresh fetches it again` : `${what}${scope}`;
+    const tooltip = busy
+      ? undefined
+      : stale
+        ? `${what}Over ${minutes(limit)} old: Refresh fetches it again`
+        : `${what}${scope}`;
     return Button("refresh", {
       variant: "text",
       size: "sm",
@@ -2871,24 +2902,19 @@ export default class AlpView extends View {
   }
 
   /**
-   * The Settings button: "Settings", or "Settings · 2 unsaved" in orange while Settings holds
-   * edits not saved yet.
+   * The Settings button: the gear alone, its tooltip "Alp settings" ("Alp settings · 2 unsaved",
+   * and the gear orange, while Settings holds edits not saved yet).
    * @param {object} t The theme.
-   * @param {boolean} [label] Whether it shows its words; without (a narrow tab), the gear alone,
-   *   orange with edits not saved.
    * @returns {object} The button.
    */
-  settingsButton(t, label = true) {
+  settingsButton(t) {
     const changes = this.settings.changeCount();
-    const warn = warningColor(t);
     return Button("open-settings", {
-      label: label ? "Settings" : undefined,
+      variant: "icon",
       size: "sm",
       icon: ICONS.settings,
-      iconColor: changes && !label ? warn : t.muted,
-      outline: changes ? warn : undefined,
-      tooltip: changes ? "Settings, with your edits not saved yet" : "Alp settings",
-      children: [label && changes > 0 ? div().text_color(warn).child(`· ${changes} unsaved`) : null],
+      iconColor: changes ? warningColor(t) : t.muted,
+      tooltip: changes ? `Alp settings · ${changes} unsaved` : "Alp settings",
       onPress: (cx) => this.openSettings({}, cx),
     });
   }
@@ -2928,8 +2954,8 @@ export default class AlpView extends View {
   }
 
   /**
-   * "Back to terminal", at the header's end while Alp shows in place of the terminals: a text
-   * button (no fill, no frame) with the terminal icon. The terminals show again, on the terminal
+   * "Go Back", plain words left of the gear while Alp shows in place of the terminals: a text
+   * button (no fill, no frame, no icon). The terminals show again, on the terminal
    * you came from (Herdr's focus stayed on it), as the sidebar's Alp entry does when clicked
    * again; the tooltip names it. Only in the Alp layout's copy while it shows; an Alp tab in a
    * space has none.
@@ -2938,10 +2964,9 @@ export default class AlpView extends View {
   backButton() {
     if (!this.windowDrag() || !pinnedShown(layout())) return null;
     return Button("back-terminal", {
-      label: "Back to terminal",
+      label: "Go Back",
       variant: "text",
       size: "sm",
-      icon: ICONS.terminal,
       tooltip: backTooltip(focused(), panes(), spaces()),
       keepPress: true,
       onPress: () => goBack(run),
@@ -2999,11 +3024,10 @@ export default class AlpView extends View {
 
   /**
    * The header. In a view: the llama and "Alp", the view bar (a tab per view, New view, and "▾ N
-   * more" for those that don't fit), "Updated · Refresh", Settings, then in the Alp layout's copy
-   * "Back to terminal" (`backButton`) and, where the system draws none, the
-   * window's buttons (`windowButtons`); a narrow tab drops their
-   * words before it cuts off a button, and New view shrinks to its +. In the Alp layout's copy its
-   * blank room drags the window. "Updated · Refresh" is the view's own (`refreshButton`). With Settings in place: "Back to
+   * more" for those that don't fit), then in the Alp layout's copy "Go Back" (`backButton`), the
+   * Settings gear and, where the system draws none, the window's buttons (`windowButtons`); a
+   * narrow tab shrinks New view to its +. In the Alp layout's copy its blank room drags the
+   * window. "Updated · Refresh" is the view's own (`refreshButton`). With Settings in place: "Back to
    * <view>" and "Alp settings". The settings copy shows its title alone.
    * @param {object} t The theme.
    * @returns {object} The header row.
@@ -3041,13 +3065,13 @@ export default class AlpView extends View {
         .child(div().flex_1())
         .children([this.backButton(), this.windowButtons(t)].filter(Boolean));
     }
-    // A narrow tab drops words before it cuts off a button: first New view's label, then
-    // Settings' label. Views that don't fit go into the bar's "▾ N more".
+    // A narrow tab drops New view's label before it cuts off a button. Views that don't fit go
+    // into the bar's "▾ N more".
     const room = unzoomed(this.width) - 36;
-    const fit = { when: room >= HEADER_FULL, settingsLabel: room >= HEADER_NO_WHEN };
+    const fit = { when: room >= HEADER_FULL };
     const back = this.backButton();
     const buttons = this.windowButtons(t);
-    const right = (fit.settingsLabel ? 90 : 34) + (back ? 130 : 0) + (buttons ? 84 : 0);
+    const right = 34 + (back ? 80 : 0) + (buttons ? 84 : 0);
     return (
       h_flex()
         .items_center()
@@ -3065,8 +3089,8 @@ export default class AlpView extends View {
               .flex_none()
               .items_center()
               .gap(8)
-              .child(this.settingsButton(t, fit.settingsLabel))
               .when(Boolean(back), (el) => el.child(back))
+              .child(this.settingsButton(t))
               .when(Boolean(buttons), (el) => el.child(buttons)),
           ),
         )
@@ -4264,19 +4288,49 @@ export default class AlpView extends View {
   }
 
   /**
-   * Fetches again when the shown data is over 2 hours old: on open, or when Alp shows again after
-   * a while. Once per fetch time, so a failed fetch is not retried on every draw.
-   * @param {object} cx The context.
+   * When the shown view's data was fetched: the boards' time on a Board view, else the oldest
+   * of its sources' (a source never fetched doesn't count: it fetches as it shows).
+   * @returns {number | null} The time, or null when none of it was ever fetched.
+   */
+  viewFetchedAt() {
+    const view = this.view();
+    if (view?.layout === "board") return this.model?.fetchedAt ?? null;
+    if (!this.config) return null;
+    const times = [...this.shownSpecs(this.config).keys()]
+      .map((key) => this.results.get(key)?.at)
+      .filter((at) => Number.isFinite(at));
+    return times.length ? Math.min(...times) : null;
+  }
+
+  /**
+   * Fetches the shown view when it comes into view with data older than the layout's "Alp
+   * refresh": opened, picked in the view bar, its workspace switched, back from Settings in
+   * place, or the Alp layout's Alp swapped in. Only then: a view left open doesn't fetch as it
+   * ages, and Refresh fetches it at will. A Board view with no boards at all fetches them; a
+   * Dashboard's or a Table's sources never fetched fetch as they show (`ensureFetched`). Herds
+   * read their sessions live. Called from `render`.
+   * @param {object} cx The render's context.
    * @returns {void}
    */
-  fetchIfStale(cx) {
-    const layout = this.view()?.layout;
-    if (this.demo || this.loading || this.tab === SETTINGS_TAB || layout === "herds") return;
-    const fetchedAt = layout === "board" ? this.model?.fetchedAt : this.fetchedAt;
-    if (!fetchedAt || Date.now() - fetchedAt <= STALE_AFTER || this.staleFetchFor === fetchedAt) return;
-    if (window()?.visible === false) return;
-    this.staleFetchFor = fetchedAt;
-    this.refreshSoon(cx);
+  mountCheck(cx) {
+    if (!this.ready || this.demo || this.tab === SETTINGS_TAB) return;
+    const view = this.view();
+    const shown =
+      !this.inSettings &&
+      window()?.visible !== false &&
+      (!props()?.windowDrag || props()?.overlay || pinnedShown(layout()));
+    const scope = view?.layout === "dashboard" ? scopeKey(this.dashScope(view)) : "";
+    const mounted = shown && view ? `${view.id}:${scope}` : null;
+    if (mounted === this.mounted) return;
+    this.mounted = mounted;
+    if (!mounted || view.layout === "herds") return;
+    const fetchedAt = this.viewFetchedAt();
+    if (fetchedAt == null) {
+      if (view.layout === "board") this.refreshSoon(cx);
+      return;
+    }
+    const limit = refreshAfter();
+    if (limit != null && Date.now() - fetchedAt > limit) this.refreshSoon(cx);
   }
 
   /**
@@ -4407,7 +4461,7 @@ export default class AlpView extends View {
     this.syncFocus(cx);
     this.syncSettings(cx);
     this.syncOpenSettings(cx);
-    this.fetchIfStale(cx);
+    this.mountCheck(cx);
     const t = theme();
     const config = this.config;
     const model = this.model;
