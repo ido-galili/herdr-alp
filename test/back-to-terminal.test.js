@@ -1,4 +1,4 @@
-// Tests for back-to-terminal.js, in mods/alp-chrome (the sidebar's Alp entry) and mods/alp ("Back to
+// Tests for back-to-terminal.js, in mods/alp-entry (the sidebar's Alp entry) and mods/alp ("Back to
 // terminal" in Alp's header): the two copies are the same, they tell when Alp shows in place of the
 // terminals, go back with the stack's swap alone, and name the terminal in the tooltip. Run with
 // `node --test test/`.
@@ -7,7 +7,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { test } from "node:test";
 
-const COPIES = ["../mods/alp-chrome/back-to-terminal.js", "../mods/alp/back-to-terminal.js"];
+const COPIES = ["../mods/alp-entry/back-to-terminal.js", "../mods/alp/back-to-terminal.js"];
 const modules = await Promise.all(COPIES.map((path) => import(path)));
 
 /** Two spaces: api with a shell and a Claude tab, web with one tab. */

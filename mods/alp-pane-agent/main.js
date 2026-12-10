@@ -1,56 +1,34 @@
-// A pane's header, for layouts that frame their panes:
-//   { "tab": "active", "pane": { "header": { "content": { "mod": "alp-pane-agent" } } } }
-// Shows the program's icon (the app's program table; its name is the icon's tooltip, the tab
-// bar names the tab), its status, then one muted line: "folder · [branch icon] branch", or in a
-// linked worktree "[worktree icon] <worktree> · [branch icon] branch" (the worktree first,
-// never cut off).
-// Split, zoom and close show while the header is hovered or the pane is focused.
+// A pane's header: Herdr's `sheet-pane` (0.1.21), with the alp Claude Code plugin's chips.
+//   { "tab": "active", "pane": { "header": { "content": { "mod": "alp-pane-agent" }, "program_background": true } } }
+// Everything sheet-pane shows is kept as it draws it: the program's icon, the pane's name (a name
+// you gave the pane first), the zoomed chip, "folder · branch", the status, and split, zoom and
+// close on hover, in the program's own colours on a full-screen program.
+// Added: for agents that report to ~/.local/state/herdr-agents/<terminal>.json (the alp plugin),
+// a model chip ("Opus 5.5 · high") and the context bar, before the status. And the Files editor
+// pane (alp-files) gets no header: it draws its own top line.
 // Props from the app: { pane, terminal }. Click: focus the pane.
-// For agents that report to ~/.local/state/herdr-agents/<terminal>.json (see the
-// alp Claude Code plugin) it adds a model chip ("Opus 5.5 · high") and the context bar.
-// An Alp page opened as a tab of its own (tab.new {mod: "alp"}) gets no header:
-// the strip is drawn in the page's colour, so it looks like the pinned Alp view.
 
 import { View, div, svg, image } from "gpui-kit";
 import { h_flex } from "gpui-base";
-import { panes, props, run, theme, home, readTextFile, exec } from "herdr";
+import { panes, props, run, theme, home, readTextFile } from "herdr";
 
-// Agents (program keys) that write status files. Add one here once it reports.
+/** Agents (program keys) that write status files. Add one here once it reports. */
 const REPORTING = new Set(["claude"]);
 
 /** A chip's height, as Alp's (mods/alp/ui.js `CONTROL.chip`). */
 const CHIP_H = 20;
 
 /**
- * The header buttons' icons. Zoom and unzoom are Alp's full-tab drawings (mods/alp), so one file
- * draws each idea; close is this mod's, which alp-files' editor shares.
+ * The program's icon from Herdr's program table.
+ * @param {{ icon?: string, tint?: boolean } | null} p The pane's program.
+ * @param {number} size Its size, px.
+ * @param {string} color The tint, for a one-colour glyph.
+ * @returns {object | null} The icon, or null when the program has none.
  */
-const ICONS = {
-  splitRight: "mods/alp-pane-agent/split-right.svg",
-  splitDown: "mods/alp-pane-agent/split-down.svg",
-  zoom: "mods/alp/full-tab.svg",
-  unzoom: "mods/alp/exit-full-tab.svg",
-  close: "mods/alp-pane-agent/close.svg",
-};
-
 function icon(p, size, color) {
   if (!p?.icon) return null;
   return p.tint ? svg(p.icon).size(size).flex_none().text_color(color) : image(p.icon).w(size).h(size).flex_none();
 }
-
-// "claude-sonnet-5-5" -> "Sonnet 5.5"; names that don't match pass through.
-function modelName(id) {
-  const m = /^claude-([a-z]+)-(\d+)(?:-(\d{1,2}))?(?:-\d{8})?(\[.*\])?$/.exec(id ?? "");
-  if (!m) return id;
-  return `${m[1][0].toUpperCase()}${m[1].slice(1)} ${m[2]}${m[3] ? "." + m[3] : ""}`;
-}
-
-/**
- * The theme's warning colour (orange): a theme may not carry `warning`, so fall back to Alp's.
- * @param {Record<string, string>} t The theme.
- * @returns {string} The warning colour.
- */
-const warning = (t) => t.warning ?? "#ffb86c";
 
 /**
  * A folder as the user reads it: "~" for home, "~/…" under it, else the full path.
@@ -64,53 +42,74 @@ function folder(cwd) {
 }
 
 /**
- * The folder's own name ("website" for ~/projects/website), "~" for home.
- * @param {string | null} cwd The folder.
- * @returns {string} Its last part.
+ * The theme for a header drawn on a program's own background: black or white text, whichever
+ * reads better on it, and the hover and status colours mixed from that (as sheet-pane does).
+ * @param {Record<string, string>} theme The theme.
+ * @param {string} background The program's background, `#rrggbb`.
+ * @returns {Record<string, string>} The theme to draw with.
  */
-function folderName(cwd) {
-  const f = folder(cwd);
-  return f === "~" || f === "/" ? f : f.replace(/\/+$/, "").split("/").pop();
+function programInk(theme, background) {
+  const rgb = [1, 3, 5].map((i) => parseInt(background.slice(i, i + 2), 16));
+  const linear = (channel) => {
+    const srgb = channel / 255;
+    return srgb <= 0.04045 ? srgb / 12.92 : ((srgb + 0.055) / 1.055) ** 2.4;
+  };
+  const light = 0.2126 * linear(rgb[0]) + 0.7152 * linear(rgb[1]) + 0.0722 * linear(rgb[2]);
+  const black = (light + 0.05) / 0.05;
+  const white = 1.05 / (light + 0.05);
+  const ink = black >= white ? 0 : 255;
+  const mix = (weight) =>
+    "#" +
+    rgb
+      .map((channel) =>
+        Math.round(channel + (ink - channel) * weight)
+          .toString(16)
+          .padStart(2, "0"),
+      )
+      .join("");
+  const foreground = mix(1);
+  return {
+    ...theme,
+    foreground,
+    muted: foreground,
+    dim: mix(0.78),
+    hover: mix(0.12),
+    accent: foreground,
+    working: foreground,
+    blocked: foreground,
+    done: foreground,
+  };
 }
 
+/**
+ * A model id as people say it: "claude-sonnet-5-5" -> "Sonnet 5.5"; other names pass through.
+ * @param {string | undefined} id The model id.
+ * @returns {string | undefined} The name.
+ */
+function modelName(id) {
+  const m = /^claude-([a-z]+)-(\d+)(?:-(\d{1,2}))?(?:-\d{8})?(\[.*\])?$/.exec(id ?? "");
+  if (!m) return id;
+  return `${m[1][0].toUpperCase()}${m[1].slice(1)} ${m[2]}${m[3] ? "." + m[3] : ""}`;
+}
+
+/**
+ * The theme's warning colour (orange): a theme may not carry `warning`, so fall back to Alp's.
+ * @param {Record<string, string>} t The theme.
+ * @returns {string} The warning colour.
+ */
+const warning = (t) => t.warning ?? "#ffb86c";
+
 export default class Pane extends View {
+  /**
+   * Reads the agent's status file now and every 3 s.
+   * @param {object} _props The props.
+   * @param {object} cx The view context.
+   */
   init(_props, cx) {
     this.hovered = false;
     this.info = null;
-    this.wt = null; // worktree name, or null in a main checkout / outside git
-    this.wtRepo = null; // the main checkout a linked worktree belongs to
-    this.wtCwd = undefined; // the folder this.wt was worked out for
-    // A linked worktree's git dir is <repo>/.git/worktrees/<name>, while its
-    // common dir is the main <repo>/.git; in the main checkout the two are equal.
-    const checkWorktree = () => {
-      const cwd = this.me()?.cwd ?? null;
-      if (cwd === this.wtCwd) return;
-      this.wtCwd = cwd;
-      if (!cwd) {
-        if (this.wt) {
-          this.wt = this.wtRepo = null;
-          cx.notify();
-        }
-        return;
-      }
-      exec("git", ["rev-parse", "--path-format=absolute", "--git-dir", "--git-common-dir"], { cwd, timeout: 3000 })
-        .then((r) => {
-          if (this.wtCwd !== cwd) return; // the folder changed again meanwhile
-          const [gitDir, commonDir] = r.code === 0 ? r.stdout.trim().split("\n") : [];
-          const next = gitDir && commonDir && gitDir !== commonDir ? gitDir.split("/").pop() : null;
-          // <repo>/.git -> <repo>; a bare repo's common dir is the repo itself
-          const repo = next ? commonDir.replace(/\/\.git\/?$/, "") : null;
-          if (next !== this.wt || repo !== this.wtRepo) {
-            this.wt = next;
-            this.wtRepo = repo;
-            cx.notify();
-          }
-        })
-        .catch(() => {});
-    };
     const load = () => {
-      checkWorktree();
-      const term = this.me()?.terminal;
+      const term = panes().find((p) => p.pane === props()?.pane)?.terminal;
       if (!term) return;
       readTextFile(`${home()}/.local/state/herdr-agents/${term}.json`).then((txt) => {
         let next = null;
@@ -131,14 +130,35 @@ export default class Pane extends View {
   }
 
   /**
-   * A small rounded label in the header, as Alp's chip (mods/alp/ui.js `Chip`): 20 px high, 6
-   * side padding, radius 5, the hover fill, 11.5 px words.
+   * One header button that runs a pane command, as sheet-pane draws it.
+   * @param {Record<string, string>} t The theme.
+   * @param {string} id The element id.
+   * @param {string} icon The shipped pane icon's name.
+   * @param {string} command The pane command.
+   * @param {object} args Its arguments.
+   * @returns {object} The button.
+   */
+  button(t, id, icon, command, args) {
+    return div()
+      .id(id)
+      .p(3)
+      .rounded(4)
+      .text_color(t.dim)
+      .hover((s) => s.bg(t.hover).text_color(t.foreground))
+      .on_click((_e, cx) => {
+        cx.stop_propagation();
+        run(command, args);
+      })
+      .child(svg(`mods/pane/${icon}.svg`).size(14));
+  }
+
+  /**
+   * A small rounded label, as Alp's chip (mods/alp/ui.js `Chip`).
    * @param {Record<string, string>} t The theme.
    * @param {string} text The label.
-   * @param {string} color Its text colour.
-   * @returns {object} The chip element.
+   * @returns {object} The chip.
    */
-  chip(t, text, color) {
+  chip(t, text) {
     return div()
       .flex_none()
       .px(6)
@@ -148,7 +168,7 @@ export default class Pane extends View {
       .rounded(5)
       .bg(t.hover)
       .text_size(11.5)
-      .text_color(color)
+      .text_color(t.foreground)
       .child(text);
   }
 
@@ -189,225 +209,121 @@ export default class Pane extends View {
   }
 
   /**
-   * This header's pane.
-   * @returns {object | undefined} Its PaneInfo, or undefined while it's gone.
-   */
-  me() {
-    return panes().find((p) => p.pane === props()?.pane);
-  }
-
-  /**
-   * Whether this pane is an Alp page that is its tab's only pane (a tab.new copy: a demo, an
-   * Overview). Those show no header (Q8), like the pinned Alp view.
-   * @param {object} p The pane.
-   * @returns {boolean} True for a lone Alp page.
-   */
-  alpPage(p) {
-    return !p.terminal && p.mod === "alp" && !panes().some((o) => o.tab === p.tab && o.pane !== p.pane);
-  }
-
-  /**
-   * The agent's status, right after the name, and still: a "Needs you" pill, a "Working" pill
-   * with the still ring, or a tile with a check (done) or a hollow ring (idle). Nothing here
-   * moves, so a working agent costs no redraws.
-   * @param {Record<string, string>} t The theme.
-   * @param {string | null} st The status.
-   * @returns {object | null} The status element, or null when there is none.
-   */
-  status(t, st) {
-    const pill = (color) =>
-      h_flex()
-        .flex_none()
-        .gap(4)
-        .px(6)
-        .h(CHIP_H)
-        .items_center()
-        .rounded(5)
-        .bg(color + "26")
-        .text_size(11.5)
-        .font_semibold()
-        .text_color(color);
-    const tile = (color, fill) =>
-      div().size(16).flex_none().rounded(4).bg(fill).flex().items_center().justify_center().text_color(color);
-    if (st === "blocked") return pill(t.blocked).child("Needs you");
-    if (st === "working")
-      return pill(t.working).child(svg("mods/workspace-chrome/spinner.svg").size(10).flex_none()).child("Working");
-    if (st === "done") return tile(t.done, t.done + "26").child(svg("mods/workspace-chrome/check.svg").size(10));
-    if (st === "idle") {
-      const idle = t.idle ?? t.dim;
-      return tile(idle, idle + "33").child(
-        div()
-          .size(8)
-          .rounded_full()
-          .border(1.5)
-          .border_color(t.muted ?? idle),
-      );
-    }
-    return null;
-  }
-
-  /**
-   * One header button that runs a pane command: Alp's small icon button (mods/alp/ui.js
-   * `Button` with `variant: "icon", size: "sm"`), a 24 px square with a 13 px glyph, radius 7.
-   * @param {Record<string, string>} t The theme.
-   * @param {string} id The element id.
-   * @param {string} icon The svg's path (`ICONS`).
-   * @param {string} tip The tooltip: what it does.
-   * @param {string} command The pane command.
-   * @param {object} args Its arguments.
-   * @returns {object} The button.
-   */
-  button(t, id, icon, tip, command, args) {
-    return div()
-      .id(id)
-      .size(24)
-      .flex()
-      .flex_none()
-      .items_center()
-      .justify_center()
-      .rounded(7)
-      .text_color(t.dim)
-      .tooltip(tip)
-      .hover((s) => s.bg(t.hover).text_color(t.foreground))
-      .on_click((_e, cx) => {
-        cx.stop_propagation();
-        run(command, args);
-      })
-      .child(svg(icon).size(13));
-  }
-
-  /**
-   * The muted line: "folder · [branch icon] branch", or in a linked worktree the worktree first,
-   * with its icon: "[worktree icon] herdr-alp-p6 · [branch icon] feat/pane-header". The folder
-   * shows after the worktree only when it isn't the worktree's own (the shell is in a subfolder).
-   * Outside git it's just the folder. The rest after the worktree has no width of its own (flex
-   * basis 0), so a narrow pane cuts all of it before the worktree's name starts to truncate.
-   * Hover: the full path, and the worktree's repo.
-   * @param {Record<string, string>} t The theme.
-   * @param {object} p The pane.
-   * @returns {object} The line.
-   */
-  where(t, p) {
-    const dir = folderName(p.cwd);
-    const shown = this.wt && dir === this.wt ? null : dir;
-    // the dots go with the rest, so none dangles after the worktree or before the branch
-    const lead = [this.wt ? "" : null, shown, p.branch ? "" : null]
-      .filter((x) => x != null)
-      .join(" \u00b7 ")
-      .trim();
-    const tip = [folder(p.cwd), this.wt && this.wtRepo && `Linked worktree of ${folder(this.wtRepo)}`]
-      .filter(Boolean)
-      .join("\n");
-    return (
-      h_flex()
-        .id(`ph-where-${p.pane}`)
-        .flex_1()
-        .min_w(0)
-        .overflow_hidden()
-        .items_center()
-        .gap(4)
-        .text_color(t.dim)
-        .when(Boolean(tip), (el) => el.tooltip(tip))
-        .when(Boolean(this.wt), (el) =>
-          el
-            .child(svg("mods/alp-pane-agent/worktree.svg").size(13).flex_none().text_color(t.dim))
-            .child(div().min_w(0).truncate().child(this.wt)),
-        )
-        // the branch name gives way before the folder and the dots (they barely shrink)
-        .child(
-          h_flex()
-            .flex_1()
-            .min_w(0)
-            .overflow_hidden()
-            .items_center()
-            .gap(4)
-            // a lone dot never shrinks, so a cut-off branch still reads "worktree · ⑂"
-            .when(Boolean(lead), (el) =>
-              el.child(shown ? div().min_w(0).flex_shrink(0.01).truncate().child(lead) : div().flex_none().child(lead)),
-            )
-            .when(Boolean(p.branch), (el) =>
-              el
-                // the footer's branch icon (alp-status), muted like the text
-                .child(svg("mods/workspace-chrome/branch.svg").size(13).flex_none().text_color(t.dim))
-                .child(div().min_w(0).truncate().child(p.branch)),
-            ),
-        )
-    );
-  }
-
-  /**
-   * The header: icon (its tooltip names the program), status, the muted worktree · folder · branch
-   * line, the model chip, the context bar, and (hovered or focused) split, zoom and close.
-   * @param {object} cx The view context.
+   * The header: sheet-pane's row, with the model chip and the context bar before the status.
    * @returns {object} The header row.
    */
-  render(cx) {
-    const t = theme();
-    const p = this.me();
+  render() {
+    const pane = props()?.pane;
+    const all = panes();
+    const p = all.find((p) => p.pane === pane);
     if (!p) return div();
-    // Alp: the Files editor pane draws its own top line (file, folder, Unsaved, Save, ✕).
-    if (p.mod === "alp-files") return div().size_full().bg(t.background);
-    if (this.alpPage(p)) return div().size_full().bg(t.canvas);
-    const name = ((p.program?.agent || p.program?.shell) && p.program.name) || p.title || p.program?.name || "shell";
-    const pic = icon(p.program, 14, t.dim);
-    const state = this.status(t, p.status);
-    const pane = p.pane;
+    const base = theme();
+    // The Files editor pane draws its own top line (file, folder, Unsaved, Save, ✕).
+    if (p.mod === "alp-files") return div().size_full().bg(base.background);
+    const background = p.program_background;
+    const t = background ? programInk(base, background) : base;
+    // A program that sets no title leaves the terminal's address ("t16"): that isn't a name.
+    const title = p.title && p.title !== p.terminal && !/^t\d+$/.test(p.title) ? p.title : null;
+    const name =
+      p.name || ((p.program?.agent || p.program?.shell) && p.program.name) || title || p.program?.name || "terminal";
+    const pic = icon(p.program, 14, p.focused ? t.foreground : t.dim);
+    const st = p.status;
     const key = p.program?.key;
-    const reporting = REPORTING.has(key);
-    // the status file belongs to whatever ran in this terminal last: only trust it for the same agent
-    const info = reporting && this.info?.agent === key ? this.info : null;
+    // The status file belongs to whatever ran in this terminal last: only trust it for the same agent.
+    const info = REPORTING.has(key) && this.info?.agent === key ? this.info : null;
     const model = [info?.model && modelName(info.model), info?.effort && String(info.effort).toLowerCase()]
       .filter(Boolean)
-      .join(" \u00b7 ");
+      .join(" · ");
     return h_flex()
       .id(`pane-head-${pane}`)
       .size_full()
-      .overflow_hidden()
-      .px(10)
+      .px(14)
       .gap(8)
       .items_center()
-      .bg(t.background)
-      .border_b(1)
-      .border_color(t.border)
-      .text_size(12)
+      .when(!background, (el) => el.bg(t.background))
+      .text_size(12.5)
       .on_hover((hovered, cx) => {
         this.hovered = hovered;
         cx.notify();
       })
       .on_click(() => run("pane.focus", { pane }))
-      .child(
-        pic
-          ? div().id(`ph-icon-${pane}`).flex_none().flex().items_center().tooltip(name).child(pic)
-          : // no icon in the program table: the name stands in, so the header never starts blank
-            div().flex_none().truncate().max_w(260).font_medium().text_color(t.foreground).child(name),
+      .when(Boolean(pic), (el) =>
+        el.child(
+          div()
+            .flex_none()
+            .opacity(p.focused || background ? 1 : 0.6)
+            .child(pic),
+        ),
       )
-      .when(Boolean(state), (el) => el.child(state))
-      .child(this.where(t, p))
-      .when(Boolean(model), (el) => el.child(this.chip(t, model, t.foreground)))
-      .when(info?.context_pct != null, (el) => el.child(this.ctx(t, info.context_pct)))
-      .when(this.hovered || p.focused, (el) =>
+      .child(
+        div()
+          .flex_none()
+          .truncate()
+          .max_w(260)
+          .font_medium()
+          .text_color(p.focused ? t.foreground : t.muted)
+          .child(name),
+      )
+      .when(p.zoomed, (el) =>
         el.child(
           h_flex()
+            .id(`ph-zoomed-${pane}`)
             .flex_none()
+            .h(20)
+            .px(7)
+            .gap(5)
             .items_center()
-            .gap(2)
-            .child(
-              this.button(t, `ph-r-${pane}`, ICONS.splitRight, "Split right", "pane.split", {
-                direction: "right",
-                pane,
-              }),
-            )
-            .child(
-              this.button(t, `ph-d-${pane}`, ICONS.splitDown, "Split down", "pane.split", { direction: "down", pane }),
-            )
-            .child(
-              p.zoomed
-                ? this.button(t, `ph-z-${pane}`, ICONS.unzoom, "Unzoom", "pane.zoom", { pane })
-                : this.button(t, `ph-z-${pane}`, ICONS.zoom, "Zoom", "pane.zoom", { pane }),
-            )
-            .child(div().w(1).h(14).mx(2).bg(t.border))
-            .child(this.button(t, `ph-x-${pane}`, ICONS.close, "Close", "pane.close", { pane })),
+            .rounded(6)
+            .bg(t.accent + "24")
+            .text_size(11)
+            .font_medium()
+            .text_color(t.accent)
+            .cursor_pointer()
+            .hover((s) => s.bg(t.accent + "38"))
+            .tooltip("Show all panes")
+            .on_click((_e, cx) => {
+              cx.stop_propagation();
+              run("pane.zoom", { pane });
+            })
+            .child(svg("mods/pane/unzoom.svg").size(12))
+            .child(`Zoomed · ${all.filter((o) => o.tab === p.tab).length} panes`),
         ),
+      )
+      .child(
+        div()
+          .flex_1()
+          .truncate()
+          .text_color(t.dim)
+          .child(p.branch ? `${folder(p.cwd)} · ${p.branch}` : folder(p.cwd)),
+      )
+      .when(Boolean(model), (el) => el.child(this.chip(t, model)))
+      .when(info?.context_pct != null, (el) => el.child(this.ctx(t, info.context_pct)))
+      .when(st === "working", (el) =>
+        el.child(svg("mods/workspace-chrome/spinner.svg").size(12).flex_none().text_color(t.working).spin(900)),
+      )
+      .when(st === "blocked", (el) =>
+        el.child(
+          div()
+            .flex_none()
+            .px(6)
+            .h(18)
+            .flex()
+            .items_center()
+            .rounded(5)
+            .bg(t.blocked + "26")
+            .text_size(10.5)
+            .font_semibold()
+            .text_color(t.blocked)
+            .child("Needs you"),
+        ),
+      )
+      .when(st === "done", (el) => el.child(div().size(7).flex_none().rounded(4).bg(t.done)))
+      .when(this.hovered, (el) =>
+        el
+          .child(this.button(t, `ph-r-${pane}`, "split-right", "pane.split", { direction: "right", pane }))
+          .child(this.button(t, `ph-d-${pane}`, "split-down", "pane.split", { direction: "down", pane }))
+          .child(this.button(t, `ph-z-${pane}`, p.zoomed ? "unzoom" : "zoom", "pane.zoom", { pane }))
+          .child(this.button(t, `ph-x-${pane}`, "close", "pane.close", { pane })),
       );
   }
 }

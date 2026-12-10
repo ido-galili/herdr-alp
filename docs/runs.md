@@ -12,8 +12,8 @@ workspace is the focused terminal's git checkout, or the repo the space's termin
 - **Watch:** the bottom panel opens with the run's live output. Its bar shows the run's state,
   stop (Ctrl-C, then terminate on a second press) and restart. The Runs list beside it holds
   every run: running, exited 0 or failed. The output stays after the command ends.
-- **Show or hide:** Output in the Run tab, beside the workspace's name, or the terminal button at
-  the right end of the status bar, after the commands hint.
+- **Show or hide:** Output in the Run tab, beside the workspace's name, or "Runs: show or hide the
+  output" in the command palette, which you can give a key ([Keys and commands](window.md#keys-and-commands)).
 - **Add, edit, delete:** **+** adds a run; right-click a run to edit it, delete it from the file
   it's in, or hide it for yourself.
 - **Not runnable here:** runs that use `${file}` and other editor-only variables fold away under

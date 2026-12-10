@@ -22,8 +22,8 @@ const TERMINAL_ICON = "mods/workspace-chrome/terminal.svg";
 const PIN_ICON = "mods/workspace-chrome/pin.svg";
 const CLOSE_ICON = "mods/workspace-chrome/x.svg";
 const EDIT_ICON = "mods/alp/pencil.svg";
-// Alp's gear: alp-chrome's, as the sidebar's Settings draws it.
-const SETTINGS_ICON = "mods/alp-chrome/settings.svg";
+// Alp's gear, as Alp's header draws it.
+const SETTINGS_ICON = "mods/alp/settings.svg";
 /** What this tab remembers, in its own storage: the key hidden, grouping, and the repo filter. */
 const KEY_HIDDEN_KEY = "daypack.keyHidden";
 const GROUP_KEY = "daypack.groupByRepo";

@@ -6,65 +6,58 @@ A calm, dark Herdr window for running coding agents, where you watch over the he
 
 ## What you see
 
+The alp layout is Herdr's own `main` layout (0.1.21) with Alp added: everything Herdr draws there
+(its sidebar, tab bar, sheet and pane frame, and their Look options in Settings) is Herdr's
+shipped mods, unchanged. Alp adds five things to it.
+
 Left to right:
 
-- **Sidebar**, 268px wide (min 44, max 480, not draggable), on the theme's `chrome` background:
-  - **Brand row**, 46px: `alp-chrome`, the shipped `workspace-chrome` header (app name, search, sidebar toggle) with Alp's 60px rail. Drags the window.
+- **Sidebar**: Herdr's `sheet-side` (top row, Spaces, Agents, footer), with two blocks between
+  its top row and its lists:
   - **Usage limits**, 96px: two rows, `Session` (5-hour window) and `Weekly` (7-day window). Each row: the label (11.5px, `foreground`, medium), the used percentage right after it (semibold, colored by level), and `4h 11m left` / `5d 16h left` right-aligned in `dim`. Under it an 8px bar with 4px rounding: `border` track, fill in the level color. The row's tooltip has the full text: used, how much of the window's time is gone, and the reset ("Weekly: 74% used, 55% of the time gone · resets in 3d 4h"). Level colors: `accent` below 70%, `warning` from 70%, `blocked` from 90%, `dim` with no data (`–`). A 1px `border` line closes the block.
-  - **Alp entry**, 40px, between the usage limits and Spaces (the first block after `limits` in `sidebar-lists`): `alp-chrome` with `props: { alp: true }`. A 28px row, 8px radius, centred in the block and 8px in from each side; the usage limits' own 1px `border` line is over it, and the block draws one under it: Alp's llama (`mods/alp/alp.png`, 16px), 9px, then "Alp" (13px, `muted`, `foreground` on `hover`). On the rail, the llama alone in a 32px cell. While `work-stack` shows `alp-view` it is lit as the active space's row is (`selected` fill, `foreground`). A click runs `layout.select {stack: "work-stack", child: "alp-view"}` (tooltip "Show Alp"); while Alp shows it goes back to the terminal you were in (tooltip "Back to <pane name or title> · <tab name>", read from `focused()`): `layout.select` to `work-body` alone, since showing Alp leaves Herdr's focus on that terminal. Alp's header ends in "Back to terminal" (a `text` button: no fill, no frame, the terminal icon) that does the same (same tooltip), only in the `alp-view` copy while it shows. `back-to-terminal.js` holds both: one copy in `alp-chrome`, one in `alp`, kept the same (a test checks). Any change of the active space or tab while Alp shows (a space in the sidebar, a key, a tab Alp opens) selects `work-body`, so that tab shows. While Alp shows, no space (row or rail avatar) and no agent row in `alp-spaces` and `alp-agents` is lit: the entry is the one lit item. A click on any of them, the space or agent you came from too, selects `work-body` first, then `space.select` or `pane.focus`, so it shows in one click.
-  - **Spaces** and **Agents**: `alp-spaces` and `alp-agents`, the shipped lists with Alp's changes. Spaces is as tall as its rows (up to 300px, then it scrolls); Agents gets the rest (each at least 90px).
-  - **Footer**, 41px: `alp-chrome` in footer mode (Settings alone; Add machine is in the Spaces "+" menu).
-- **Work area**:
-  - **Body**, a stack of the terminals and Alp (`alp-view`), swapped from the sidebar's Alp entry. The terminals' side (`work-body`) is a column: the tab bar, then the panes, so the tab bar goes away while Alp shows and Alp takes the whole column.
-    - **Tabs**, 42px: Alp's tab bar (`alp-tabs`, the shipped `tabs` with buttons added). Drags the window. Left to right: the tabs, +, a 1px line, Basecamp (icon-only), then the window buttons where the platform draws none.
-    - **Panes**, 8px padding and gap: the active tab's panes, each a card with `background` fill, 1px `border` outline (1px `accent` when focused), 10px radius, 8px between cards, framed even when alone.
-    - **Alp** (`alp-view`, `window_drag`, `props: { windowDrag: true }`): only a press on its header's blank room reaches the block and drags the window; Alp stops every other press, and its header's controls keep theirs. Where the platform draws no window buttons, Alp's header ends in them (minimize, maximize, close), the tab bar's drawings.
-  - **Runs panel**, 280px (140–720), hidden at first, between the body and the status bar: a 34px bar, then the selected run's terminal beside a 220px Runs list (see Runs, below).
-  - **Status bar**, 28px: `alp-status`, the shipped `workspace-status` with a Runs button after the commands hint, at the right end.
-- **Basecamp**, the one right dock, 360px (300–900), hidden at first, the root row's last child, on `chrome`: a 42px tab strip (`alp-basecamp`) over a stack of Files, Changes, Today and Run (see Basecamp, below).
-- **Status tiles**: every agent status is a still 16px tile (4px radius), the status's colour on that colour at 15% opacity: `working` with Herdr's `spinner.svg` ring, stopped; `blocked` with a bold "!"; `done` with a check; idle in `dim` at 20% with a hollow 8px ring. The sidebar rows and their sub-agents, the folded rail (12px, on a ring of the row's background), the tabs and the "+N" list, and Herds all draw them. Nothing turns: an animation redraws the whole window about 30 times a second for as long as an agent works.
+  - **Alp entry**, 40px: `alp-entry`. A 28px row, 8px radius, centred in the block and 8px in from each side, with a 1px `border` line under the block: Alp's llama (`mods/alp/alp.png`, 16px), 9px, then "Alp" (13px, `muted`, `foreground` on `hover`). On the rail, the llama alone in a 32px cell. While `work-stack` shows `alp-view` it is lit (`selected` fill, `foreground`). A click runs `layout.select {stack: "work-stack", child: "alp-view"}` (tooltip "Show Alp"); while Alp shows it goes back to the terminal you were in (tooltip "Back to <pane name or title> · <tab name>", read from `focused()`): `layout.select` to `work-body` alone, since showing Alp leaves Herdr's focus on that terminal. Alp's header ends in "Back to terminal" (a `text` button: no fill, no frame, the terminal icon) that does the same (same tooltip), only in the `alp-view` copy while it shows. `back-to-terminal.js` holds both: one copy in `alp-entry`, one in `alp`, kept the same (a test checks). Any change of the active space, tab or focused pane while Alp shows (Herdr's sidebar, its tab bar, a key) selects `work-body`, so it shows.
+- **Work area**: a stack of the terminals and Alp (`work-stack`), swapped from the Alp entry:
+  - **Terminals** (`work-body`): Herdr's tab bar (`sheet-tabs`) over Herdr's sheet, as in `main`. The panes' header is `alp-pane-agent` (below). The tab bar goes away while Alp shows, and Alp takes the whole column.
+  - **Alp** (`alp-view`, `window_drag`, `props: { windowDrag: true }`): only a press on its header's blank room reaches the block and drags the window; Alp stops every other press, and its header's controls keep theirs. Where the platform draws no window buttons, Alp's header ends in them (minimize, maximize, close).
+  - **Runs panel**, 280px (140–720), hidden at first, under the stack: a card with Herdr's sheet corners (11px, `background` on `chrome`, 8px from the stack and the right edge): a 34px bar, then the selected run's terminal beside a 220px Runs list (see Runs, below).
+- **Basecamp**: Herdr's side panel on the sheet (`panel`, hidden at first), with a 42px tab strip (`alp-basecamp`) over its `panel-body` stack: Files (`alp-files`), Changes (Herdr's), Today and Run (see Basecamp, below).
+- **Status tiles** in Alp itself: every agent status is a still 16px tile (4px radius), the status's colour on that colour at 15% opacity: `working` with Herdr's `spinner.svg` ring, stopped; `blocked` with a bold "!"; `done` with a check; idle in `dim` at 20% with a hollow 8px ring. Nothing turns: an animation redraws the whole window about 30 times a second for as long as an agent works.
 - Theme: Dracula, shipped as the layout's own theme `themes/alp.json` (background `#282a36`, chrome `#21222c`, border `#44475a`, hover `#343746`, muted `#bfbfd0`, dim `#8b95c9`, accent `#bd93f9`, working `#f1fa8c`, warning `#ffb86c`, blocked `#ff5555`, done `#50fa7b`) and set as the root's `theme`. Every color below is a theme name, so another theme from the picker restyles it all. One meaning per color: `working` (yellow) is working or running only, `warning` (orange) marks warnings (usage and context over 70%, stale data, unsaved edits, unassigned, close deadlines, changed on disk); mods fall back to `#ffb86c` when a theme has no `warning`. Words come in Alp's type scale (18, 14, 13, 12.5, 12 and 11.5px: see **The look** under Alp), never under 11.5px; only a single glyph that isn't a word (×, ▾, ✓, a digit in a badge, an avatar's letter) may be smaller. Words reach 4.5:1 against what they sit on.
-- Window: `canvas` background, no title bar (traffic lights at 12,16), 1px `border` dividers, terminal padding 14×12.
+- Window and frame: Herdr's `main` (no title bar, traffic lights at 12,16, `chrome` background, terminal padding 6×18, the sheet's 11px corners, panes 1px apart with a 0.15 veil on the unfocused ones). The layout keeps `main`'s Look options: Pane gaps, Sidebar button, Space marks and Helpers.
 
-**Pane header**, 30px, always shown, at the top of each card, 12px text on `background` with a 1px `border` bottom line. Left to right:
+**Pane header**, 32px: `alp-pane-agent`, Herdr's `sheet-pane` (0.1.21) as it is, with two chips added. Left to right: the program's icon; the pane's name (a name you gave the pane first, else the agent's or the title); the "Zoomed · N panes" chip while zoomed; `folder · branch` in `dim`; then Alp's chips, only for an agent that reports status (Alp's chip: 20px high, 6px side padding, 5px radius, `hover` fill, 11.5px text): the model and reasoning effort in one chip (`claude-opus-5-5` + `high` → `Opus 5.5 · high`), and the context fill as "context" in `muted`, a 44×5px bar and the percentage, colored `accent`, `warning` from 70%, `blocked` from 90%; then the status (the turning ring while working, `Needs you`, the done dot); and on hover split right, split down, zoom and close. With `program_background`, a full-screen program's header takes its colours, chips too. A Files editor pane gets an empty one (it draws its own top line).
 
-1. The program's icon (14px; tinted `dim` when the program table marks it tintable); its tooltip names the program (`Claude Code`, the shell). A program with no icon shows its name instead (medium weight, `foreground`, truncated at 260px), so the header never starts blank.
-2. Status, right after the icon: a `Needs you` chip (semibold, `blocked` text on `blocked` at 15% opacity) when blocked; the same chip in `working` with the still ring and "Working" while working; the done or idle status tile otherwise.
-3. One muted line in `dim`, taking the free space: `folder · [branch icon] branch`, or in a linked git worktree the worktree first, `[worktree icon] <worktree> · [branch icon] branch` (the folder shows after it only when it is a subfolder). Outside git, just the folder. A narrow pane cuts the folder and branch first and the worktree's name only after them. Tooltip: the full path, plus "Linked worktree of <repo>".
-4. Chips (Alp's chip: 20px high, 6px side padding, 5px radius, `hover` fill, 11.5px text), only for an agent that reports status: the model and reasoning effort in one chip in `foreground` (`claude-opus-5-5` + `high` → `Opus 5.5 · high`); the context fill as "context" in `muted`, a 44×5px bar and the percentage, colored `accent`, `warning` from 70%, `blocked` from 90%.
-5. Only while the header is hovered or the pane focused, four icon buttons, each Alp's small icon button (a 24px square, 7px radius, a 13px icon) in `dim` (hover: `hover` fill, `foreground`) with what it does as its tooltip: split right, split down, zoom/unzoom, then a 1px divider and close.
-
-An Alp page that is its tab's only pane (a `tab.new` copy) gets no header: the strip is drawn in `canvas`, so it looks like the pinned Alp view. A Files editor pane gets an empty one (it draws its own top line).
+**Commands** (`alp-entry`'s, in the palette and for `keys.json`): "Alp: show Alp or the terminals" (`alp-entry.alp`), "Runs: show or hide the output" (`alp-entry.runs`), "Basecamp: Today" (`alp-entry.today`) and "Basecamp: Run" (`alp-entry.run`). The last two open Basecamp on that tab, or close it from there.
 
 ## How it behaves
 
-- **working**: a `Working` chip with the still ring in the header; the agents list and tabs show the working tile.
-- **blocked**: `Needs you` chip in the header.
-- **done**: the done tile.
-- **idle**: the idle tile.
-- Clicking a pane header focuses that pane. The four buttons split it right or down, zoom/unzoom it, or close it; their clicks don't also focus.
+- **working**, **blocked**, **done**: as Herdr's pane header draws them.
+- Clicking a pane header focuses that pane. Its buttons split it right or down, zoom/unzoom it, or close it; their clicks don't also focus.
 - The chips follow the agent live: a `/model` or `/effort` change shows on the next prompt, the context bar after each answer. After `/clear` the context bar disappears until the next answer; when the agent exits, all its chips disappear.
 - If something else runs in the terminal later, stale chips stay hidden: they show only when the status file's `agent` matches the program in the pane.
-- The limits refresh every 5 seconds and the "left" text every 30 seconds. With the sidebar folded under 160px the block becomes a 32px rail cell: a gauge icon, the session percentage, a 24×3px bar and a clock with the time to reset (`4h`, `12m`); the full text is its tooltip. The cell has the same 10px top padding as the unfolded rows, and the block shrinks from 96px to 82px so the space under it matches too; unfolding restores 96px.
+- The limits refresh every 5 seconds and the "left" text every 30 seconds. With the sidebar folded under 160px the block becomes a rail cell: a gauge icon, the session percentage, a 24×3px bar and a clock with the time to reset (`4h`, `12m`); the full text is its tooltip. The block shrinks from 96px to 82px so the space under it matches; unfolding restores 96px.
+- Herdr's tab bar remembers per space which panel showed, and brings it back on a space switch only when `shared("workspace.panels")` names it: `alp-entry` adds `basecamp-daypack` and `basecamp-run` there (keeping what the welcome picked), so Today and Run come back too.
 
 ## Built from
 
-- **Layout** `layouts/alp.json`, cloned from the shipped `main` (0.1.14): `root` row with `"theme": "alp"` → `sidebar` column (`brand` block, `sidebar-lists` column of `limits` / `alp-entry` / `spaces` / `agents` blocks, `sidebar-footer` block) and `work` column (`work-stack` stack (active `work-body`) of the `work-body` column (the `tabs` block showing `alp-tabs`, then the `work-panes` row with the `main` block) and the `alp-view` block showing `alp`, hidden `bottom-panel` column, `status` block showing `alp-status`) and the hidden `basecamp` column (the dock: `basecamp-header` block, `basecamp-body` stack of `files` / `changes` / `basecamp-daypack` / `basecamp-run`). `main` shows `{ "tab": "active" }` with a `pane` frame whose `header` is `{ "content": { "mod": "alp-pane-agent" }, "reveal": "always", "height": 30, "position": "top" }`.
-- **Shipped mods used**: `changes`. Cloned with Alp's changes: `alp-chrome` from `workspace-chrome` (brand, the Alp entry with `props: { alp: true }`, and footer with `props: { footer: true }`), `alp-spaces` from `spaces`, `alp-agents` from `agents`. Art borrowed from `workspace-chrome`: `clock.svg`, `spinner.svg`, `check.svg`, `branch.svg`.
-- **`mods/alp-tabs`**, cloned from the shipped `tabs` (0.1.16) with `mod.clone`, which rewrote its own art paths. Added, marked at the top of `main.js`:
-  - The space's tabs shrink evenly to a minimum width (48px of name, at most 170), then "+N" lists the rest (the "!" tile on it when one needs you). A tab with an agent shows its status tile (working, "!", done or idle; a plain shell has none), a zoomed one an expand icon (tooltip "Zoomed: one pane fills this tab. Click to show all panes."; a click unzooms). The active tab has a ⋯, the same menu as a right-click: Rename, Show all panes (when zoomed), Move left, Move right, New tab, then Put away (`tab.settle`, its tooltip saying what that does) and Close; the pointer and the arrow keys move one highlight, Enter and Esc work in it.
-  - After + and a 1px × 16px `border` line (5px each side), icon buttons, each a 26px square with a 15px Lucide icon (copied into `mods/alp-tabs/`): `muted` on `chrome` while off, `foreground` on `selected` while on, `foreground` on `hover` under the pointer. The shipped labelled Files and Changes pills are gone: Files and Changes are tabs of the dock.
-  - Alp (`dashboard.svg`, layout-dashboard), only when the layout has no `work-stack` with `alp-view` (whose Alp is the sidebar's entry): a click goes to the tab of the space's Alp pane (`panes()` with `mod: "alp"`) or runs `tab.new {mod: "alp", name: "Alp"}`. On while that tab shows. Tooltip "Open Alp" or "Go to Alp". The Alp tab itself shows the same icon at 14px before its name (`foreground` while active, `muted` otherwise).
-  - Basecamp (`panel-right.svg`), last, only when the layout has a `basecamp` node: on while the dock shows; it shows the dock on the tab it last showed, or hides it. Its tooltip names the dock's tabs with their counts: "Show Basecamp: Files, Changes (2 changed), Today (1 open) and Run (1 running)", counting changed files (the read-only `git status` the Changes tab runs, at most every 10 s, also shared as `alp.changedFiles` for the dock's strip and drawn as an `accent` badge on the icon), open Today items (from `~/.local/state/alp/focus.json`, again whenever `shared("alp.focusStamp")` changes) and running runs (a live terminal with an `alp.run` label and no `alp.run.exit`).
-  - The dock is remembered per space in `localStorage` `dock` (null, or the stack child it shows): switching to a space shows its choice; a space with none leaves the dock as it is. The first time, it is made from the older `panels` key (a space whose Files or Changes panel was open opens the dock on that tab; the others get Basecamp's state).
+- **Layout** `layouts/alp.json`, cloned from the shipped `main` (0.1.21), every id, option and frame setting of it kept, with `"theme": "alp"` on the root and:
+  - in `sidebar`, between `sidebar-top` and `sidebar-lists`: the `limits` block (`alp-usage-limits`, 96px) and the `alp-entry` block (`alp-entry`, 40px);
+  - in `work`, `main`'s `tabs` block and its sheet row (renamed `work-sheet`) inside the `work-body` column, the first child of the `work-stack` stack (active `work-body`), whose second child is the `alp-view` block showing `alp`; under the stack, the hidden `bottom-panel` column (`runs-top-margin`, then the `runs-row` row of the `runs-card` column (sheet corners) and `runs-right-margin`), then `main`'s `work-bottom`;
+  - in `panel`, the `basecamp-header` block (`alp-basecamp`, 42px) over `panel-body`, whose `files` block shows `alp-files` (`bare`), followed by `basecamp-daypack` (`alp-daypack`) and `basecamp-run` (`alp-runs`, `part: "list"`);
+  - `main`'s pane header mod is `alp-pane-agent` (`program_background` kept).
+- **Shipped mods used, unchanged**: `sheet-side`, `sheet-tabs`, `changes`, and through them `agents` (sort menu), `menu`, `new-menu`.
+- **`mods/alp-entry`**: the Alp entry, the commands (`nextCommand()`; `palette` in its `mod.json`) and the `workspace.panels` entries. `back-to-terminal.js` holds the swap (`WORK_STACK`, `WORK_BODY`, `ALP_VIEW`).
 - **`mods/alp-usage-limits`**: a `View` reading `~/.local/state/herdr-agents/limits.json` with `readTextFile(home() + …)`, picking the entry for `props.agent` (default `"claude"`). Uses `theme()` and `layout()` (sidebar width for the rail), and `run("layout.resize", { id: "limits", px })` when the fold state changes. Props: `agent`, `block` (default `"limits"`), `height` (96), `foldedHeight` (82). Art: `gauge.svg`.
-- **`mods/alp-pane-agent`**, cloned from the shipped `pane` (0.1.14): `panes()` + `props().pane` for its pane; `readTextFile` of `~/.local/state/herdr-agents/<terminal>.json` every 3 seconds; `exec("git", ["rev-parse", "--path-format=absolute", "--git-dir", "--git-common-dir"])` in the pane's folder (a worktree when the two differ; the worktree name is the git dir's last part); `run("pane.focus" | "pane.split" | "pane.zoom" | "pane.close")`; `on_hover` for the buttons. Art: `close`, `split-down`, `split-right`, `worktree` SVGs; zoom and unzoom draw Alp's `mods/alp/full-tab.svg` and `exit-full-tab.svg` (one file per drawing).
+- **`mods/alp-pane-agent`**, cloned from the shipped `sheet-pane` (0.1.21): its whole render kept, plus `readTextFile` of `~/.local/state/herdr-agents/<terminal>.json` every 3 seconds for the chips. Art: Herdr's `mods/pane/*.svg`; `close.svg` stays for the Files editor.
 - **`plugins/alp`**: a Claude Code plugin (hooks module) that writes the status files; nothing in Claude's own status line. Inside a Herdr terminal (`HC_TERMINAL_ID` set) it writes `<terminal>.json` as `{ agent: "claude", model, effort, context_pct, ts }` on `session.start`, on each main-thread `turn.step` (model, effort) and on `session.measure` (context); on `session.end` it empties the file, or after `/clear` only drops `context_pct`. On `session.measure` with rate limits it rewrites only its own entry in `limits.json`: `{ "claude": { five_hour: { used_percentage, resets_at }, seven_day: {…}, ts } }`.
 
 ## Watch out
 
+- Keep Herdr's own: a change to the sidebar, the tab bar or the pane frame belongs upstream, not in a fork. `sync.sh` retires `alp-chrome`, `alp-spaces`, `alp-agents`, `alp-tabs` and `alp-status`, and refuses to install on Herdr older than 0.1.21.
+- The swap is Alp's own: Herdr's sidebar and tab bar don't know about it. `alp-entry` sees a change of space, tab or focused pane and swaps back; clicking the space you are already in changes nothing, so it doesn't.
+- `sheet-tabs` brings back on a space switch only a panel named in `shared("workspace.panels")`. That list is shared with every layout: in Herdr's `main`, a space that last showed Today asks for a panel `main` doesn't have.
 - The theme is named like the layout (`themes/alp.json`) so it is Alp's own and can't clash with a `dracula.json` the person already has; Settings offers it only on this layout. Picking a theme in the picker rewrites the layout's root `theme`.
-- Mod art paths are relative to Herdr's home (`mods/alp-pane-agent/close.svg`): renaming a mod means renaming its paths too. A drawing is one file, which any mod may point at (`alp-tabs` draws `mods/alp/full-tab.svg`): don't copy an icon into a second mod.
+- Mod art paths are relative to Herdr's home (`mods/alp/settings.svg`): renaming a mod means renaming its paths too. A drawing is one file, which any mod may point at: don't copy an icon into a second mod.
 - `alp-pane-agent` compares the file's `agent` along with model, effort and context before redrawing; leave `agent` out and a file from another agent keeps showing the old chips.
 - `limits.json` is shared by every agent that reports: read it, change your own key, write it back; never overwrite the whole file.
 - Context fill is absent right after `/compact` until the next answer; show nothing rather than 0%.
@@ -215,8 +208,7 @@ in `alp-view`, shown from the sidebar's Alp entry; it also opens as a tab with
     "▾ N more"), ▸ and ▾ on a section that folds, ↑ and ↓ on a sorted column. No ▼/▲ and no ⌄.
   - Icons: one file per drawing, any mod pointing at it; Lucide-style on the 24 grid with
     stroke 1.5 and round caps, tinted by the code (`currentColor`); GitHub's two Octicons
-    (`iteration.svg`, `milestone.svg`) stay filled. Alp's gear is `mods/alp-chrome/settings.svg`,
-    as the sidebar's Settings draws it. The sidebar's Alp entry keeps the llama (`alp.png`).
+    (`iteration.svg`, `milestone.svg`) stay filled. Alp's gear is `mods/alp/settings.svg`. The sidebar's Alp entry keeps the llama (`alp.png`).
 - **What you see**, top to bottom on the `canvas` background, 18px padding, cards with 10px
   radius and a 1px `border`:
   - A header over a 1px `border` line: "Alp" (18px semibold), then the view bar
@@ -792,23 +784,25 @@ in `alp-view`, shown from the sidebar's Alp entry; it also opens as a tab with
 
 ## Done when
 
-- `herdr-app check` passes for `mods/alp-usage-limits` and `mods/alp-pane-agent`, and `herdr-app do layout.switch '{"name":"alp"}'` returns ok with no errors in `herdr-app status`.
+- `herdr-app check` passes for every mod in `sync.sh`'s `mods`, and `herdr-app do layout.switch '{"name":"alp"}'` returns ok with no errors in `herdr-app status`.
+- The sidebar, tab bar and sheet look as they do in Herdr's `main`, and Settings › Look shows `main`'s options for the alp layout.
 - A new Claude Code session in a Herdr terminal shows its model, effort and context chips in the pane header within 3 seconds of its first answer, and `~/.local/state/herdr-agents/<terminal>.json` holds `"agent":"claude"`.
 - Changing the file's `agent` to anything else hides the chips within 3 seconds.
-- The sidebar shows Session and Weekly percentages and reset times matching `limits.json`, and folding the sidebar shows the rail cell with the same space above and below it as the unfolded rows (the `limits` block at 82px), back to 96px when unfolded.
-- Exiting Claude empties the terminal's file and its chips disappear.
+- The sidebar shows Session and Weekly percentages and reset times matching `limits.json`, and folding the sidebar shows the rail cell (the `limits` block at 82px), back to 96px when unfolded.
+- The Alp entry shows Alp; picking another space in Herdr's sidebar brings the terminals back.
+- Today open in one space, Files in another: switching between them brings each back.
 
 ## Basecamp
 
-- **What:** the one right dock, on the window's right edge beside the terminals as the left
-  sidebar is: Files, Changes, Today and Run. The Basecamp button in the tab bar shows or hides it
-  (drawn by `alp-tabs`, above).
-- **Where:** the `basecamp` column, the root row's last child: a `basecamp-header` block (42px,
-  drags the window) showing `mods/alp-basecamp/`, over the `basecamp-body` stack of `files`
-  (`alp-files`, 8px padding), `changes` (the shipped `changes`, 8px padding), `basecamp-daypack`
-  (`alp-daypack`) and `basecamp-run` (`alp-runs` with `props: { part: "list" }`).
-- **Header:** the tab strip: Files (`files.svg`), Changes (`changes.svg`, then the changed-file
-  count in `accent`), Today (the backpack, then the open Today count in `accent`) and Run
+- **What:** Herdr's side panel on the sheet, with Today and Run added: Files, Changes, Today and
+  Run. Herdr's tab bar opens it on Files or Changes; the palette's "Basecamp: Today" and
+  "Basecamp: Run" open it on those.
+- **Where:** Herdr's `panel` column: a `basecamp-header` block (42px) showing
+  `mods/alp-basecamp/`, over Herdr's `panel-body` stack of `files` (`alp-files`, `bare`),
+  `changes` (the shipped `changes`, `bare`), `basecamp-daypack` (`alp-daypack`) and
+  `basecamp-run` (`alp-runs` with `props: { part: "list" }`).
+- **Header:** the tab strip on `background`: Files (Herdr's `file.svg`), Changes (Herdr's
+  `changes.svg`), Today (the backpack, then the open Today count in `accent`) and Run
   (`mods/alp-runs/play.svg`, then the running count in `working`), `selected` on the stack's
   active child; a click runs `layout.select`. Files and Changes show when
   `shared("workspace.panels")` has them. The icons go when the strip is too narrow for them
@@ -857,7 +851,7 @@ in `alp-view`, shown from the sidebar's Alp entry; it also opens as a tab with
     write goes over the version it read; if the file changed meanwhile, it reloads and makes the
     change again.
   - Each side sets `shared("alp.focusStamp")` after a write, and the other reloads the file;
-    Basecamp's Today count and the tab bar's Basecamp button count it again.
+    Basecamp's Today count counts it again.
 
 ## Runs
 
@@ -916,11 +910,8 @@ in `alp-view`, shown from the sidebar's Alp entry; it also opens as a tab with
   Herdr drops a terminal block when its terminal ends. The bar shows the mark, the entry, the
   terminal name, stop (SIGINT to the foreground process group; a second press within 4 s sends
   TERM), restart (with the answers it started with, `shared("alp.runs.started")`) and hide.
-- **Status bar:** `mods/alp-status/`, cloned from `workspace-status` (0.1.16), adds the Runs button
-  (`mods/alp-runs/terminal.svg` and the running count; 20px high with radius 5, a chip's numbers,
-  as a 24px fill would all but touch the 28px bar's border) after the commands hint, that runs
-  `layout.toggle {id: "bottom-panel"}`, as the Run tab's Output button does ("Show the runs'
-  output" on both).
+- **Showing it:** the Run tab's Output button, or the palette's "Runs: show or hide the output"
+  (`alp-entry.runs`, which `keys.json` can bind), both `layout.toggle {id: "bottom-panel"}`.
 - **Agents:** the plugin's `alp-runs` skill: `hc ls --label alp.workspace=<root>` and `hc read
   <name>`.
 
@@ -929,8 +920,8 @@ in `alp-view`, shown from the sidebar's Alp entry; it also opens as a tab with
 - **What:** Basecamp's Files tab, the folder's tree, and a minimal editor. A click on a file
   opens it in Herdr's own `Editor` (syntect highlighting, line numbers, folding) in an editor
   pane split right of the focused pane; the Files tab stays the tree. Local files are editable.
-- **Where:** `mods/alp-files/`, cloned from the shipped `files`; the `files` block in the dock's
-  `basecamp-body` shows the tree (`main.js`), and `pane.split {mod: "alp-files", props: {file, on,
+- **Where:** `mods/alp-files/`, cloned from the shipped `files`; the `files` block in Herdr's
+  `panel-body` shows the tree (`main.js`), and `pane.split {mod: "alp-files", props: {file, on,
   root, tab}}` opens the editor pane (`editor.js`). When Alp shows in place of the terminals,
   the terminals come back first.
 - **Editor pane:** a second file reuses the tab's editor pane (a shared request it picks up): a

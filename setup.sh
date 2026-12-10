@@ -60,7 +60,7 @@ if ! command -v herdr-app >/dev/null || ! herdr-app status >/dev/null 2>&1; then
   echo "Herdr is not open. Later: herdr-app do layout.switch '{\"name\":\"alp\"}'"
 elif confirm "Switch Herdr to the alp layout?"; then
   herdr-app do layout.switch '{"name":"alp"}' >/dev/null
-  echo "Alp opens on the Overview of all your repositories: click its pinned tab, first in the tab bar."
+  echo "Click Alp in the sidebar: it opens on the Overview of all your repositories."
 fi
 
 say "Done."

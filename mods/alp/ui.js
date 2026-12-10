@@ -422,7 +422,7 @@ export function Chip(text, { color, fill, tooltip, id, onRemove } = {}) {
 /**
  * A status as a small still tile: the status's colour on a tint of it, with a ring (working),
  * "!" (Needs you), a check (done) or a hollow ring (idle). Nothing in it moves, so a working
- * agent costs no redraws. The same tile is drawn by alp-agents, alp-tabs and alp-pane-agent.
+ * agent costs no redraws.
  * @param {Record<string, string>} t The theme.
  * @param {string | null} status working, blocked, done or idle.
  * @param {number} [size] The tile's side, in pixels.
@@ -721,7 +721,7 @@ function buttonElement(id, props, size) {
 }
 
 /**
- * Icons this mod draws: its own, alp-chrome's gear, Herdr's shipped pin, close and terminal, and
+ * Icons this mod draws: its own, its gear (settings.svg), Herdr's shipped pin, close and terminal, and
  * the Claude program icon. Outline icons are on a 24 grid with a 1.5 stroke.
  */
 export const ICONS = {
@@ -746,7 +746,7 @@ export const ICONS = {
   terminal: "mods/workspace-chrome/terminal.svg",
   iteration: "mods/alp/iteration.svg",
   milestone: "mods/alp/milestone.svg",
-  settings: "mods/alp-chrome/settings.svg",
+  settings: "mods/alp/settings.svg",
   more: "mods/alp/more.svg",
   viewOverview: "mods/alp/view-overview.svg",
   viewBoard: "mods/alp/view-board.svg",

@@ -1,0 +1,157 @@
+// The sidebar's Alp entry, between the usage limits and Herdr's Spaces list (the alp layout's
+// `alp-entry` block). Clicked, it shows Alp in place of the terminals: the layout's `work-stack`
+// swaps to its `alp-view`. It is lit while Alp shows. Clicked again, it goes back to the
+// terminal you were in: the stack swaps back, and Herdr's focus, which stayed on it, shows it.
+// Picking another space, tab or pane while Alp shows (in Herdr's sidebar, its tab bar or with a
+// key) shows the terminals again too. On the rail it's Alp's icon alone.
+//
+// It is always on screen, so it also carries the alp layout's commands, for the palette (see
+// mod.json) and for keys.json (`"alp-entry.runs"` and the others):
+// - `alp`: show Alp, or go back to the terminals;
+// - `runs`: show or hide the runs' output (the layout's `bottom-panel`), as the Output button
+//   in Basecamp's Run tab does;
+// - `today`, `run`: open Basecamp (Herdr's side panel) on Today or Run, or close it from there.
+//
+// And it adds Today and Run to the panels Herdr's tab bar restores per space
+// (`shared("workspace.panels")`): Herdr's `sheet-tabs` brings back only a panel named there.
+
+import { View, image } from "gpui-kit";
+import { h_flex, v_flex } from "gpui-base";
+import { theme, run, shared, setShared, layout, focused, panes, spaces, nextCommand } from "herdr";
+import { ALP_VIEW, WORK_STACK, backTooltip, findNode, goBack, pinnedShown } from "./back-to-terminal.js";
+
+/** Alp's llama, from the Alp mod: a colour picture, so it's drawn with image() and never tinted. */
+const ALP_ICON = "mods/alp/alp.png";
+
+/** The layout's runs' output, under the terminals. */
+const RUNS_PANEL = "bottom-panel";
+
+/** Herdr's side panel, and the stack of what it shows. */
+const PANEL = "panel";
+const PANEL_BODY = "panel-body";
+
+/** Basecamp's children that Herdr's tab bar has no button for, by command. */
+const BASECAMP = { today: "basecamp-daypack", run: "basecamp-run" };
+
+/** What Herdr's tab bar shows panels for when the welcome hasn't picked any. */
+const HERDR_PANELS = ["files", "changes"];
+
+/**
+ * Whether the sidebar is the rail: it goes by width, as Herdr's sheet-side does.
+ * @returns {boolean}
+ */
+const narrow = () => (findNode(layout(), "sidebar")?.size?.px ?? Infinity) < 160;
+
+/**
+ * Adds Today and Run to the panels Herdr's tab bar restores on a space switch, keeping the
+ * ones the welcome picked (Files and Changes when it picked none).
+ * @returns {void}
+ */
+function keepPanels() {
+  const now = shared("workspace.panels");
+  const base = Array.isArray(now) ? now : HERDR_PANELS;
+  const missing = Object.values(BASECAMP).filter((id) => !base.includes(id));
+  if (missing.length) setShared("workspace.panels", [...base, ...missing]);
+}
+
+/**
+ * Opens Basecamp on one of its children, or closes it when that child already shows.
+ * @param {string} child The `panel-body` child.
+ * @returns {void}
+ */
+function toggleBasecamp(child) {
+  const tree = layout();
+  const panel = findNode(tree, PANEL);
+  if (!panel || !findNode(tree, child)) return;
+  if (!panel.hidden && findNode(tree, PANEL_BODY)?.active === child) {
+    run("layout.hide", { id: PANEL });
+    return;
+  }
+  run("layout.select", { stack: PANEL_BODY, child });
+  run("layout.show", { id: PANEL });
+}
+
+/**
+ * Shows Alp in place of the terminals, or goes back to them.
+ * @returns {void}
+ */
+function toggleAlp() {
+  if (pinnedShown(layout())) goBack(run);
+  else run("layout.select", { stack: WORK_STACK, child: ALP_VIEW });
+}
+
+export default class AlpEntry extends View {
+  /**
+   * Adds Today and Run to Herdr's panels, and runs the commands the palette and keys send.
+   * @param {object} _props The props.
+   * @param {object} cx The view's context.
+   */
+  init(_props, cx) {
+    keepPanels();
+    cx.spawn(async (cx) => {
+      for (;;) {
+        const command = await nextCommand();
+        if (command === "alp") toggleAlp();
+        else if (command === "runs" && findNode(layout(), RUNS_PANEL)) run("layout.toggle", { id: RUNS_PANEL });
+        else if (BASECAMP[command]) toggleBasecamp(BASECAMP[command]);
+        cx.notify();
+      }
+    });
+  }
+
+  /**
+   * Where the terminals are: the active space, its active tab and the focused pane. When it
+   * changes while Alp shows, the person picked something in Herdr's sidebar or tab bar.
+   * @returns {string}
+   */
+  where() {
+    const space = spaces().find((each) => each.active);
+    const tab = space?.tabs?.find((each) => each.active);
+    return `${space?.id}:${tab?.id}:${focused()?.pane ?? ""}`;
+  }
+
+  /**
+   * The entry: Alp's icon and "Alp", lit while Alp shows; its tooltip names the terminal a click
+   * goes back to.
+   * @returns {object}
+   */
+  render() {
+    const t = theme();
+    const collapsed = narrow();
+    const on = pinnedShown(layout());
+    const where = this.where();
+    const moved = this.last !== undefined && where !== this.last;
+    this.last = where;
+    if (on && moved) goBack(run);
+    const tip = on ? backTooltip(focused(), panes(), spaces()) : "Show Alp";
+    // Between the usage limits (whose own 1px `border` line is over it) and Spaces: a 1px
+    // `border` line under it sets it apart from the Spaces list.
+    return v_flex()
+      .size_full()
+      .bg(t.chrome)
+      .px(8)
+      .justify_center()
+      .border_b(1)
+      .border_color(t.border)
+      .text_size(13)
+      .when(collapsed, (el) => el.px(0).items_center())
+      .child(
+        h_flex()
+          .id("alp-entry")
+          .h(28)
+          .px(8)
+          .gap(9)
+          .items_center()
+          .rounded(8)
+          .when(collapsed, (el) => el.w(32).px(0).justify_center())
+          .text_color(on ? t.foreground : t.muted)
+          .when(on, (el) => el.bg(t.selected))
+          .when(!on, (el) => el.hover((s) => s.bg(t.hover).text_color(t.foreground)))
+          .cursor_pointer()
+          .tooltip(tip)
+          .on_click(toggleAlp)
+          .child(image(ALP_ICON).size(16).flex_none())
+          .when(!collapsed, (el) => el.child("Alp")),
+      );
+  }
+}

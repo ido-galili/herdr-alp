@@ -1,0 +1,10 @@
+{
+  "place": "none",
+  "title": "Alp entry",
+  "palette": [
+    { "title": "Alp: show Alp or the terminals", "command": "alp-entry.alp", "words": "alp overview board" },
+    { "title": "Runs: show or hide the output", "command": "alp-entry.runs", "words": "run output terminal panel" },
+    { "title": "Basecamp: Today", "command": "alp-entry.today", "words": "trail daypack focus" },
+    { "title": "Basecamp: Run", "command": "alp-entry.run", "words": "runs tasks launch" }
+  ]
+}

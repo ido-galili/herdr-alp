@@ -15,7 +15,7 @@ import {
   startedAnswers,
   stopSession,
 } from "./runner.js";
-import { find, openRunTab, outputShows, PANEL_ID, selectedAddress, selectedAt, showSession } from "./panel.js";
+import { find, openRunTab, outputShows, PANEL_ID, RUN_TAB, selectedAddress, selectedAt, showSession } from "./panel.js";
 import { launch, sessionMark } from "./list-view.js";
 
 const STOP_ICON = "mods/alp-runs/stop.svg";
@@ -278,7 +278,7 @@ export class EmptyPart {
    */
   render() {
     const t = theme();
-    const basecamp = find(layout(), "basecamp");
+    const basecamp = find(layout(), RUN_TAB);
     return v_flex()
       .id("alp-runs-empty")
       .size_full()

@@ -2957,26 +2957,18 @@ export default class AlpView extends View {
       .flex_none()
       .items_center()
       .gap(2)
-      .child(
-        button("window-minimize", "Minimize", windows ? "mods/alp-tabs/win-min.svg" : null, "−", "window.minimize"),
-      )
+      .child(button("window-minimize", "Minimize", windows ? "mods/alp/win-min.svg" : null, "−", "window.minimize"))
       .child(
         button(
           "window-maximize",
           w.maximized ? "Restore" : "Maximize",
-          windows ? `mods/alp-tabs/${w.maximized ? "win-restore" : "win-max"}.svg` : null,
+          windows ? `mods/alp/${w.maximized ? "win-restore" : "win-max"}.svg` : null,
           "□",
           "window.maximize",
         ),
       )
       .child(
-        button(
-          "window-close",
-          "Close",
-          windows ? "mods/alp-tabs/win-close.svg" : "mods/pane/close.svg",
-          "",
-          "window.close",
-        ),
+        button("window-close", "Close", windows ? "mods/alp/win-close.svg" : "mods/pane/close.svg", "", "window.close"),
       );
   }
 

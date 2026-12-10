@@ -3,8 +3,97 @@
 // Cloned from Herdr's `files` mod; the Alp parts are marked "Alp:".
 import { View, div, svg } from "gpui-kit";
 import { v_flex, h_flex } from "gpui-base";
-import { spaces, panes, focused, exec, watchFolder, theme, window, run, layout, setShared, props } from "herdr";
+import {
+  spaces,
+  panes,
+  focused,
+  exec,
+  watchFolder,
+  theme,
+  settings,
+  window,
+  run,
+  layout,
+  setShared,
+  props,
+} from "herdr";
 import { EditorPane, EDITORS, OPEN_KEY } from "./editor.js";
+
+// The panels share data in one VM, but their host tasks belong to separate copies. Herdr's
+// Files and Changes keep their git scans here, so Alp's tree reuses the one they started.
+const scans = (globalThis[Symbol.for("herdr.repoStatus.v2")] ??= new Map());
+
+/**
+ * One `git status` for a repository, shared with Herdr's Files and Changes (Herdr's `files` mod,
+ * 0.1.21, as it is): a scan another panel just ran is reused, a slow repository is scanned less
+ * often, and none starts while the window is in the background.
+ * @param {string} root The repository's top folder.
+ * @param {string | null} on The machine, or null for this computer.
+ * @param {{ after: number, visiting: boolean, urgent: boolean, allowInactive: boolean }} request
+ *   `after`: the oldest scan start that will do; `visiting`: the tree just moved to this folder;
+ *   `urgent`: a change is waiting; `allowInactive`: scan even with the window in the background.
+ * @param {any} cx The view's context.
+ * @param {() => boolean} current Whether the caller still wants the answer.
+ * @returns {Promise<any | null>} The scan (`status`, `started`, `pollAt`, `watchAt`), or null.
+ */
+async function repoStatus(root, on, { after, visiting, urgent, allowInactive }, cx, current) {
+  const repo = JSON.stringify([on, root]),
+    now = Date.now();
+  for (const [key, scan] of scans) {
+    if (scan.pollAt <= now || (!scan.pollAt && scan.task.is_done())) scans.delete(key);
+  }
+  while (current()) {
+    let scan = scans.get(repo);
+    const pending = scan && !scan.pollAt && !scan.task.is_done();
+    const reusable =
+      scan?.status?.code === 0 &&
+      Date.now() < scan.pollAt &&
+      (scan.started >= after || (!urgent && Date.now() < scan.watchAt));
+    if (!reusable && (!pending || (visiting && scan.started !== undefined && scan.started < after))) {
+      if (!allowInactive && window()?.active === false) return null;
+      const next = {};
+      next.task = cx.spawn(async (cx) => {
+        await cx.sleep(25); // Let both listeners for a watch batch join before starting Git.
+        if (!allowInactive && window()?.active === false) return;
+        next.started = Date.now();
+        try {
+          // Writes nothing under .git (index lock, fsmonitor cookie): the folder watch would refresh again.
+          next.status = await exec(
+            "git",
+            [
+              "--no-optional-locks",
+              "-c",
+              "core.fsmonitor=false",
+              "status",
+              "--porcelain=v1",
+              "-z",
+              "--no-renames",
+              "--untracked-files=all",
+            ],
+            { cwd: root, on },
+          );
+        } catch (error) {
+          next.error = error;
+        } finally {
+          const finished = Date.now(),
+            duration = finished - next.started;
+          const delay = duration < 500 ? 0 : Math.min(60000, 5 * duration);
+          next.watchAt = finished + delay;
+          next.pollAt = finished + Math.max(10000, delay);
+          if (next.status?.code !== 0 && scans.get(repo) === next) scans.delete(repo);
+        }
+      });
+      scans.set(repo, next);
+      scan = next;
+    }
+    // Resume through our own host task, so another copy's close cannot cancel our follow-up work.
+    while (current() && !scan.pollAt && !scan.task.is_done()) await cx.sleep(50);
+    if (!current()) return null;
+    if (!scan.pollAt) continue; // The scanning copy closed or reloaded.
+    return scan;
+  }
+  return null;
+}
 
 /**
  * Where the tree shows: the focused terminal's folder. Alp: with a mod pane focused (the
@@ -21,6 +110,7 @@ function location() {
   return { cwd: pane?.cwd || f?.cwd || space?.folder, on, space: space?.id };
 }
 const key = () => JSON.stringify(location());
+const under = (root, path) => `${root.endsWith("/") ? root : root + "/"}${path}`;
 const PER_FOLDER = 500,
   TOTAL = 5000;
 
@@ -62,7 +152,7 @@ async function directory(path, on) {
     const result = JSON.parse(r.stdout || "[]");
     return Array.isArray(result) ? result : [result];
   };
-  if (!on && window()?.platform === "windows") return windowsDirectory();
+  if (!on && window()?.platform === "windows" && !settings()?.wsl) return windowsDirectory();
   const script =
     'n=0; for p in "$1"/* "$1"/.[!.]* "$1"/..?*; do [ -e "$p" ] || [ -L "$p" ] || continue; name=${p##*/}; [ "$name" = .git ] && continue; if [ -d "$p" ]; then kind=d; else kind=f; fi; printf "%s\\0%s\\0" "$kind" "$name"; n=$((n+1)); [ "$n" -gt 500 ] && break; done; test -d "$1"';
   let r;
@@ -97,21 +187,52 @@ export default class Files extends View {
     this.pending = new Set();
     this.marks = {};
     this.refresh(cx);
-    cx.timer.every(10000, (cx) => this.refresh(cx));
+    cx.timer.every(500, (cx) => this.refreshIfDue(cx));
   }
 
-  watch(root, cx) {
-    if (this.on || this.watched === root) return;
-    this.watched = root;
-    const context = this.context;
+  /**
+   * Refreshes when a change is waiting, when the poll is due, or when the window comes back to
+   * the front with a change missed meanwhile. Nothing runs while the window is in the background.
+   * @param {any} cx The view's context.
+   * @returns {void}
+   */
+  refreshIfDue(cx) {
+    const active = window()?.active !== false,
+      context = this.context;
+    const refocused = active && this.windowActive === false;
+    this.windowActive = active;
+    if (!context) return;
+    if (refocused && (context.dirtyAt || !context.watch)) context.catchUp = true;
+    if (!active || this.loading) return;
+    const now = Date.now();
+    if (context.catchUp || (context.dirtyAt && now >= context.watchAt) || now >= context.pollAt) this.refresh(cx);
+  }
+
+  /**
+   * Watches the folder on this computer: a change marks the tree dirty, and the next due
+   * refresh lists it again.
+   * @param {string} root The folder.
+   * @param {any} context The tree's context.
+   * @param {any} cx The view's context.
+   * @returns {void}
+   */
+  watch(root, context, cx) {
+    if (context.on || context.watch?.root === root) return;
+    context.watch?.pending?.cancel();
+    const watch = { root };
+    context.watch = watch;
     cx.spawn(async (cx) => {
       try {
-        while (this.context === context) {
-          await watchFolder(root);
-          if (this.current(context)) this.refresh(cx);
+        while (this.context === context && context.watch === watch) {
+          watch.pending = watchFolder(root);
+          const paths = await watch.pending;
+          if (paths.length && context.watch === watch && this.current(context)) {
+            context.dirtyAt = Date.now() + 1;
+            this.refreshIfDue(cx);
+          }
         }
       } catch {
-        if (this.context === context) this.watched = null;
+        if (context.watch === watch) context.watch = null;
       }
     });
   }
@@ -122,7 +243,7 @@ export default class Files extends View {
 
   async loadFolder(path, context) {
     const { on, cwd: root } = context;
-    const entries = await directory(path ? `${root}/${path}` : root, on);
+    const entries = await directory(path ? under(root, path) : root, on);
     if (!this.current(context) || (path && !this.folders.has(path))) return;
     const used = [...this.entries.entries()].filter(([p]) => p !== path).reduce((n, [, e]) => n + e.length, 0);
     this.entries.set(
@@ -134,63 +255,88 @@ export default class Files extends View {
     if (entries.length > PER_FOLDER || used + entries.length > TOTAL) this.limited = true;
   }
 
+  /**
+   * Lists the open folders again and marks each file with its git status, from the scan shared
+   * with Herdr's Files and Changes (Herdr's `files` mod, 0.1.21).
+   * @param {any} cx The view's context.
+   * @returns {void}
+   */
   refresh(cx) {
     const { cwd, on } = location(),
       next = key();
-    if (next !== this.context?.key) {
-      if (this.context) this.saved.set(this.context.key, { folders: this.folders });
+    const visiting = next !== this.context?.key;
+    if (visiting) {
+      if (this.context) {
+        this.saved.set(this.context.key, { folders: this.folders });
+        this.context.watch?.pending?.cancel();
+      }
       const saved = this.saved.get(next);
-      this.context = { key: next, cwd, on };
+      this.context = { key: next, cwd, on, dirtyAt: 0 };
       this.root = cwd;
       this.on = on;
       this.entries = new Map();
       this.folders = new Set(saved?.folders);
       this.pending = new Set();
       this.marks = {};
-      this.watched = null;
       this.error = null;
       this.limited = false;
       this.loading = false;
     }
-    if (!cwd || this.loading) return;
     const context = this.context;
+    const now = Date.now();
+    if (!cwd) {
+      context.catchUp = false;
+      context.dirtyAt = 0;
+      context.pollAt = now + 10000;
+      return;
+    }
+    if (this.loading) return;
+    if (context.catchUp && !context.dirtyAt) context.dirtyAt = now + 1;
+    const request = {
+      after: visiting ? now + 1 : context.dirtyAt || (context.lastStatus ?? -1) + 1,
+      visiting,
+      urgent: visiting || context.catchUp,
+      allowInactive: visiting,
+    };
+    context.catchUp = false;
+    context.pollAt = context.watchAt = now + 10000;
     this.loading = true;
     this.limited = false;
     cx.spawn(async (cx) => {
       try {
+        this.watch(cwd, context, cx);
+        const dirtyAtListing = context.dirtyAt;
         for (const path of ["", ...this.folders]) {
           if (!this.current(context)) return;
           await this.loadFolder(path, context);
         }
         const top = await exec("git", ["rev-parse", "--show-toplevel"], { cwd, on }).catch(() => null);
+        if (!this.current(context)) return;
         const marks = {};
+        let covered = dirtyAtListing;
         if (top?.code === 0) {
-          // Writes nothing under .git (index lock, fsmonitor cookie): the folder watch would refresh again.
-          const status = await exec(
-            "git",
-            [
-              "--no-optional-locks",
-              "-c",
-              "core.fsmonitor=false",
-              "status",
-              "--porcelain=v1",
-              "-z",
-              "--no-renames",
-              "--untracked-files=all",
-            ],
-            { cwd, on },
-          ).catch(() => null);
+          const root = top.stdout.trim();
+          const scan = await repoStatus(root, on, request, cx, () => this.context === context);
+          if (!scan || !this.current(context)) return;
+          const { status, started, pollAt, watchAt } = scan;
+          context.lastStatus = started;
+          context.pollAt = pollAt;
+          context.watchAt = watchAt;
+          covered = Math.min(dirtyAtListing, started);
+          if (request.urgent && request.after > started) context.catchUp = true;
           if (status?.code === 0)
             for (const entry of status.stdout.split("\0").filter(Boolean).slice(0, TOTAL)) {
               const xy = entry.slice(0, 2);
-              marks[`${top.stdout.trim()}/${entry.slice(3)}`] =
+              marks[under(root, entry.slice(3))] =
                 xy === "??" || xy.includes("A") ? "A" : xy.includes("U") ? "U" : xy.includes("D") ? "D" : "M";
             }
+        } else {
+          context.watchAt = Date.now();
         }
         if (!this.current(context)) return;
+        if (context.dirtyAt <= covered) context.dirtyAt = 0;
         this.marks = marks;
         this.error = null;
-        this.watch(cwd, cx);
       } catch (e) {
         if (this.current(context)) this.error = String(e);
       } finally {
@@ -369,34 +515,33 @@ export default class Files extends View {
     if (key() !== this.context?.key) this.refresh(cx);
     const t = theme(),
       editing = this.editing();
+    const bare = props()?.bare === true;
     return v_flex()
       .id("files")
       .size_full()
       .min_h(0)
-      .rounded(10)
       .overflow_hidden()
       .bg(t.background)
-      .border_1()
-      .border_color(t.border)
+      .when(!bare, (el) => el.rounded(10).border_1().border_color(t.border))
       .text_color(t.foreground)
       .text_size(13)
       .child(
         h_flex()
-          .h(42)
+          .h(bare ? 32 : 42)
           .flex_none()
           .px(14)
           .gap(8)
           .items_center()
-          .border_b(1)
-          .border_color(t.border)
-          .child(div().font_semibold().child("Files"))
+          .when(bare, (el) => el.text_size(12.5))
+          .when(!bare, (el) => el.border_b(1).border_color(t.border))
+          .child((bare ? div().font_medium() : div().font_semibold()).child("Files"))
           .child(
             div()
               .flex_1()
               .min_w(0)
               .truncate()
               .text_right()
-              .text_size(12)
+              .text_size(bare ? 12.5 : 12)
               .text_color(t.dim)
               .child(this.root?.split(/[\\/]/).pop() ?? ""),
           ),

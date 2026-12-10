@@ -1,25 +1,25 @@
-// Basecamp: the one dock on the window's right edge, beside the terminals. This mod is its
-// header, a strip of four tabs over the `basecamp-body` stack: Files (the folder's tree, the
-// `alp-files` mod; a file opens in an editor pane), Changes (Herdr's `changes`), Today (the
-// trail, the `alp-daypack` mod) and Run (the workspace's launch configs, tasks and saved commands,
-// the `alp-runs` mod). Files and Changes show when the welcome turned them on
-// (`shared("workspace.panels")`). The tab bar's Basecamp button shows or hides the dock.
+// Basecamp: Herdr's side panel (the layout's `panel` column, beside the terminals on the sheet),
+// with two more children in its `panel-body` stack. This mod is the panel's header, a strip of
+// four tabs over that stack: Files (the folder's tree, the `alp-files` mod; a file opens in an
+// editor pane), Changes (Herdr's `changes`), Today (the trail, the `alp-daypack` mod) and Run (the
+// workspace's launch configs, tasks and saved commands, the `alp-runs` mod). Files and Changes
+// show when the welcome turned them on (`shared("workspace.panels")`). The tab bar's Files and
+// Changes buttons (Herdr's `sheet-tabs`) open the panel; so do the palette's "Basecamp: Today"
+// and "Basecamp: Run" (alp-entry). Herdr's tab bar remembers which child each space showed.
 
 import { View, div, svg } from "gpui-kit";
 import { h_flex } from "gpui-base";
 import { home, layout, readTextFile, run, settings, shared, terminals, theme } from "herdr";
 
-const COLUMN_ID = "basecamp";
-const STACK_ID = "basecamp-body";
+const COLUMN_ID = "panel";
+const STACK_ID = "panel-body";
 const TABS = [
-  { child: "files", panel: "files", label: "Files", icon: "mods/alp-tabs/files.svg" },
-  { child: "changes", panel: "changes", label: "Changes", icon: "mods/alp-tabs/changes.svg" },
+  { child: "files", panel: "files", label: "Files", icon: "mods/files/file.svg" },
+  { child: "changes", panel: "changes", label: "Changes", icon: "mods/changes/changes.svg" },
   { child: "basecamp-daypack", label: "Today", icon: "mods/alp-daypack/backpack.svg" },
   { child: "basecamp-run", label: "Run", icon: "mods/alp-runs/play.svg" },
 ];
 const STAMP_KEY = "alp.focusStamp";
-// The tab bar's count of changed files where the Changes tab looks (alp-tabs counts them).
-const CHANGED_KEY = "alp.changedFiles";
 const CLOSE_ICON = "mods/workspace-chrome/x.svg";
 
 /**
@@ -40,7 +40,7 @@ function find(node, id) {
 /**
  * The dock's tabs this layout has: Files and Changes only when the welcome turned them on, and
  * only the children the stack really holds.
- * @param {object | null} stack The layout's `basecamp-body` node.
+ * @param {object | null} stack The layout's `panel-body` node.
  * @returns {typeof TABS}
  */
 function dockTabs(stack) {
@@ -111,15 +111,7 @@ export default class Basecamp extends View {
    */
   tab(t, item, { on = false, count, icons, measure = false }) {
     const running = item.child === "basecamp-run";
-    const tip =
-      count > 0 &&
-      (item.child === "changes"
-        ? count === 1
-          ? "1 changed file"
-          : `${count} changed files`
-        : running
-          ? `${count} running`
-          : `${count} open`);
+    const tip = count > 0 && (running ? `${count} running` : `${count} open`);
     return h_flex()
       .id(`basecamp-tab-${item.child}${measure ? "-measure" : ""}`)
       .h(26)
@@ -129,7 +121,7 @@ export default class Basecamp extends View {
       .items_center()
       .rounded(6)
       .text_size(12)
-      .bg(on ? t.selected : t.chrome)
+      .bg(on ? t.selected : t.background)
       .text_color(on ? t.foreground : t.muted)
       .when(!measure, (el) =>
         el
@@ -164,7 +156,6 @@ export default class Basecamp extends View {
     const tabs = dockTabs(stack);
     const active = stack?.active ?? tabs[0]?.child;
     const counts = {
-      changes: shared(CHANGED_KEY) ?? 0,
       "basecamp-daypack": this.trailOpen,
       "basecamp-run": runningCount(),
     };
@@ -175,7 +166,7 @@ export default class Basecamp extends View {
       .px(8)
       .gap(3)
       .items_center()
-      .bg(t.chrome)
+      .bg(t.background)
       .border_b(1)
       .border_color(t.border)
       .child(

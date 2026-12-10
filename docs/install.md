@@ -3,6 +3,9 @@
 Part of [herdr-alp](../README.md): see also [the Alp tab](alp.md), [Settings](settings.md),
 [Runs](runs.md), [Updates](updates.md) and [Status files](status-files.md).
 
+Alp needs Herdr 0.1.21 or newer: its layout is Herdr's own `main`, with Alp added. `sync.sh
+install` stops on an older Herdr.
+
 ## Quick setup
 
 ```sh

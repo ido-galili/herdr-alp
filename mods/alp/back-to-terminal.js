@@ -7,7 +7,7 @@
 // space, a tab or an agent while Alp shows swaps back first. So going back is the swap alone, and
 // Herdr's own focus brings back the terminal you came from.
 //
-// Two copies, kept the same (test/back-to-terminal.test.js checks): mods/alp-chrome (the
+// Two copies, kept the same (test/back-to-terminal.test.js checks): mods/alp-entry (the
 // sidebar's Alp entry) and mods/alp ("Back to terminal" in Alp's header). A mod can't import another's files.
 
 /** The Alp layout's stack that shows the terminals or, in their place, Alp. */
