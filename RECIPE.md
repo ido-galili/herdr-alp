@@ -41,7 +41,7 @@ Left to right:
 ## Built from
 
 - **Layout** `layouts/alp.json`, cloned from the shipped `main` (0.1.21), every id, option and frame setting of it kept, with `"theme": "alp"` on the root and:
-  - in `sidebar`, between `sidebar-top` and `sidebar-lists`: the `limits` block (`alp-usage-limits`, 96px) and the `alp-entry` block (`alp-entry`, 40px);
+  - in `sidebar`, between `sidebar-top` and `sidebar-lists`: the `limits` block (`alp-usage-limits`, 96px), the `alp-entry` block (`alp-entry`, 40px) and the empty `alp-entry-margin` row (2px), which keeps the search field Herdr's sidebar puts atop the Spaces list on macOS off the entry's line;
   - in `work`, `main`'s `tabs` block and its sheet row (renamed `work-sheet`) inside the `work-body` column, the first child of the `work-stack` stack (active `work-body`), whose second child is the `alp-view` block showing `alp`; under the stack, the hidden `bottom-panel` column (`runs-top-margin`, then the `runs-row` row of the `runs-card` column (sheet corners) and `runs-right-margin`), then `main`'s `work-bottom`;
   - in `panel`, the `basecamp-header` block (`alp-basecamp`, 42px) over `panel-body`, whose `files` block shows `alp-files` (`bare`), followed by `basecamp-daypack` (`alp-daypack`) and `basecamp-run` (`alp-runs`, `part: "list"`);
   - `main`'s pane header mod is `alp-pane-agent` (`program_background` kept).

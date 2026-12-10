@@ -257,6 +257,14 @@
           }
         },
         {
+          "id": "alp-entry-margin",
+          "type": "row",
+          "size": {
+            "px": 2
+          },
+          "children": []
+        },
+        {
           "id": "sidebar-lists",
           "type": "column",
           "divider": {
