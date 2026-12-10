@@ -212,13 +212,16 @@ in `alp-view`, shown from the sidebar's Alp entry; it also opens as a tab with
 - **What you see**, top to bottom on the `canvas` background, 18px padding, cards with 10px
   radius and a 1px `border`:
   - A header over a 1px `border` line: "Alp" (18px semibold), then the view bar
-    (`view-bar.js`), then on the right "Updated 3h ago · Refresh" as one button (`warning` once
-    the data is over 2 hours old), a "Settings" button ("Settings · 2 unsaved" in `warning`
-    while Settings holds unsaved edits; tooltip "Alp settings"). On a Herds view, Refresh reads
-    the sessions again. A narrow tab drops words before it cuts off a button: "Updated 3h ago ·"
-    first (its tooltip keeps it, and Refresh turns `warning` when it is old) and New view's
-    word, then Settings' word (the gear stays, `warning` with unsaved edits). The open Today
+    (`view-bar.js`), then on the right a "Settings" button ("Settings · 2 unsaved" in `warning`
+    while Settings holds unsaved edits; tooltip "Alp settings"). A narrow tab drops words before
+    it cuts off a button: New view's word first, then Settings' word (the gear stays, `warning` with unsaved edits). The open Today
     count is on Basecamp's Today tab.
+  - **Refresh**, on the view's own row: "Updated 3h ago · Refresh" as one button (`warning` once
+    the data is over 2 hours old), just left of a Dashboard's Edit, after a Board's filter,
+    after a Table's Columns, and before Herds' map controls. On a Herds view it reads the
+    sessions again; elsewhere it fetches the shown view first, then every other view in the
+    background (its tooltip says so). Under 440px the "Updated 3h ago ·" goes into the tooltip
+    and Refresh itself turns `warning` when the data is old.
   - **The view bar**: a tab per view, 34px, 12.5px medium: its layout's icon (13px:
     `view-overview.svg` for a Dashboard, `view-board.svg`, `view-table.svg`, `view-herds.svg`)
     and its name (cut with "…" past 180px), an `accent` underline on the open one, `muted` on

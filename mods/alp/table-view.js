@@ -275,6 +275,7 @@ export class TableView {
    *     stands, or null when that is the saved view again. `onSave`, `onDiscard`: the toolbar's
    *     buttons. `onOpenFilter`: Filter (the caller opens the filter dialog on the source, or
    *     the filter editor on a saved filter).
+   *   - `refresh`: the view's "Updated 3m ago · Refresh" button, drawn in the toolbar.
    * @returns {object} The table.
    */
   render(props) {
@@ -322,8 +323,8 @@ export class TableView {
 
   /**
    * The toolbar: the source's search in a read-only field with its count (a saved filter's
-   * name before its search), Filter, Columns ▾, and Discard and Save while there are unsaved
-   * changes.
+   * name before its search), Filter, Columns ▾, Refresh, and Discard and Save while there are
+   * unsaved changes.
    * @param {object} t The theme.
    * @param {string} id The ids' prefix.
    * @param {{ source: object | undefined, columns: string[] }} table The table as it stands.
@@ -392,6 +393,7 @@ export class TableView {
         }),
       )
       .child(this.columnsButton(t, id, table))
+      .when(Boolean(this.props.refresh), (el) => el.child(this.props.refresh))
       .when(unsaved, (el) =>
         el
           .child(

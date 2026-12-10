@@ -525,6 +525,7 @@ export function Board(ws, wsModel, options) {
       ? Chip(items.length === view.total ? String(view.total) : `${items.length} of ${view.total}`, { color: t.dim })
       : null,
     options.filter,
+    options.refresh ?? null,
     Button("bv-choose-columns", {
       label: "Choose columns",
       variant: "text",

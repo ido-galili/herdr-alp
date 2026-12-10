@@ -172,10 +172,12 @@ const STALE_AFTER = 2 * 3600000;
 const AGENT_WATCH_PAUSE = 3000;
 /**
  * The header's room, in unzoomed pixels (ui.js `unzoomed`, as `WIDE` is), from which it shows
- * "Updated 3m ago ·" and New view's label, and Settings' label (`header`); under each, that goes.
+ * New view's label, and Settings' label (`header`); under each, that goes.
  */
-const HEADER_FULL = 560;
-const HEADER_NO_WHEN = 440;
+const HEADER_FULL = 390;
+const HEADER_NO_WHEN = 370;
+/** The view's room, in unzoomed pixels, from which its Refresh shows "Updated 3m ago ·". */
+const ROW_WHEN = 440;
 /** How many boards fetched for Board views' own filters are kept (`viewBoards`). */
 const VIEW_BOARDS_KEPT = 8;
 /** The remembered view (its id), per copy. */
@@ -2804,6 +2806,32 @@ export default class AlpView extends View {
   //#endregion
 
   /**
+   * The shown view's "Updated 3h ago · Refresh", for its own row: the Dashboard's beside Edit,
+   * the Board's, the Table's and Herds' toolbars. On a Herds view it reads the sessions again;
+   * elsewhere it fetches the shown view first, then every other view in the background.
+   * @param {object} t The theme.
+   * @returns {object} The button.
+   */
+  refreshButton(t) {
+    const layout = this.view()?.layout;
+    const herds = layout === "herds";
+    const fetchedAt = herds
+      ? this.herds?.loadedAt
+      : layout === "board"
+        ? this.model?.fetchedAt
+        : (this.fetchedAt ?? this.model?.fetchedAt);
+    const busy = herds ? this.herdsLoading : this.loading;
+    return this.updated(
+      t,
+      fetchedAt,
+      busy,
+      (cx) => (herds ? this.reloadHerds(cx) : this.refresh(cx)),
+      unzoomed(this.width) - 36 >= ROW_WHEN,
+      herds ? "Read the sessions again" : "Fetch this view again, then every other view in the background",
+    );
+  }
+
+  /**
    * "Updated 3h ago · Refresh" as one button: orange once the data is over 2 hours old.
    * @param {object} t The theme.
    * @param {number | null | undefined} fetchedAt When the shown view's data was read.
@@ -2811,18 +2839,15 @@ export default class AlpView extends View {
    * @param {(cx: object) => void} onRefresh Reads again.
    * @param {boolean} [showWhen] Whether "Updated 3h ago ·" shows; without (a narrow tab), it is
    *   the tooltip.
+   * @param {string} [scope] The tooltip's words on what Refresh fetches.
    * @returns {object} The button.
    */
-  updated(t, fetchedAt, busy, onRefresh, showWhen = true) {
+  updated(t, fetchedAt, busy, onRefresh, showWhen = true, scope = "Fetch again") {
     const age = fetchedAt ? Date.now() - fetchedAt : null;
     const stale = age != null && age > STALE_AFTER;
     const when = age == null ? null : age < 60000 ? "Updated just now" : `Updated ${ago(age)} ago`;
-    const tooltip =
-      stale && !busy
-        ? `${showWhen ? "" : `${when}. `}Over 2 hours old: Refresh fetches it again`
-        : !busy && Boolean(when) && !showWhen
-          ? when
-          : undefined;
+    const what = `${showWhen || !when ? "" : `${when}. `}`;
+    const tooltip = busy ? undefined : stale ? `${what}Over 2 hours old: Refresh fetches it again` : `${what}${scope}`;
     return Button("refresh", {
       variant: "text",
       size: "sm",
@@ -2978,8 +3003,7 @@ export default class AlpView extends View {
    * "Back to terminal" (`backButton`) and, where the system draws none, the
    * window's buttons (`windowButtons`); a narrow tab drops their
    * words before it cuts off a button, and New view shrinks to its +. In the Alp layout's copy its
-   * blank room drags the window. On a Herds view, Refresh
-   * reads the sessions again; elsewhere it fetches from GitHub. With Settings in place: "Back to
+   * blank room drags the window. "Updated · Refresh" is the view's own (`refreshButton`). With Settings in place: "Back to
    * <view>" and "Alp settings". The settings copy shows its title alone.
    * @param {object} t The theme.
    * @returns {object} The header row.
@@ -3017,22 +3041,13 @@ export default class AlpView extends View {
         .child(div().flex_1())
         .children([this.backButton(), this.windowButtons(t)].filter(Boolean));
     }
-    const layout = this.view()?.layout;
-    const herds = layout === "herds";
-    const fetchedAt = herds
-      ? this.herds?.loadedAt
-      : layout === "board"
-        ? this.model?.fetchedAt
-        : (this.fetchedAt ?? this.model?.fetchedAt);
-    const busy = herds ? this.herdsLoading : this.loading;
-    // A narrow tab drops words before it cuts off a button: first "Updated 3m ago ·" (its
-    // tooltip keeps it) and New view's label, then Settings' label. Views that don't fit go
-    // into the bar's "▾ N more".
+    // A narrow tab drops words before it cuts off a button: first New view's label, then
+    // Settings' label. Views that don't fit go into the bar's "▾ N more".
     const room = unzoomed(this.width) - 36;
     const fit = { when: room >= HEADER_FULL, settingsLabel: room >= HEADER_NO_WHEN };
     const back = this.backButton();
     const buttons = this.windowButtons(t);
-    const right = (fit.when ? 170 : 70) + (fit.settingsLabel ? 90 : 34) + (back ? 130 : 0) + (buttons ? 84 : 0);
+    const right = (fit.settingsLabel ? 90 : 34) + (back ? 130 : 0) + (buttons ? 84 : 0);
     return (
       h_flex()
         .items_center()
@@ -3050,9 +3065,6 @@ export default class AlpView extends View {
               .flex_none()
               .items_center()
               .gap(8)
-              .child(
-                this.updated(t, fetchedAt, busy, (cx) => (herds ? this.reloadHerds(cx) : this.refresh(cx)), fit.when),
-              )
               .child(this.settingsButton(t, fit.settingsLabel))
               .when(Boolean(back), (el) => el.child(back))
               .when(Boolean(buttons), (el) => el.child(buttons)),
@@ -3264,6 +3276,7 @@ export default class AlpView extends View {
           avatarPath: (login) => this.avatars.path(login),
           ...options,
           pinFor: (prefix) => this.pinFor(prefix),
+          refresh: this.refreshButton(t),
         }),
       );
   }
@@ -3462,6 +3475,7 @@ export default class AlpView extends View {
       config,
       wide,
       width: unzoomed(this.width) - 36,
+      refresh: this.refreshButton(theme()),
       ctx: { ...this.widgetContext(ALL_SCOPE), now: Date.now() },
       onDraft: (next, cx) => {
         this.setDraft(view.id, tableDraft(this.viewById(view.id) ?? view, next, this.config));
@@ -3922,7 +3936,7 @@ export default class AlpView extends View {
 
   /**
    * The workspace row in view mode: the workspace switch (when the view has one and there are
-   * workspaces), then Edit.
+   * workspaces), then "Updated 3m ago · Refresh" and Edit.
    * @param {object} t The theme.
    * @param {object} view The Dashboard view.
    * @returns {object} The row.
@@ -3935,6 +3949,7 @@ export default class AlpView extends View {
       .gap(10)
       .when(Boolean(switcher), (el) => el.child(switcher))
       .child(div().flex_1())
+      .child(this.refreshButton(t))
       .child(EditButton("dash-edit", (cx) => this.startEdit(cx)));
   }
 
@@ -4484,6 +4499,7 @@ export default class AlpView extends View {
             cx.notify();
           },
           link: (sessionId, address, cx) => this.linkTab(sessionId, address, cx),
+          refresh: this.refreshButton(t),
           expandedAgents: this.expandedAgents,
           toggleAgents: (sessionId, cx) => this.toggleAgents(sessionId, cx),
           canvas: this.herdsCanvas,

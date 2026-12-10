@@ -321,7 +321,8 @@ again, and every other Alp tab fetches too.
 ## Refresh
 
 Alp fetches when the tab opens, when it shows data over 2 hours
-old, and from "Updated 3h ago · Refresh", which turns orange after 2 hours. It fetches the
+old, and from "Updated 3h ago · Refresh" on the view's own row (beside a Dashboard's Edit, in a
+Board's, a Table's or Herds' toolbar), which turns orange after 2 hours. It fetches the
 layout you're looking at first (or the table), and each widget updates as its search returns
 ("Refreshing…" until they all have); then, in the background, the boards, every other layout
 of every Dashboard view (All repos and each workspace) and the other tables, a few at a

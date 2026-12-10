@@ -1,5 +1,5 @@
 // The view bar (DashViews, task 17.2): Alp's views as underlined tabs in the header, between the
-// "Alp" title and "Updated · Refresh" and Settings (which stay main.js's). Each tab shows its
+// "Alp" title and Settings (which stays main.js's). Each tab shows its
 // layout's icon and its name, the open one underlined. The ⋯ on the open tab, or a right-click on
 // any tab, opens the view's menu: Rename, Edit layout (Dashboard) or Save and Discard (Board,
 // Table), View settings…, Duplicate view, Move left and right, Delete view. A Board or Table view whose
