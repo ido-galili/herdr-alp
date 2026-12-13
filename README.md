@@ -27,7 +27,7 @@ a glance, and **Alp**, a tab with your team's GitHub, your sessions and your day
   bottom panel, and an import from VS Code. [More](docs/runs.md)
 - **Herdr's own window:** Alp is Herdr's `main` layout with Alp added, so Herdr's sidebar, tab
   bar, sheet and Look options come with every Herdr release.
-- **Sidebar:** your session and weekly usage limits, over Herdr's spaces and agents.
+- **Sidebar:** the Alp entry and your session and weekly usage limits, over Herdr's spaces and agents.
 - **Pane headers:** Herdr's, plus each agent's model, effort and context fill.
 - **Basecamp:** Herdr's side panel with Files (with an editor), Changes, Today and Run.
 - **Claude buttons:** review a PR or start an issue in a new Claude Code tab, in the repo's clone.

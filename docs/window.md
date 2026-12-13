@@ -7,13 +7,13 @@ Part of [herdr-alp](../README.md): see also [the Alp tab](alp.md), [Runs](runs.m
 
 ## Sidebar
 
-<img src="screenshots/sidebar.png" width="300" align="right" alt="The sidebar, unfolded and folded to its rail: usage limits, the Alp entry, three spaces with their branches, and agents by priority with a sub-agent">
+<img src="screenshots/sidebar.png" width="300" align="right" alt="The sidebar, unfolded and folded to its rail: the Alp entry, usage limits, three spaces with their branches, and agents by priority with a sub-agent">
 
-- **Usage limits** (`alp-usage-limits`): Session (5h) and Weekly (7d), each with a bar, the share
-  used and the time to its reset; orange from 70%, red from 90%. The tooltip has the full text.
 - **Alp** (`alp-entry`): the entry that shows Alp in place of the terminals, and goes back to the
   terminal you were in. Picking another space, tab or pane brings the terminals back too. After
   it, two icons open Basecamp on Today (the backpack) or Run (play), or close it from there.
+- **Usage limits** (`alp-usage-limits`): Session (5h) and Weekly (7d), each with a bar, the share
+  used and the time to its reset; orange from 70%, red from 90%. The tooltip has the full text.
 - **Spaces** and **Agents**: Herdr's own (`sheet-side`), with its rail, space marks and helper folds.
 
 <br clear="right">
