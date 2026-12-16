@@ -59,6 +59,18 @@ Update it later from Alp's [Settings › Updates](updates.md), or with
 
 Restart running Claude sessions after installing or changing the plugin.
 
+## 3. terminal-browser (optional)
+
+The pane header's globe, the palette's "Alp: open a browser" commands and Browser in Herdr's + menu open
+[terminal-browser](https://github.com/zenbu-labs/terminal-browser), a real browser that runs in a
+terminal pane. For the + menu, Alp adds a `terminal-browser` entry to Herdr's
+`~/.config/herdr-app/programs.json` once, keeping the rest of the file; take it out and it stays out. Alp doesn't bundle it. Without it, they show a notice with the command below, and
+clicking the notice opens its page.
+
+```sh
+brew install --cask terminal-browser
+```
+
 ## Using it
 
 Click **Alp** in the sidebar, then its **Settings** button to pick repositories, add a workspace

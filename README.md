@@ -28,7 +28,9 @@ a glance, and **Alp**, a tab with your team's GitHub, your sessions and your day
 - **Herdr's own window:** Alp is Herdr's `main` layout with Alp added, so Herdr's sidebar, tab
   bar, sheet and Look options come with every Herdr release.
 - **Sidebar:** your session and weekly usage limits, over Herdr's spaces and agents.
-- **Pane headers:** Herdr's, plus each agent's model, effort and context fill.
+- **Pane headers:** Herdr's, plus each agent's model, effort and context fill, and a globe that
+  opens [terminal-browser](https://github.com/zenbu-labs/terminal-browser) beside the pane (Browser
+  is in Herdr's + menu too). Settings › Look can keep the buttons shown.
 - **Basecamp:** Herdr's side panel with Files (with an editor), Changes, Today and Run.
 - **Claude buttons:** review a PR or start an issue in a new Claude Code tab, in the repo's clone.
 - **Settings and Updates** in Alp, with a Dracula theme of its own and a demo with made-up data.

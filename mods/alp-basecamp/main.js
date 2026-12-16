@@ -4,8 +4,8 @@
 // editor pane), Changes (Herdr's `changes`), Today (the trail, the `alp-daypack` mod) and Run (the
 // workspace's launch configs, tasks and saved commands, the `alp-runs` mod). Files and Changes
 // show when the welcome turned them on (`shared("workspace.panels")`). The tab bar's Files and
-// Changes buttons (Herdr's `sheet-tabs`) open the panel; so do the palette's "Basecamp: Today"
-// and "Basecamp: Run" (alp-entry). Herdr's tab bar remembers which child each space showed.
+// Changes buttons (Herdr's `sheet-tabs`) open the panel; so do the palette's "Alp: show or hide Basecamp's Today"
+// and "Alp: show or hide Basecamp's Run" (alp-entry). Herdr's tab bar remembers which child each space showed.
 
 import { View, div, svg } from "gpui-kit";
 import { h_flex } from "gpui-base";

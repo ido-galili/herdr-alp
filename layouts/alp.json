@@ -177,6 +177,17 @@
         }
       ]
     },
+    "pane_buttons": {
+      "kind": "choice",
+      "label": "Pane buttons",
+      "description": "When a pane header shows its buttons: browser, split, zoom and close.",
+      "default": "hover",
+      "choices": [
+        { "value": "hover", "label": "On hover" },
+        { "value": "focused", "label": "Focused pane" },
+        { "value": "always", "label": "Always" }
+      ]
+    },
     "alp_refresh": {
       "kind": "choice",
       "label": "Alp refresh",

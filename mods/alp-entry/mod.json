@@ -3,8 +3,22 @@
   "title": "Alp entry",
   "palette": [
     { "title": "Alp: show Alp or the terminals", "command": "alp-entry.alp", "words": "alp overview board" },
-    { "title": "Runs: show or hide the output", "command": "alp-entry.runs", "words": "run output terminal panel" },
-    { "title": "Basecamp: Today", "command": "alp-entry.today", "words": "trail daypack focus" },
-    { "title": "Basecamp: Run", "command": "alp-entry.run", "words": "runs tasks launch" }
+    {
+      "title": "Alp: show or hide the runs' output",
+      "command": "alp-entry.runs",
+      "words": "run output terminal panel"
+    },
+    { "title": "Alp: show or hide Basecamp's Today", "command": "alp-entry.today", "words": "trail daypack focus" },
+    { "title": "Alp: show or hide Basecamp's Run", "command": "alp-entry.run", "words": "runs tasks launch" },
+    {
+      "title": "Alp: open a browser beside",
+      "command": "alp-entry.browser",
+      "words": "terminal-browser web page url split"
+    },
+    {
+      "title": "Alp: open a browser in a new tab",
+      "command": "alp-entry.browser-tab",
+      "words": "terminal-browser web page url"
+    }
   ]
 }

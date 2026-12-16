@@ -11,15 +11,38 @@
 // - `alp`: show Alp, or go back to the terminals;
 // - `runs`: show or hide the runs' output (the layout's `bottom-panel`), as the Output button
 //   in Basecamp's Run tab does;
-// - `today`, `run`: open Basecamp (Herdr's side panel) on Today or Run, or close it from there.
+// - `today`, `run`: open Basecamp (Herdr's side panel) on Today or Run, or close it from there;
+// - `browser`, `browser-tab`: open terminal-browser to the right of the focused pane, or in a new
+//   tab (browser.js); `browser-help` opens its page, from the notice when it isn't installed.
 //
 // And it adds Today and Run to the panels Herdr's tab bar restores per space
 // (`shared("workspace.panels")`): Herdr's `sheet-tabs` brings back only a panel named there.
+// Once, it adds terminal-browser to Herdr's programs.json (programs.js), for Herdr's + menu.
 
 import { View, image, svg } from "gpui-kit";
 import { h_flex, v_flex } from "gpui-base";
-import { theme, run, shared, setShared, layout, focused, panes, spaces, terminals, nextCommand } from "herdr";
+import {
+  theme,
+  run,
+  shared,
+  setShared,
+  layout,
+  focused,
+  panes,
+  spaces,
+  terminals,
+  nextCommand,
+  exec,
+  notify,
+  window,
+  checking,
+  appHome,
+  readTextFile,
+  writeTextFile,
+} from "herdr";
 import { ALP_VIEW, WORK_STACK, backTooltip, findNode, goBack, pinnedShown } from "./back-to-terminal.js";
+import { isLocal, openBrowser, openPage } from "./browser.js";
+import { addBrowserProgram } from "./programs.js";
 
 /** Alp's llama, from the Alp mod: a colour picture, so it's drawn with image() and never tinted. */
 const ALP_ICON = "mods/alp/alp.png";
@@ -79,6 +102,25 @@ function toggleBasecamp(child) {
 }
 
 /**
+ * Opens terminal-browser to the right of the focused pane, or in a new tab when no pane has focus.
+ * @returns {Promise<unknown>}
+ */
+function browserBeside() {
+  const pane = focused()?.pane ?? null;
+  if (!pane) return browserTab();
+  return openBrowser({ exec, run, notify }, "beside", { pane, local: isLocal(pane) });
+}
+
+/**
+ * Opens terminal-browser in a new tab of the shown space.
+ * @returns {Promise<unknown>}
+ */
+function browserTab() {
+  const space = spaces().find((each) => each.active);
+  return openBrowser({ exec, run, notify }, "tab", { local: !space?.machine });
+}
+
+/**
  * Shows Alp in place of the terminals, or goes back to them.
  * @returns {void}
  */
@@ -89,18 +131,27 @@ function toggleAlp() {
 
 export default class AlpEntry extends View {
   /**
-   * Adds Today and Run to Herdr's panels, and runs the commands the palette and keys send.
+   * Adds Today and Run to Herdr's panels and Browser to its programs, and runs the commands the
+   * palette and keys send.
    * @param {object} _props The props.
    * @param {object} cx The view's context.
    */
   init(_props, cx) {
     keepPanels();
+    if (!checking()) {
+      addBrowserProgram({ readTextFile, writeTextFile, storage: localStorage }, `${appHome()}/programs.json`).catch(
+        () => null,
+      );
+    }
     cx.spawn(async (cx) => {
       for (;;) {
         const command = await nextCommand();
         if (command === "alp") toggleAlp();
         else if (command === "runs" && findNode(layout(), RUNS_PANEL)) run("layout.toggle", { id: RUNS_PANEL });
         else if (BASECAMP[command]) toggleBasecamp(BASECAMP[command]);
+        else if (command === "browser") browserBeside();
+        else if (command === "browser-tab") browserTab();
+        else if (command === "browser-help") openPage(exec, window()?.platform);
         cx.notify();
       }
     });
