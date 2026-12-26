@@ -15,7 +15,17 @@ import {
   startedAnswers,
   stopSession,
 } from "./runner.js";
-import { find, openRunTab, outputShows, PANEL_ID, RUN_TAB, selectedAddress, selectedAt, showSession } from "./panel.js";
+import {
+  find,
+  moveOutput,
+  openRunTab,
+  outputShows,
+  PANEL_ID,
+  RUN_TAB,
+  selectedAddress,
+  selectedAt,
+  showSession,
+} from "./panel.js";
 import { launch, sessionMark } from "./list-view.js";
 
 const STOP_ICON = "mods/alp-runs/stop.svg";
@@ -44,11 +54,12 @@ function iconButton(t, id, icon, tooltip, action) {
  * Closes a session's terminal. A selected one hands the output block to another session of its
  * workspace first, so Herdr doesn't drop the block with the terminal.
  * @param {object} session From `sessions()`.
+ * @returns {Promise<void>}
  */
-export function closeAndMoveOn(session) {
+export async function closeAndMoveOn(session) {
   if (selectedAddress() === session.address) {
     const next = sessions().find((other) => other.address !== session.address && other.workspace === session.workspace);
-    showSession(next?.address ?? null, { reveal: false });
+    await moveOutput(next?.address ?? null);
   }
   closeSession(session);
 }
@@ -66,7 +77,7 @@ async function restart(session) {
     return;
   }
   const answers = startedAnswers(session.address);
-  showSession(null, { reveal: false });
+  await moveOutput(null);
   await closeAndWait(session.address);
   await launch(entry, catalog, workspace, answers);
 }
@@ -88,7 +99,7 @@ export class BarPart {
     if (Date.now() - this.fixAt < 1000) return;
     this.fixAt = Date.now();
     cx.spawn(async () => {
-      showSession(want, { reveal: false });
+      await moveOutput(want);
       forgetClosedSessions();
     });
   }
@@ -189,7 +200,7 @@ export class SessionsPart {
       .cursor_pointer()
       .bg(selected ? t.selected : t.chrome)
       .hover((style) => style.bg(selected ? t.selected : t.hover))
-      .on_click(() => showSession(session.address))
+      .on_click((_event, cx) => cx.spawn(async () => showSession(session.address, session.title)))
       .child(div().w(12).flex_none().text_size(11.5).text_color(mark.color).child(mark.glyph))
       .child(
         div()
@@ -215,7 +226,7 @@ export class SessionsPart {
           .tooltip(session.running ? "Stop and close" : "Close")
           .on_click((_event, cx) => {
             cx.stop_propagation();
-            closeAndMoveOn(session);
+            cx.spawn(async () => closeAndMoveOn(session));
           })
           .child(svg(CLOSE_ICON).size(11)),
       );
@@ -259,7 +270,7 @@ export class SessionsPart {
                 .cursor_pointer()
                 .hover((style) => style.text_color(t.foreground))
                 .tooltip("Close every finished run")
-                .on_click(() => finished.forEach(closeAndMoveOn))
+                .on_click((_event, cx) => finished.forEach((session) => cx.spawn(async () => closeAndMoveOn(session))))
                 .child("Clear finished"),
             ),
           ),

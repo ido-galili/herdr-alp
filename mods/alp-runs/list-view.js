@@ -163,12 +163,14 @@ export async function launch(entry, catalog, workspace, answers) {
     });
     return;
   }
+  let address;
   try {
-    const address = await startEntry(entry, catalog, workspace, answers ?? {});
-    if (address) showSession(address);
+    address = await startEntry(entry, catalog, workspace, answers ?? {});
   } catch (error) {
     notify({ title: `${entry.name} didn't start`, body: String(error?.message ?? error), level: "error" });
+    return;
   }
+  if (address) await showSession(address, entry.name);
 }
 
 export class ListPart {
@@ -420,7 +422,10 @@ export class ListPart {
         else if (this.hoverKey === entry.key) this.hoverKey = null;
         cx.notify();
       })
-      .on_click((event, cx) => (session ? showSession(session.address) : entry.unsupported ? null : play(event, cx)))
+      .on_click((event, cx) => {
+        if (session) cx.spawn(async () => showSession(session.address, entry.name));
+        else if (!entry.unsupported) play(event, cx);
+      })
       .on_mouse_down("right", menu)
       .child(
         div()

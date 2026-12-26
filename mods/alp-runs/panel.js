@@ -2,7 +2,7 @@
 // when none is selected. Herdr drops a terminal block whose terminal ends, so the block is
 // written back whenever it goes missing.
 
-import { layout, run, setShared, shared } from "herdr";
+import { appHome, exec, layout, notify, run, setShared, shared } from "herdr";
 
 export const PANEL_ID = "bottom-panel";
 const BODY_ID = "runs-body";
@@ -43,27 +43,83 @@ export function outputShows(address) {
   return Boolean(output) && JSON.stringify(output.content) === JSON.stringify(contentFor(address));
 }
 
+// Herdr installs its CLI in ~/.local/bin, which a window opened from the Dock may not have on PATH.
+const SET_LAYOUT = 'PATH="$PATH:$HOME/.local/bin" HERDR_APP_HOME="$1" exec herdr-app do layout.set "$2"';
+
 /**
- * Selects a session and points the output block at its terminal, writing the block back if Herdr
- * dropped it. Null selects nothing.
+ * Replaces the shown layout's tree through Herdr's own CLI. `run("layout.set")` refuses a tree more
+ * than 15 levels deep and Alp's is 19; the CLI runs the same command without that limit.
+ * @param {object} tree The whole layout.
+ * @returns {Promise<void>} Rejects with Herdr's reason when it refuses the tree.
+ */
+async function setLayout(tree) {
+  const result = await exec("sh", ["-c", SET_LAYOUT, "sh", appHome(), JSON.stringify({ layout: tree })]);
+  if (result.code !== 0) throw new Error((result.stderr || result.stdout).trim() || "layout.set failed");
+}
+
+/**
+ * Points the output block at the selected session, writing the block back if Herdr dropped it.
+ * @returns {Promise<boolean>} False when the shown layout has no runs panel.
+ */
+async function writeOutput() {
+  const address = selectedAddress();
+  if (outputShows(address)) return true;
+  const tree = JSON.parse(JSON.stringify(layout()));
+  const body = find(tree, BODY_ID);
+  if (!body) return false;
+  const output = find(tree, OUTPUT_ID);
+  if (output) output.content = contentFor(address);
+  else body.children.unshift({ id: OUTPUT_ID, type: "block", content: contentFor(address) });
+  await setLayout(tree);
+  return true;
+}
+
+let writing = Promise.resolve();
+
+/**
+ * Selects a session and points the output block at its terminal. Null selects nothing. Writes go
+ * one at a time, each for the selection as it is by then, so quick clicks end on the last one.
  * @param {string | null} address The session's terminal address.
  * @param {{ reveal?: boolean }} options `reveal`: also show the bottom panel (default true).
+ * @returns {Promise<void>} Rejects when Herdr refuses the change; the selection stays.
  */
-export function showSession(address, { reveal = true } = {}) {
+async function selectSession(address, { reveal = true } = {}) {
   if (selectedAddress() !== address) {
     setShared(SELECTED_KEY, address);
     setShared(SELECTED_AT_KEY, Date.now());
   }
-  if (!outputShows(address)) {
-    const tree = JSON.parse(JSON.stringify(layout()));
-    const body = find(tree, BODY_ID);
-    if (!body) return;
-    const output = find(tree, OUTPUT_ID);
-    if (output) output.content = contentFor(address);
-    else body.children.unshift({ id: OUTPUT_ID, type: "block", content: contentFor(address) });
-    run("layout.set", { layout: tree });
+  const written = writing.then(writeOutput);
+  writing = written.catch(() => {});
+  if ((await written) && reveal) run("layout.show", { id: PANEL_ID });
+}
+
+/**
+ * Shows a session in the bottom panel, for a launch or a click: a failure is a toast about the
+ * output, since the run itself is fine.
+ * @param {string} address The session's terminal address.
+ * @param {string} name The run's name.
+ * @returns {Promise<void>} Never rejects.
+ */
+export async function showSession(address, name) {
+  try {
+    await selectSession(address);
+  } catch (error) {
+    notify({ title: `Couldn't show ${name}'s output`, body: String(error?.message ?? error), level: "warning" });
   }
-  if (reveal) run("layout.show", { id: PANEL_ID });
+}
+
+/**
+ * Moves the output block to another session, or to none, without showing the panel: upkeep the
+ * person didn't ask for, so a failure is only logged.
+ * @param {string | null} address The session's terminal address.
+ * @returns {Promise<void>} Never rejects.
+ */
+export async function moveOutput(address) {
+  try {
+    await selectSession(address, { reveal: false });
+  } catch (error) {
+    console.log(`alp-runs: the output panel didn't change: ${error?.message ?? error}`);
+  }
 }
 
 /** Shows Basecamp on its Run tab. */

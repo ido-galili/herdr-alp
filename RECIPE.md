@@ -911,9 +911,11 @@ in `alp-view`, shown from the sidebar's Alp entry; it also opens as a tab with
   "empty"`: "No run selected" or "Nothing has run yet") and `runs-sessions` (220px, `part:
   "sessions"`, the Runs list: every run, running, exited 0 or failed). The selection is
   `shared("alp.runs.selected")`; `panel.js` rewrites `run-output` with `layout.set`, because
-  Herdr drops a terminal block when its terminal ends. The bar shows the mark, the entry, the
-  terminal name, stop (SIGINT to the foreground process group; a second press within 4 s sends
-  TERM), restart (with the answers it started with, `shared("alp.runs.started")`) and hide.
+  Herdr drops a terminal block when its terminal ends. It goes through `herdr-app do`, not
+  `run()`: a mod can't pass Herdr a tree more than 15 levels deep, and Alp's is 19. The bar
+  shows the mark, the entry, the terminal name, stop (SIGINT to the foreground process group; a
+  second press within 4 s sends TERM), restart (with the answers it started with,
+  `shared("alp.runs.started")`) and hide.
 - **Showing it:** the Run tab's Output button, or the palette's "Runs: show or hide the output"
   (`alp-entry.runs`, which `keys.json` can bind), both `layout.toggle {id: "bottom-panel"}`.
 - **Agents:** the plugin's `alp-runs` skill: `hc ls --label alp.workspace=<root>` and `hc read
