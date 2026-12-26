@@ -1,4 +1,4 @@
-// The sidebar's Alp row, between the usage limits and Herdr's Spaces list (the alp layout's
+// The sidebar's Alp row, between the sidebar's top row and the usage limits (the alp layout's
 // `alp-entry` block): the Alp entry, then Today and Run, two icons that open Basecamp (Herdr's
 // side panel) on that tab, or close it from there, lit while it shows them. The entry shows Alp in place of the terminals: the layout's `work-stack`
 // swaps to its `alp-view`. It is lit while Alp shows. Clicked again, it goes back to the
@@ -166,8 +166,8 @@ export default class AlpEntry extends View {
     this.last = where;
     if (on && moved) goBack(run);
     const tip = on ? backTooltip(focused(), panes(), spaces()) : "Show Alp";
-    // Between the usage limits (whose own 1px `border` line is over it) and Spaces: a 1px
-    // `border` line under it sets it apart from the Spaces list.
+    // Between the sidebar's top row and the usage limits: a 1px `border` line under it sets it
+    // apart from the limits.
     return v_flex()
       .size_full()
       .bg(t.chrome)

@@ -237,16 +237,6 @@
           }
         },
         {
-          "id": "limits",
-          "type": "block",
-          "size": {
-            "px": 96
-          },
-          "content": {
-            "mod": "alp-usage-limits"
-          }
-        },
-        {
           "id": "alp-entry",
           "type": "block",
           "size": {
@@ -254,6 +244,16 @@
           },
           "content": {
             "mod": "alp-entry"
+          }
+        },
+        {
+          "id": "limits",
+          "type": "block",
+          "size": {
+            "px": 96
+          },
+          "content": {
+            "mod": "alp-usage-limits"
           }
         },
         {
